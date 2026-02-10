@@ -2,11 +2,11 @@ import { Link } from "react-router-dom";
 
 export default function NotFound() {
   return (
-    <div className="su-app-shell flex min-h-screen items-center justify-center p-4">
-      <div className="su-card rounded-xl p-6 text-center">
-        <h1 className="mb-2 text-2xl font-semibold text-white">404</h1>
-        <p className="mb-4 text-sm text-slate-400">Page not found.</p>
-        <Link to="/" className="rounded-md bg-blue-600 px-3 py-2 text-sm text-white">Home</Link>
+    <div className="app-noise" style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 16 }}>
+      <div className="glass" style={{ padding: 20, textAlign: "center" }}>
+        <h1 style={{ marginTop: 0 }}>404</h1>
+        <p style={{ color: "var(--muted)" }}>Page not found</p>
+        <Link className="btn-primary" style={{ textDecoration: "none" }} to="/admin">Home</Link>
       </div>
     </div>
   );
