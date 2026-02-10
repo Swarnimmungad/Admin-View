@@ -2,45 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 210 45% 96%;
-    --foreground: 215 35% 14%;
-    --card: 0 0% 100%;
-    --card-foreground: 215 35% 14%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 215 35% 14%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 30% 96%;
-    --secondary-foreground: 215 35% 14%;
-    --muted: 210 30% 94%;
-    --muted-foreground: 215 16% 46%;
-    --accent: 217 91% 60%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 215 18% 90%;
-    --input: 215 18% 90%;
-    --ring: 217 91% 60%;
-    --radius: 1rem;
-  }
+#root {
+  min-height: 100vh;
+}
 
-  * {
-    @apply border-border;
-  }
+a {
+  color: inherit;
+}
 
-  body {
-    @apply bg-background text-foreground;
+@keyframes skeletonSlide {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 
-@layer components {
-  .transition-smooth {
-    @apply transition-all duration-200 ease-in-out;
-  }
-
-  .risk-bar {
-    transition: width 0.7s ease;
+@media (max-width: 1200px) {
+  .app-noise main > div > div {
+    grid-template-columns: 1fr !important;
   }
 }

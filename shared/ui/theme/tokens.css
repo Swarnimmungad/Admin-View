@@ -1,0 +1,31 @@
+:root {
+  --bg: #070A0F;
+  --bg-2: #0B1020;
+  --bg-3: #0E1630;
+  --text: rgba(255, 255, 255, 0.92);
+  --muted: rgba(255, 255, 255, 0.62);
+  --faint: rgba(255, 255, 255, 0.42);
+  --card: rgba(255, 255, 255, 0.06);
+  --card-2: rgba(255, 255, 255, 0.085);
+  --card-3: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.085);
+  --border-2: rgba(255, 255, 255, 0.12);
+  --accent: #A855F7;
+  --accent-2: #7C3AED;
+  --accent-3: #C084FC;
+  --good: #22C55E;
+  --warn: #F59E0B;
+  --bad: #EF4444;
+  --r-sm: 14px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --shadow-sm: 0 8px 20px rgba(0, 0, 0, 0.40);
+  --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.65);
+  --glow: rgba(168, 85, 247, 0.34);
+  --glow-strong: rgba(168, 85, 247, 0.50);
+  --grad-accent: linear-gradient(135deg, rgba(168, 85, 247, 0.95), rgba(124, 58, 237, 0.95));
+  --grad-card: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04));
+  --grad-kpi: linear-gradient(135deg, rgba(168,85,247,0.75), rgba(124,58,237,0.55), rgba(14,22,48,0.10));
+  --blur: blur(14px);
+}

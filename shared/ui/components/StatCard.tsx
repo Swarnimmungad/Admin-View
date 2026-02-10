@@ -1,12 +1,19 @@
-import type { ReactNode } from "react";
-import { Card } from "./Card";
+import { GlassCard } from "./GlassCard";
 
-export const StatCard = ({ title, value, icon }: { title: string; value: string | number; icon?: ReactNode }) => (
-  <Card className="p-4">
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-      <div style={{ fontSize: 12, color: "var(--su-text-muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>{title}</div>
-      <div>{icon}</div>
-    </div>
-    <div style={{ marginTop: 8, fontSize: 28, fontWeight: 700 }}>{value}</div>
-  </Card>
-);
+export function StatCard({
+  label,
+  value,
+  trend,
+}: {
+  label: string;
+  value: string | number;
+  trend?: string;
+}) {
+  return (
+    <GlassCard style={{ background: "var(--grad-kpi)" }}>
+      <div style={{ fontSize: 12, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.4 }}>{label}</div>
+      <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{value}</div>
+      {trend ? <div style={{ fontSize: 12, color: "var(--accent-3)", marginTop: 6 }}>{trend}</div> : null}
+    </GlassCard>
+  );
+}
