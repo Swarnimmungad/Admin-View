@@ -1,0 +1,619 @@
+import express from "express";
+import adminAuthMiddleware from "../middleware/adminAuth.js";
+import DataSyncService from "../services/DataSync.js";
+import SystemAlert from "../models/SystemAlerts.js";
+import EvidenceArtifact from "../models/EvidenceArtifact.js";
+import Event from "../models/Event.js";
+
+const router = express.Router();
+const dataSyncService = new DataSyncService();
+
+// Wait for DataSync to be ready
+const waitForDataSync = () => {
+  return new Promise((resolve) => {
+    const checkReady = () => {
+      if (
+        dataSyncService.employeeModels.Employee &&
+        dataSyncService.employeeModels.FullTrackingParameters &&
+        dataSyncService.employeeModels.Session
+      ) {
+        resolve(true);
+      } else {
+        setTimeout(checkReady, 100);
+      }
+    };
+    checkReady();
+  });
+};
+
+// Get all employees with dashboard data
+router.get("/", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { limit = 50, search = "", department = "", status = "" } = req.query;
+
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+    const Session = dataSyncService.employeeModels.Session;
+
+    // Build query filters
+    const filters = { isActive: true };
+
+    if (search) {
+      filters.$or = [
+        { name: { $regex: search, $options: "i" } },
+        { employeeId: { $regex: search, $options: "i" } },
+        { email: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    if (department) {
+      filters.department = department;
+    }
+
+    if (status) {
+      filters.status = status;
+    }
+
+    const employees = await Employee.find(filters)
+      .select("-password")
+      .sort({ lastActivity: -1 })
+      .limit(parseInt(limit));
+
+    // Get active sessions for each employee
+    const employeeData = await Promise.all(
+      employees.map(async (emp) => {
+        const activeSessions = await Session.countDocuments({
+          employeeId: emp.employeeId,
+          status: "active",
+        });
+
+        return {
+          employeeId: emp.employeeId,
+          name: emp.name,
+          email: emp.email,
+          department: emp.department,
+          position: emp.position,
+          status: emp.status,
+          riskLevel: emp.riskLevel,
+          itsScore: emp.itsScore,
+          lastActivity: emp.lastActivity,
+          statistics: emp.statistics,
+          isActive: emp.isActive,
+          activeSessions: activeSessions,
+          workSchedule: emp.workSchedule,
+          monitoringSettings: emp.monitoringSettings,
+        };
+      })
+    );
+    res.json({
+      success: true,
+      employees: employeeData,
+      total: employeeData.length,
+    });
+  } catch (error) {
+    console.error("Get employees error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to get employees list",
+    });
+  }
+});
+
+// Get employee details with full profile
+router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+    const Session = dataSyncService.employeeModels.Session;
+    const FullTrackingParameters =
+      dataSyncService.employeeModels.FullTrackingParameters;
+
+    const employee = await Employee.findOne({ employeeId }).select("-password");
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+
+    // Get additional statistics
+    const [activeSessions, totalSessions, recentTracking, alertsCount] =
+      await Promise.all([
+        Session.countDocuments({ employeeId, status: "active" }),
+        Session.countDocuments({ employeeId }),
+        FullTrackingParameters.countDocuments({
+          employeeId,
+          timestamp: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        }),
+        SystemAlert.countDocuments({ employeeId, status: "new" }),
+      ]);
+
+    res.json({
+      success: true,
+      employee: {
+        employeeId: employee.employeeId,
+        name: employee.name,
+        email: employee.email,
+        department: employee.department,
+        position: employee.position,
+        status: employee.status,
+        riskLevel: employee.riskLevel,
+        itsScore: employee.itsScore,
+        lastActivity: employee.lastActivity,
+        workSchedule: employee.workSchedule,
+        monitoringSettings: employee.monitoringSettings,
+        personalInfo: employee.personalInfo,
+        preferences: employee.preferences,
+        statistics: {
+          ...employee.statistics,
+          activeSessions,
+          totalSessions,
+          recentDataPoints: recentTracking,
+          pendingAlerts: alertsCount,
+        },
+        isActive: employee.isActive,
+        createdAt: employee.createdAt,
+        updatedAt: employee.updatedAt,
+      },
+    });
+  } catch (error) {
+    console.error("Get employee error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to get employee details",
+    });
+  }
+});
+
+// Get employee tracking data (FullTrackingParameters)
+router.get(
+  "/:employeeId/tracking-data",
+  adminAuthMiddleware,
+  async (req, res) => {
+    try {
+      const { employeeId } = req.params;
+      const {
+        limit = 50,
+        page = 1,
+        sessionId = "",
+        timeRange = "24h",
+        sortBy = "timestamp",
+        sortOrder = "desc",
+      } = req.query;
+
+      await waitForDataSync();
+      const FullTrackingParameters =
+        dataSyncService.employeeModels.FullTrackingParameters;
+
+      // Build query filters
+      const filters = { employeeId };
+
+      if (sessionId) {
+        filters.sessionId = sessionId;
+      }
+
+      // Add time range filter
+      if (timeRange !== "all") {
+        let timeAgo;
+        switch (timeRange) {
+          case "1h":
+            timeAgo = new Date(Date.now() - 60 * 60 * 1000);
+            break;
+          case "24h":
+            timeAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+            break;
+          case "7d":
+            timeAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+            break;
+          case "30d":
+            timeAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+            break;
+          default:
+            timeAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        }
+        filters.timestamp = { $gte: timeAgo };
+      }
+
+      const skip = (parseInt(page) - 1) * parseInt(limit);
+      const sortOptions = {};
+      sortOptions[sortBy] = sortOrder === "desc" ? -1 : 1;
+
+      const [trackingData, totalCount] = await Promise.all([
+        FullTrackingParameters.find(filters)
+          .sort(sortOptions)
+          .skip(skip)
+          .limit(parseInt(limit)),
+        FullTrackingParameters.countDocuments(filters),
+      ]);
+
+      // Calculate analytics
+      const analytics = {
+        totalRecords: totalCount,
+        currentPage: parseInt(page),
+        totalPages: Math.ceil(totalCount / parseInt(limit)),
+        averageITSScore:
+          trackingData.length > 0
+            ? trackingData.reduce(
+                (sum, record) => sum + (record.itsScore?.value || 0),
+                0
+              ) / trackingData.length
+            : 0,
+        highRiskCount: trackingData.filter(
+          (record) => (record.itsScore?.value || 0) >= 0.7
+        ).length,
+        uniqueSessions: [
+          ...new Set(trackingData.map((record) => record.sessionId)),
+        ].length,
+      };
+      res.json({
+        success: true,
+        data: trackingData,
+        analytics,
+        pagination: {
+          currentPage: analytics.currentPage,
+          totalPages: analytics.totalPages,
+          totalRecords: analytics.totalRecords,
+          limit: parseInt(limit),
+        },
+      });
+    } catch (error) {
+      console.error("Get employee tracking data error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Failed to get employee tracking data",
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Get employee screenshots
+router.get(
+  "/:employeeId/screenshots",
+  adminAuthMiddleware,
+  async (req, res) => {
+    try {
+      const { employeeId } = req.params;
+      const { limit = 20, page = 1, eventId = "", riskLevel = "" } = req.query;
+      const limitNum = Math.max(1, parseInt(limit, 10) || 20);
+      const pageNum = Math.max(1, parseInt(page, 10) || 1);
+      const skip = (pageNum - 1) * limitNum;
+
+      const filters = {
+        user_id: employeeId,
+      };
+      if (eventId) {
+        filters.event_id = eventId;
+      }
+
+      const [artifacts, totalRecords] = await Promise.all([
+        EvidenceArtifact.find(filters)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limitNum)
+          .lean(),
+        EvidenceArtifact.countDocuments(filters),
+      ]);
+
+      const eventIds = artifacts
+        .map((a) => a.event_id)
+        .filter(Boolean);
+      const eventDocs = eventIds.length
+        ? await Event.find({ event_id: { $in: eventIds } })
+            .select("event_id severity window_title app_name")
+            .lean()
+        : [];
+
+      const eventById = new Map(eventDocs.map((e) => [e.event_id, e]));
+      const severityToScore = {
+        low: 0.2,
+        medium: 0.5,
+        high: 0.75,
+        critical: 0.95,
+      };
+
+      const screenshots = artifacts
+        .map((artifact) => {
+          const ev = artifact.event_id ? eventById.get(artifact.event_id) : null;
+          const resolvedRiskLevel = ev?.severity || "low";
+          return {
+            id: artifact.artifactId,
+            artifactId: artifact.artifactId,
+            timestamp: artifact.createdAt,
+            eventId: artifact.event_id || null,
+            sessionId: null,
+            filePath: artifact.storagePath,
+            riskScore: severityToScore[resolvedRiskLevel] || 0.2,
+            riskLevel: resolvedRiskLevel,
+            activeWindow: ev?.window_title || ev?.app_name || "Unknown",
+            ocrKeywords: artifact.ocr?.keywords || [],
+            redacted: artifact.redacted !== false,
+          };
+        })
+        .filter((s) => !riskLevel || s.riskLevel === riskLevel);
+
+      res.json({
+        success: true,
+        screenshots,
+        pagination: {
+          currentPage: pageNum,
+          totalPages: Math.ceil(totalRecords / limitNum),
+          totalRecords,
+          limit: limitNum,
+        },
+      });
+    } catch (error) {
+      console.error("Get screenshots error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Failed to get employee screenshots",
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Get employee sessions
+router.get("/:employeeId/sessions", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const { limit = 20, status = "", timeRange = "7d" } = req.query;
+
+    await waitForDataSync();
+    const Session = dataSyncService.employeeModels.Session;
+
+    // Build query filters
+    const filters = { employeeId };
+
+    if (status) {
+      filters.status = status;
+    }
+
+    // Add time range filter
+    if (timeRange !== "all") {
+      let timeAgo;
+      switch (timeRange) {
+        case "24h":
+          timeAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+          break;
+        case "7d":
+          timeAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+          break;
+        case "30d":
+          timeAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+          break;
+        default:
+          timeAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      }
+      filters.startTime = { $gte: timeAgo };
+    }
+
+    const sessions = await Session.find(filters)
+      .sort({ startTime: -1 })
+      .limit(parseInt(limit));
+    res.json({
+      success: true,
+      sessions,
+      total: sessions.length,
+    });
+  } catch (error) {
+    console.error("Get employee sessions error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to get employee sessions",
+      error: error.message,
+    });
+  }
+});
+
+// Update employee settings
+router.put("/:employeeId/settings", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const updates = req.body;
+
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+
+    // Validate updates
+    const allowedUpdates = [
+      "monitoringSettings",
+      "workSchedule",
+      "status",
+      "riskLevel",
+      "preferences",
+    ];
+
+    const updateData = {};
+    Object.keys(updates).forEach((key) => {
+      if (allowedUpdates.includes(key)) {
+        updateData[key] = updates[key];
+      }
+    });
+
+    const employee = await Employee.findOneAndUpdate(
+      { employeeId },
+      { $set: updateData },
+      { new: true }
+    ).select("-password");
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+    res.json({
+      success: true,
+      employee,
+      message: "Employee settings updated successfully",
+    });
+  } catch (error) {
+    console.error("Update employee settings error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to update employee settings",
+      error: error.message,
+    });
+  }
+});
+
+// Get employee alerts
+router.get("/:employeeId/alerts", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const { limit = 20, status = "", severity = "" } = req.query;
+
+    const filters = { employeeId };
+
+    if (status) {
+      filters.status = status;
+    }
+
+    if (severity) {
+      filters.severity = severity;
+    }
+
+    const alerts = await SystemAlert.find(filters)
+      .sort({ detectedAt: -1 })
+      .limit(parseInt(limit));
+    res.json({
+      success: true,
+      alerts,
+      total: alerts.length,
+    });
+  } catch (error) {
+    console.error("Get employee alerts error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to get employee alerts",
+      error: error.message,
+    });
+  }
+});
+
+// Block employee access
+router.post("/:employeeId/block", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const { reason = "Security concern", duration = null } = req.body;
+
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+    const Session = dataSyncService.employeeModels.Session;
+
+    // Update employee status
+    const employee = await Employee.findOneAndUpdate(
+      { employeeId },
+      {
+        status: "blocked",
+        blockedAt: new Date(),
+        blockedReason: reason,
+        blockedBy: req.admin.username,
+      },
+      { new: true }
+    );
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+
+    // End all active sessions
+    await Session.updateMany(
+      { employeeId, status: "active" },
+      {
+        status: "terminated",
+        endTime: new Date(),
+        endReason: `Blocked: ${reason}`,
+      }
+    );
+
+    // Create alert for the block action
+    await SystemAlert.create({
+      alertId: `block-${employeeId}-${Date.now()}`,
+      severity: "high",
+      category: "admin-action",
+      employeeId,
+      employeeName: employee.name,
+      title: "Employee Access Blocked",
+      description: `Employee ${employee.name} has been blocked. Reason: ${reason}`,
+      triggerData: { reason, blockedBy: req.admin.username },
+      detectedAt: new Date(),
+      status: "new",
+    });
+    res.json({
+      success: true,
+      message: "Employee access blocked successfully",
+      employee: {
+        employeeId: employee.employeeId,
+        name: employee.name,
+        status: employee.status,
+        blockedAt: employee.blockedAt,
+        blockedReason: employee.blockedReason,
+      },
+    });
+  } catch (error) {
+    console.error("Block employee error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to block employee access",
+      error: error.message,
+    });
+  }
+});
+
+// Unblock employee access
+router.post("/:employeeId/unblock", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+
+    const employee = await Employee.findOneAndUpdate(
+      { employeeId },
+      {
+        status: "active",
+        $unset: {
+          blockedAt: 1,
+          blockedReason: 1,
+          blockedBy: 1,
+        },
+        unblockedAt: new Date(),
+        unblockedBy: req.admin.username,
+      },
+      { new: true }
+    );
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+    res.json({
+      success: true,
+      message: "Employee access restored successfully",
+      employee: {
+        employeeId: employee.employeeId,
+        name: employee.name,
+        status: employee.status,
+      },
+    });
+  } catch (error) {
+    console.error("Unblock employee error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to unblock employee access",
+      error: error.message,
+    });
+  }
+});
+
+export default router;

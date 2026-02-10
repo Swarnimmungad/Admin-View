@@ -1,0 +1,15 @@
+{
+  "name": "adminview-root",
+  "private": true,
+  "scripts": {
+    "kafka:up": "docker compose up -d",
+    "ml:dev": "python backend/ml_model_server/ml_model_server.py",
+    "predev:apps": "kill-port 5000 5001 8000 8080 8081",
+    "dev:apps": "concurrently --names \"EMP-API,ADMIN-API,ML-MODEL,ADMIN-UI,EMP-UI\" --prefix \"[{name}]\" --kill-others-on-fail \"npm --prefix backend run dev\" \"npm --prefix admin/backend run dev\" \"npm run ml:dev\" \"npm --prefix admin/frontend run dev\" \"npm --prefix frontend run dev\"",
+    "start:all": "npm run kafka:up && npm run dev:apps"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "kill-port": "^2.0.1"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "consent": {
+    "consent_required_for_login": true,
+    "policyVersion": "consent_v1",
+    "scopes": { "screenshots": true }
+  },
+  "evidence": {
+    "event_triggered_thumbnails": true,
+    "thumbnail_max_per_incident": 5,
+    "thumbnail_resolution": "640x360",
+    "redaction_enabled": true,
+    "ocr_enabled": true,
+    "ocr_triggers": ["export", "upload", "zip", "confidential", "password"],
+    "ocr_store_policy": "keywords_only",
+    "allowed_triggers": [
+      "suspicious_upload",
+      "bulk_copy",
+      "zip_spike",
+      "remote_tool",
+      "critical_rule"
+    ]
+  },
+  "privacy": {
+    "retention_days_events": 90,
+    "retention_days_thumbnails": 30
+  }
+}

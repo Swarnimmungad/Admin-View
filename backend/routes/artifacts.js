@@ -1,0 +1,112 @@
+import { Router } from "express";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+import employee from "../middleware/auth.js";
+import ConsentService from "../services/ConsentService.js";
+import ScreenshotProcessingRun from "../models/ScreenshotProcessingRun.js";
+import ScreenshotProcessor from "../services/ScreenshotProcessor.js";
+
+const router = Router();
+const { employeeAuth, rateLimiters } = employee;
+const consentService = new ConsentService();
+
+const tmpDir = path.join(process.cwd(), "uploads", "tmp");
+if (!fs.existsSync(tmpDir)) {
+  fs.mkdirSync(tmpDir, { recursive: true });
+}
+
+const upload = multer({
+  dest: tmpDir,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith("image/")) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only image files allowed"));
+    }
+  },
+});
+
+
+router.post(
+  "/capture",
+  employeeAuth,
+  rateLimiters.tracking,
+  upload.single("image"),
+  async (req, res) => {
+    try {
+      const { eventId, triggerType, deviceId, captureType } = req.body;
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: "No image" });
+      }
+      if (!eventId) {
+        fs.unlinkSync(req.file.path);
+        return res
+          .status(400)
+          .json({ success: false, message: "eventId required" });
+      }
+      if (captureType !== "screen") {
+        fs.unlinkSync(req.file.path);
+        return res.status(400).json({ success: false, message: "Invalid capture type" });
+      }
+
+      const config = global.configStore?.get({
+        orgId: req.employee?.orgId,
+        groupId: req.employee?.department,
+        userId: req.employee?.employeeId,
+      });
+      const allowed =
+        config?.evidence?.allowed_triggers?.length > 0
+          ? config.evidence.allowed_triggers
+          : [
+              "suspicious_upload",
+              "bulk_copy",
+              "zip_spike",
+              "remote_tool",
+              "critical_rule",
+            ];
+      if (!allowed.includes(triggerType)) {
+        fs.unlinkSync(req.file.path);
+        return res.status(400).json({ success: false, message: "Trigger not allowed" });
+      }
+
+      const consent = await consentService.getConsent({
+        orgId: req.employee?.orgId || "default",
+        userId: req.employee?.employeeId,
+        deviceId,
+      });
+      if (!consent?.consentEnabled || !consent?.scopes?.screenshots) {
+        fs.unlinkSync(req.file.path);
+        return res.status(403).json({ success: false, code: "CONSENT_REQUIRED" });
+      }
+
+      const run = await ScreenshotProcessingRun.create({
+        orgId: req.employee?.orgId || "default",
+        userId: req.employee?.employeeId,
+        deviceId,
+        eventId,
+        triggerType,
+        rawUploadPath: req.file.path,
+        startedAt: new Date(),
+      });
+
+      const processor = new ScreenshotProcessor(global.configStore);
+      setImmediate(() => {
+        processor.process(run._id);
+      });
+
+      res.status(202).json({
+        success: true,
+        processingRunId: run._id,
+      });
+    } catch (error) {
+      if (req.file?.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      res.status(500).json({ success: false, message: "Capture failed" });
+    }
+  }
+);
+
+export default router;
