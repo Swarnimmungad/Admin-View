@@ -1,36 +1,28 @@
 import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Shield } from "lucide-react";
-import { apiClient } from "@/services/apiClient";
+import { adminApi } from "@/services/adminApi";
 import { useAdminAuth } from "@/routes/adminAuth";
-import { useGsapReveal } from "@/animations/gsap";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
+  const [error, setError] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useAdminAuth();
-  const revealRef = useGsapReveal([]);
 
-  const onSubmit = async (e: FormEvent) => {
+  const from = (location.state as { from?: string } | null)?.from || "/admin/app/dashboard";
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setLoading(true);
     setError("");
-
     try {
-      const result = await apiClient.login(email.trim().toLowerCase(), password);
-      if (!result.success || !result.token || !result.admin) {
-        throw new Error(result.message || "Login failed");
-      }
-
-      login(result.token, result.admin);
-      const from = (location.state as { from?: string } | null)?.from;
-      navigate(from || "/app/dashboard", { replace: true });
+      const res = await adminApi.login(email.trim().toLowerCase(), password);
+      login(res.token, res.admin);
+      navigate(from, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -39,57 +31,22 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="su-app-shell flex min-h-screen items-center justify-center px-4 py-10">
-      <form
-        ref={revealRef}
-        onSubmit={onSubmit}
-        className="su-card w-full max-w-md rounded-2xl p-7 shadow-2xl"
-      >
-        <div className="mb-6 flex items-center gap-3">
-          <div className="rounded-xl bg-blue-600/20 p-2 text-blue-300">
-            <Shield className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold text-white">Admin Login</h1>
-            <p className="text-sm text-slate-400">Access AdminView security console</p>
-          </div>
+    <div className="app-noise" style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20 }}>
+      <form className="glass-strong" style={{ width: "100%", maxWidth: 420, padding: 24 }} onSubmit={submit}>
+        <h1 style={{ margin: 0, fontSize: 28 }}>Admin Login</h1>
+        <p style={{ marginTop: 8, color: "var(--muted)" }}>Sign in to AdminView operations console.</p>
+        {error ? <div className="glass" style={{ marginTop: 12, borderColor: "rgba(239,68,68,0.4)", color: "#fecaca", padding: 10 }}>{error}</div> : null}
+
+        <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+          <input className="input-glass" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
+          <input className="input-glass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
         </div>
 
-        {error ? (
-          <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</div>
-        ) : null}
-
-        <label className="mb-3 block text-sm text-slate-300">
-          Email
-          <input
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            type="email"
-            required
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-            placeholder="admin@adminview.ai"
-          />
-        </label>
-
-        <label className="mb-5 block text-sm text-slate-300">
-          Password
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            required
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-          />
-        </label>
-
-        <button
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-70"
-        >
-          {loading ? "Signing in..." : "Sign in"}
+        <button className="btn-primary" style={{ marginTop: 14, width: "100%" }} disabled={loading} type="submit">
+          {loading ? "Signing in..." : "Login"}
         </button>
-        <div className="mt-4 text-center text-sm text-slate-400">
-          Need admin account? <Link className="text-blue-300" to="/register">Register</Link>
+        <div style={{ marginTop: 12, color: "var(--muted)", fontSize: 14 }}>
+          Need account? <Link to="/admin/register" style={{ color: "var(--accent-3)" }}>Register</Link>
         </div>
       </form>
     </div>

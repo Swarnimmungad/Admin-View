@@ -23,14 +23,11 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="su-app-shell flex min-h-screen items-center justify-center p-4">
-          <div className="su-card max-w-xl rounded-xl p-6 text-left">
-            <h1 className="mb-2 text-xl font-semibold text-white">Unexpected UI error</h1>
-            <p className="mb-4 text-sm text-slate-300">{this.state.message || "Please refresh this page."}</p>
-            <button
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-500"
-              onClick={() => window.location.reload()}
-            >
+        <div className="app-noise" style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 14 }}>
+          <div className="glass" style={{ maxWidth: 620, padding: 20 }}>
+            <h1 style={{ marginTop: 0 }}>Unexpected UI error</h1>
+            <p style={{ color: "var(--muted)" }}>{this.state.message || "Please refresh this page."}</p>
+            <button className="btn-primary" onClick={() => window.location.reload()}>
               Reload
             </button>
           </div>

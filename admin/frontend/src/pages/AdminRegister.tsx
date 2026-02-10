@@ -1,8 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-
-const API_BASE_URL =
-  import.meta.env.VITE_ADMIN_API_URL || "http://localhost:5001/api";
+import { adminApi } from "@/services/adminApi";
 
 export default function AdminRegister() {
   const navigate = useNavigate();
@@ -17,28 +15,16 @@ export default function AdminRegister() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (loading) return;
-
     if (password !== confirmPassword) {
       setError("Passwords do not match");
       return;
     }
-
     setLoading(true);
     setError("");
 
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, email, password, role, permissions: [] }),
-      });
-
-      const payload = await res.json();
-      if (!res.ok || !payload?.success) {
-        throw new Error(payload?.message || "Registration failed");
-      }
-
-      navigate("/login", { replace: true });
+      await adminApi.register({ username, email: email.trim().toLowerCase(), password, role });
+      navigate("/admin/login", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -47,82 +33,29 @@ export default function AdminRegister() {
   };
 
   return (
-    <div className="su-app-shell flex min-h-screen items-center justify-center px-4 py-10">
-      <form onSubmit={submit} className="su-card w-full max-w-md rounded-2xl p-7 shadow-2xl">
-        <h1 className="mb-1 text-xl font-semibold text-white">Create Admin Account</h1>
-        <p className="mb-5 text-sm text-slate-400">Register a new admin user</p>
+    <div className="app-noise" style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20 }}>
+      <form className="glass-strong" style={{ width: "100%", maxWidth: 460, padding: 24 }} onSubmit={submit}>
+        <h1 style={{ margin: 0, fontSize: 28 }}>Register Admin</h1>
+        <p style={{ marginTop: 8, color: "var(--muted)" }}>Create a new admin account.</p>
+        {error ? <div className="glass" style={{ marginTop: 12, borderColor: "rgba(239,68,68,0.4)", color: "#fecaca", padding: 10 }}>{error}</div> : null}
 
-        {error ? (
-          <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</div>
-        ) : null}
-
-        <label className="mb-3 block text-sm text-slate-300">
-          Username
-          <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-          />
-        </label>
-
-        <label className="mb-3 block text-sm text-slate-300">
-          Email
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-          />
-        </label>
-
-        <label className="mb-3 block text-sm text-slate-300">
-          Role
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-          >
+        <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+          <input className="input-glass" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" required />
+          <input className="input-glass" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
+          <select className="input-glass" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="security-analyst">Security Analyst</option>
             <option value="manager">Manager</option>
             <option value="super-admin">Super Admin</option>
           </select>
-        </label>
+          <input className="input-glass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} placeholder="Password" required />
+          <input className="input-glass" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={6} placeholder="Confirm Password" required />
+        </div>
 
-        <label className="mb-3 block text-sm text-slate-300">
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            minLength={6}
-            required
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-          />
-        </label>
-
-        <label className="mb-5 block text-sm text-slate-300">
-          Confirm password
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            minLength={6}
-            required
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100"
-          />
-        </label>
-
-        <button
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-70"
-        >
+        <button className="btn-primary" style={{ marginTop: 14, width: "100%" }} disabled={loading} type="submit">
           {loading ? "Creating..." : "Register"}
         </button>
-
-        <div className="mt-4 text-center text-sm text-slate-400">
-          Already have an account? <Link to="/login" className="text-blue-300">Sign in</Link>
+        <div style={{ marginTop: 12, color: "var(--muted)", fontSize: 14 }}>
+          Already have account? <Link to="/admin/login" style={{ color: "var(--accent-3)" }}>Login</Link>
         </div>
       </form>
     </div>

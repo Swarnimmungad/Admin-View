@@ -1,8 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { apiClient } from "@/services/apiClient";
-import type { AdminUser } from "@/types/api";
+import { adminApi } from "@/services/adminApi";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
+
+export interface AdminUser {
+  username: string;
+  email: string;
+  role: string;
+  permissions: string[];
+}
 
 interface AuthContextValue {
   status: AuthStatus;
@@ -35,12 +41,13 @@ export const AdminAuthProvider = ({ children }: { children: React.ReactNode }) =
     }
 
     let cancelled = false;
-
-    apiClient
+    adminApi
       .verify()
       .then((resp) => {
         if (cancelled) return;
         if (resp?.success) {
+          setUser(resp.admin);
+          localStorage.setItem("adminUser", JSON.stringify(resp.admin));
           setStatus("authenticated");
           return;
         }
