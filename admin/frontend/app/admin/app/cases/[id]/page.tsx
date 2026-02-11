@@ -85,6 +85,7 @@ export default function CaseDetailPage() {
   }
 
   const caseItem = detail?.case
+  const aiSummary = detail?.aiSummary
   const timeline = (detail?.events || []).map((e: any, idx: number) => ({
     id: String(idx + 1),
     timestamp: e.ts ? new Date(e.ts).toLocaleTimeString() : '-',
@@ -180,6 +181,20 @@ export default function CaseDetailPage() {
             )}
           </div>
         </GlassCard>
+
+        {aiSummary?.summary ? (
+          <GlassCard className="p-6">
+            <h2 className="text-lg font-semibold text-foreground mb-3">AI Case Summary</h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">{aiSummary.summary}</p>
+            {Array.isArray(aiSummary.topReasons) && aiSummary.topReasons.length > 0 ? (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {aiSummary.topReasons.slice(0, 5).map((reason: string, idx: number) => (
+                  <span key={idx} className="pill text-xs">{reason}</span>
+                ))}
+              </div>
+            ) : null}
+          </GlassCard>
+        ) : null}
 
         <GlassCard className="p-6">
           <h2 className="text-lg font-semibold text-foreground mb-6 flex items-center gap-2">
