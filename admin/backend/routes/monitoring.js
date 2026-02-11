@@ -11,12 +11,19 @@ let dataSyncService = null;
 
 const ensureEmployeeModels = () => {
   if (!dataSyncService?.employeeDB) return;
+  if (
+    dataSyncService.employeeModels.Employee &&
+    dataSyncService.employeeModels.FullTrackingParameters &&
+    dataSyncService.employeeModels.Session
+  ) {
+    return;
+  }
 
   if (typeof dataSyncService.registerEmployeeModels === "function") {
     try {
       dataSyncService.registerEmployeeModels();
     } catch (_error) {
-      // Ignore overwrite/hot-reload registration errors.
+      // Fallback to already-registered connection models.
     }
   }
 

@@ -37,6 +37,25 @@ class DataSyncService {
   // Register employee database models with your exact schemas
   registerEmployeeModels() {
     try {
+      if (!this.employeeDB) {
+        throw new Error("Employee DB connection is not initialized");
+      }
+
+      const resolveModel = (name, schema) => {
+        if (this.employeeDB.models[name]) {
+          return this.employeeDB.models[name];
+        }
+        return this.employeeDB.model(name, schema);
+      };
+
+      if (
+        this.employeeModels.Employee &&
+        this.employeeModels.FullTrackingParameters &&
+        this.employeeModels.Session
+      ) {
+        return this.employeeModels;
+      }
+
       // Your exact Employee Schema
       const employeeSchema = new mongoose.Schema(
         {
@@ -837,19 +856,15 @@ class DataSyncService {
         }
       );
 
-      // Register models with the employee database connection
-      this.employeeModels.Employee = this.employeeDB.model(
-        "Employee",
-        employeeSchema
-      );
-      this.employeeModels.FullTrackingParameters = this.employeeDB.model(
+      // Register models with the employee database connection (idempotent)
+      this.employeeModels.Employee = resolveModel("Employee", employeeSchema);
+      this.employeeModels.FullTrackingParameters = resolveModel(
         "FullTrackingParameters",
         fullTrackingParametersSchema
       );
-      this.employeeModels.Session = this.employeeDB.model(
-        "Session",
-        sessionSchema
-      );
+      this.employeeModels.Session = resolveModel("Session", sessionSchema);
+
+      return this.employeeModels;
     } catch (error) {
       console.error("❌ Failed to register employee models:", error);
       throw error;
