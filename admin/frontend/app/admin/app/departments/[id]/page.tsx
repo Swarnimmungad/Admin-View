@@ -18,7 +18,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts'
-import { ArrowLeft, TrendingUp, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
 
@@ -72,32 +72,38 @@ export default function DepartmentDetailPage() {
     }
   }, [id])
 
+  const riskyUsers = React.useMemo(
+    () =>
+      [...departmentEmployees]
+        .sort((a, b) => {
+          const sa = a?.itsScore?.current || 0
+          const sb = b?.itsScore?.current || 0
+          return sb - sa
+        })
+        .slice(0, 6),
+    [departmentEmployees]
+  )
+
+  const filteredEmployees = React.useMemo(() => {
+    if (!employeeSearch.trim()) return departmentEmployees
+    const needle = employeeSearch.toLowerCase()
+    return departmentEmployees.filter((employee) => {
+      return (
+        employee.employeeId?.toLowerCase().includes(needle) ||
+        employee.name?.toLowerCase().includes(needle)
+      )
+    })
+  }, [departmentEmployees, employeeSearch])
+
   if (!department) {
     return (
       <AppShell>
-      <div className="max-w-7xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <p className="text-muted-foreground">{error || 'Department not found'}</p>
         </div>
       </AppShell>
     )
   }
-
-  const riskyUsers = [...departmentEmployees]
-    .sort((a, b) => {
-      const sa = a?.itsScore?.current || 0
-      const sb = b?.itsScore?.current || 0
-      return sb - sa
-    })
-    .slice(0, 6)
-
-  const filteredEmployees = departmentEmployees.filter((employee) => {
-    if (!employeeSearch.trim()) return true
-    const needle = employeeSearch.toLowerCase()
-    return (
-      employee.employeeId?.toLowerCase().includes(needle) ||
-      employee.name?.toLowerCase().includes(needle)
-    )
-  })
 
   return (
     <AppShell>

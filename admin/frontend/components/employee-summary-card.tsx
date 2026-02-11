@@ -1,5 +1,6 @@
 'use client'
 
+import React from 'react'
 import Link from 'next/link'
 import { GlassCard } from '@/components/glass-card'
 import { SeverityBadge } from '@/components/severity-badge'
@@ -15,7 +16,7 @@ type EmployeeSummaryCardProps = {
   }
 }
 
-export function EmployeeSummaryCard({ employee }: EmployeeSummaryCardProps) {
+function EmployeeSummaryCardBase({ employee }: EmployeeSummaryCardProps) {
   const score = employee?.itsScore?.current || 0
   return (
     <Link href={`/admin/app/employees/${encodeURIComponent(employee.employeeId)}`}>
@@ -40,3 +41,5 @@ export function EmployeeSummaryCard({ employee }: EmployeeSummaryCardProps) {
     </Link>
   )
 }
+
+export const EmployeeSummaryCard = React.memo(EmployeeSummaryCardBase)

@@ -35,8 +35,12 @@ export default function DepartmentsPage() {
     }
   }, [])
 
-  const filteredDepts = departments.filter((dept) =>
-    dept.name.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredDepts = React.useMemo(
+    () =>
+      departments.filter((dept) =>
+        dept.name.toLowerCase().includes(searchQuery.toLowerCase())
+      ),
+    [departments, searchQuery]
   )
 
   return (

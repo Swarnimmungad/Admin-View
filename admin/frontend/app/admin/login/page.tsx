@@ -22,6 +22,7 @@ export default function LoginPage() {
   React.useEffect(() => {
     if (gateCheckedRef.current) return
     gateCheckedRef.current = true
+    router.prefetch('/admin/app/dashboard')
 
     const isFromMain =
       new URLSearchParams(window.location.search).get('from') === 'main'
@@ -32,7 +33,7 @@ export default function LoginPage() {
     if (token || isFromMain) return
 
     window.location.assign(MAIN_WEBSITE_URL)
-  }, [])
+  }, [router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

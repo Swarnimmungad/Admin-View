@@ -81,10 +81,14 @@ export default function DashboardPage() {
     }
   }, [employeeSearch])
 
-  const severityBars = ['low', 'medium', 'high', 'critical'].map((level) => ({
-    level,
-    alerts: cases.filter((c) => c.severity === level).length,
-  }))
+  const severityBars = React.useMemo(
+    () =>
+      ['low', 'medium', 'high', 'critical'].map((level) => ({
+        level,
+        alerts: cases.filter((c) => c.severity === level).length,
+      })),
+    [cases]
+  )
 
   return (
     <AppShell>

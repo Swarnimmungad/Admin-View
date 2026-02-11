@@ -38,6 +38,7 @@ export default function AdminRegisterPage() {
   React.useEffect(() => {
     if (gateCheckedRef.current) return
     gateCheckedRef.current = true
+    router.prefetch('/admin/login?from=main')
 
     const isFromMain =
       new URLSearchParams(window.location.search).get('from') === 'main'
@@ -48,7 +49,7 @@ export default function AdminRegisterPage() {
     if (token || isFromMain) return
 
     window.location.assign(MAIN_WEBSITE_URL)
-  }, [])
+  }, [router])
 
   const toggleDepartment = (department: string) => {
     setManagedDepartments((prev) =>
