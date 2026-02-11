@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import React from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -23,6 +23,7 @@ export default function EmployeeDetailPage() {
   const params = useParams<{ employeeId: string }>()
   const router = useRouter()
   const employeeId = decodeURIComponent(params?.employeeId || '')
+  const hasEmployeeId = Boolean(employeeId && employeeId !== 'undefined' && employeeId !== 'null')
 
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState('')
@@ -37,6 +38,12 @@ export default function EmployeeDetailPage() {
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
 
   React.useEffect(() => {
+    if (!hasEmployeeId) {
+      setLoading(false)
+      setError('Invalid employee selection. Please open an employee card again.')
+      return
+    }
+
     let cancelled = false
     setLoading(true)
     setError('')
@@ -69,7 +76,7 @@ export default function EmployeeDetailPage() {
     return () => {
       cancelled = true
     }
-  }, [employeeId])
+  }, [employeeId, hasEmployeeId])
 
   const chartData = trackingData
     .slice()
@@ -113,6 +120,13 @@ export default function EmployeeDetailPage() {
 
         {loading ? (
           <GlassCard className="p-4 text-sm text-muted-foreground">Loading employee data...</GlassCard>
+        ) : null}
+
+        {!loading && !error && !employee ? (
+          <GlassCard className="p-4 text-sm text-muted-foreground">
+            No employee data found for{' '}
+            <span className="font-semibold text-foreground">{employeeId || 'unknown'}</span>.
+          </GlassCard>
         ) : null}
 
         {employee ? (
@@ -267,3 +281,5 @@ export default function EmployeeDetailPage() {
     </AppShell>
   )
 }
+
+
