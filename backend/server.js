@@ -203,6 +203,7 @@ app.use("/api/tracking", trackingRoutes);
 app.use("/api/internal/session", internalSessionRoutes);
 app.use("/api/consent", consentRoutes);
 app.use("/api/artifacts", artifactRoutes);
+app.use("/api/analysis", artifactRoutes);
 app.use("/api/automation", automationRoutes);
 
 app.get("/health", (req, res) => {

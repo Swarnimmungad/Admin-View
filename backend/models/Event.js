@@ -35,17 +35,7 @@ const eventSchema = new Schema(
     snapshot: {
       present: Boolean,
       artifact_id: String,
-      safe_signals: {
-        source: String,
-        postureConcern: Boolean,
-        phoneLikeObject: Boolean,
-        multiplePersonsNearScreen: Boolean,
-        confidence: {
-          postureConcern: Number,
-          phoneLikeObject: Number,
-          multiplePersonsNearScreen: Number,
-        },
-      },
+      safe_signals: { type: Schema.Types.Mixed, default: {} },
     },
     ocr: {
       keywords: [

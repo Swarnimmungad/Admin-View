@@ -28,6 +28,74 @@ const upload = multer({
   },
 });
 
+const enqueueFrame = async (req, res) => {
+  const { eventId, triggerType, deviceId, captureType } = req.body;
+  const normalizedCaptureType =
+    captureType === "webcam" ? "webcam" : "screen";
+
+  if (!req.file) {
+    return res.status(400).json({ success: false, message: "No image" });
+  }
+  if (!eventId) {
+    fs.unlinkSync(req.file.path);
+    return res.status(400).json({ success: false, message: "eventId required" });
+  }
+
+  const config = global.configStore?.get({
+    orgId: req.employee?.orgId,
+    groupId: req.employee?.department,
+    userId: req.employee?.employeeId,
+  });
+  const allowed =
+    config?.evidence?.allowed_triggers?.length > 0
+      ? config.evidence.allowed_triggers
+      : [
+          "suspicious_upload",
+          "bulk_copy",
+          "zip_spike",
+          "remote_tool",
+          "critical_rule",
+          "periodic_monitoring",
+        ];
+  const normalizedTrigger = triggerType || "critical_rule";
+  if (!allowed.includes(normalizedTrigger)) {
+    fs.unlinkSync(req.file.path);
+    return res.status(400).json({ success: false, message: "Trigger not allowed" });
+  }
+
+  const consent = await consentService.getConsent({
+    orgId: req.employee?.orgId || "default",
+    userId: req.employee?.employeeId,
+    deviceId,
+  });
+  if (!consent?.consentEnabled || !consent?.scopes?.screenshots) {
+    fs.unlinkSync(req.file.path);
+    return res.status(403).json({ success: false, code: "CONSENT_REQUIRED" });
+  }
+
+  const run = await ScreenshotProcessingRun.create({
+    orgId: req.employee?.orgId || "default",
+    userId: req.employee?.employeeId,
+    deviceId,
+    eventId,
+    triggerType: normalizedTrigger,
+    frameType: normalizedCaptureType,
+    rawUploadPath: req.file.path,
+    startedAt: new Date(),
+  });
+
+  const processor = new ScreenshotProcessor(global.configStore);
+  setImmediate(() => {
+    processor.process(run._id);
+  });
+
+  return res.status(202).json({
+    success: true,
+    processingRunId: run._id,
+    frameType: normalizedCaptureType,
+  });
+};
+
 
 router.post(
   "/capture",
@@ -36,75 +104,29 @@ router.post(
   upload.single("image"),
   async (req, res) => {
     try {
-      const { eventId, triggerType, deviceId, captureType } = req.body;
-      if (!req.file) {
-        return res.status(400).json({ success: false, message: "No image" });
-      }
-      if (!eventId) {
-        fs.unlinkSync(req.file.path);
-        return res
-          .status(400)
-          .json({ success: false, message: "eventId required" });
-      }
-      if (captureType !== "screen") {
-        fs.unlinkSync(req.file.path);
-        return res.status(400).json({ success: false, message: "Invalid capture type" });
-      }
-
-      const config = global.configStore?.get({
-        orgId: req.employee?.orgId,
-        groupId: req.employee?.department,
-        userId: req.employee?.employeeId,
-      });
-      const allowed =
-        config?.evidence?.allowed_triggers?.length > 0
-          ? config.evidence.allowed_triggers
-          : [
-              "suspicious_upload",
-              "bulk_copy",
-              "zip_spike",
-              "remote_tool",
-              "critical_rule",
-            ];
-      if (!allowed.includes(triggerType)) {
-        fs.unlinkSync(req.file.path);
-        return res.status(400).json({ success: false, message: "Trigger not allowed" });
-      }
-
-      const consent = await consentService.getConsent({
-        orgId: req.employee?.orgId || "default",
-        userId: req.employee?.employeeId,
-        deviceId,
-      });
-      if (!consent?.consentEnabled || !consent?.scopes?.screenshots) {
-        fs.unlinkSync(req.file.path);
-        return res.status(403).json({ success: false, code: "CONSENT_REQUIRED" });
-      }
-
-      const run = await ScreenshotProcessingRun.create({
-        orgId: req.employee?.orgId || "default",
-        userId: req.employee?.employeeId,
-        deviceId,
-        eventId,
-        triggerType,
-        rawUploadPath: req.file.path,
-        startedAt: new Date(),
-      });
-
-      const processor = new ScreenshotProcessor(global.configStore);
-      setImmediate(() => {
-        processor.process(run._id);
-      });
-
-      res.status(202).json({
-        success: true,
-        processingRunId: run._id,
-      });
+      return await enqueueFrame(req, res);
     } catch (error) {
       if (req.file?.path && fs.existsSync(req.file.path)) {
         fs.unlinkSync(req.file.path);
       }
       res.status(500).json({ success: false, message: "Capture failed" });
+    }
+  }
+);
+
+router.post(
+  "/frame",
+  employeeAuth,
+  rateLimiters.tracking,
+  upload.single("image"),
+  async (req, res) => {
+    try {
+      return await enqueueFrame(req, res);
+    } catch (error) {
+      if (req.file?.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      res.status(500).json({ success: false, message: "Frame analysis failed" });
     }
   }
 );

@@ -78,13 +78,40 @@ export default function EmployeeDetailPage() {
     }
   }, [employeeId, hasEmployeeId])
 
-  const chartData = trackingData
-    .slice()
-    .reverse()
-    .map((item) => ({
-      time: new Date(item.timestamp).toLocaleTimeString(),
-      itsScore: Number((item?.itsScore?.value || 0).toFixed(3)),
-    }))
+  const chartData = React.useMemo(() => {
+    const points = trackingData
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(a?.timestamp || 0).getTime() - new Date(b?.timestamp || 0).getTime()
+      )
+      .map((item) => ({
+        time: item?.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '',
+        itsScore:
+          typeof item?.itsScore?.value === 'number'
+            ? Number(item.itsScore.value.toFixed(3))
+            : null,
+      }))
+      .filter((p) => typeof p.itsScore === 'number')
+
+    if (points.length > 0) return points
+
+    const fallbackScore =
+      typeof employee?.itsScore?.current === 'number'
+        ? Number(employee.itsScore.current.toFixed(3))
+        : null
+
+    if (fallbackScore !== null) {
+      return [{ time: 'Now', itsScore: fallbackScore }]
+    }
+
+    return []
+  }, [employee?.itsScore?.current, trackingData])
+
+  const latestScore =
+    chartData.length > 0
+      ? chartData[chartData.length - 1]?.itsScore
+      : employee?.itsScore?.current || 0
 
   const handleRequestEvidence = async (reasonText: string) => {
     if (!selectedEvidenceId) return
@@ -148,7 +175,7 @@ export default function EmployeeDetailPage() {
                 <div>
                   <p className="text-xs text-muted-foreground uppercase tracking-wider">ITS Score</p>
                   <p className="text-lg font-semibold text-primary">
-                    {Math.round((employee?.itsScore?.current || 0) * 100)}%
+                    {Math.round((latestScore || 0) * 100)}%
                   </p>
                 </div>
                 <SeverityBadge severity={(employee?.riskLevel || 'low') as any} />
@@ -160,27 +187,35 @@ export default function EmployeeDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <GlassCard className="lg:col-span-2 p-6">
             <h2 className="text-lg font-semibold text-foreground mb-4">ITS Score Trend</h2>
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" />
-                <YAxis stroke="hsl(var(--muted-foreground))" />
-                <Tooltip
-                  contentStyle={{
-                    background: 'hsl(var(--card))',
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: 8,
-                  }}
-                />
-                <Line
-                  dataKey="itsScore"
-                  type="monotone"
-                  stroke="hsl(var(--primary))"
-                  strokeWidth={2}
-                  dot={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            {chartData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" />
+                  <YAxis stroke="hsl(var(--muted-foreground))" domain={[0, 1]} />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'hsl(var(--card))',
+                      border: '1px solid hsl(var(--border))',
+                      borderRadius: 8,
+                    }}
+                  />
+                  <Line
+                    dataKey="itsScore"
+                    type="monotone"
+                    stroke="#A855F7"
+                    strokeWidth={3}
+                    dot={{ r: 3, strokeWidth: 1, fill: '#A855F7' }}
+                    activeDot={{ r: 5 }}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-[300px] w-full rounded-lg border border-border/20 bg-card/20 flex items-center justify-center text-sm text-muted-foreground">
+                No ITS score history available yet.
+              </div>
+            )}
           </GlassCard>
 
           <GlassCard className="p-6">
@@ -262,6 +297,62 @@ export default function EmployeeDetailPage() {
                     View
                   </Button>
                 </div>
+                {shot.safeSignals ? (
+                  <div className="mt-2 rounded-md border border-border/30 bg-card/30 p-2 text-[11px] text-muted-foreground space-y-1">
+                    <p className="font-semibold text-foreground text-xs">OpenCV Safe Signals</p>
+                    <p>
+                      Posture Concern:{' '}
+                      <span className={(shot.safeSignals.postureConcern || shot.safeSignals?.attentionProxy?.headDownScore > 0.6) ? 'text-amber-300' : 'text-emerald-300'}>
+                        {(shot.safeSignals.postureConcern || shot.safeSignals?.attentionProxy?.headDownScore > 0.6) ? 'Yes' : 'No'}
+                      </span>{' '}
+                      ({Math.round((shot.safeSignals?.confidence?.postureConcern || 0) * 100)}%)
+                    </p>
+                    <p>
+                      Phone-like Object:{' '}
+                      <span className={(shot.safeSignals.phoneLikeObject || shot.safeSignals?.phoneSignal?.phoneDetected) ? 'text-amber-300' : 'text-emerald-300'}>
+                        {(shot.safeSignals.phoneLikeObject || shot.safeSignals?.phoneSignal?.phoneDetected) ? 'Yes' : 'No'}
+                      </span>{' '}
+                      ({Math.round(((shot.safeSignals?.confidence?.phoneLikeObject || shot.safeSignals?.phoneSignal?.confidence || 0) * 100))}%)
+                    </p>
+                    <p>
+                      Multiple Persons:{' '}
+                      <span className={(shot.safeSignals.multiplePersonsNearScreen || (shot.safeSignals?.shoulderSurfing?.personCount || 0) > 1 || (shot.safeSignals?.shoulderSurfing?.faceCount || 0) > 1) ? 'text-amber-300' : 'text-emerald-300'}>
+                        {(shot.safeSignals.multiplePersonsNearScreen || (shot.safeSignals?.shoulderSurfing?.personCount || 0) > 1 || (shot.safeSignals?.shoulderSurfing?.faceCount || 0) > 1) ? 'Yes' : 'No'}
+                      </span>{' '}
+                      ({Math.round((shot.safeSignals?.confidence?.multiplePersonsNearScreen || 0) * 100)}%)
+                    </p>
+                    {shot.safeSignals?.screenIntelligence ? (
+                      <p>
+                        Sensitive Screen:{' '}
+                        <span className="text-purple-300">
+                          {shot.safeSignals.screenIntelligence.category || 'unknown'}
+                        </span>{' '}
+                        ({Math.round((shot.safeSignals.screenIntelligence.confidence || 0) * 100)}%)
+                      </p>
+                    ) : null}
+                    {shot.safeSignals?.shoulderSurfing ? (
+                      <p>
+                        Face/Person Count:{' '}
+                        <span className="text-foreground">
+                          {shot.safeSignals.shoulderSurfing.faceCount ?? 0}/
+                          {shot.safeSignals.shoulderSurfing.personCount ?? 0}
+                        </span>
+                      </p>
+                    ) : null}
+                    {shot.safeSignals?.attentionProxy ? (
+                      <p>
+                        Looking Away:{' '}
+                        <span className="text-foreground">
+                          {Math.round(shot.safeSignals.attentionProxy.percentLookingAway || 0)}%
+                        </span>
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="mt-2 rounded-md border border-border/20 bg-card/20 p-2 text-[11px] text-muted-foreground">
+                    OpenCV safe signals not available for this artifact.
+                  </div>
+                )}
               </div>
             ))}
             {!screenshots.length ? (

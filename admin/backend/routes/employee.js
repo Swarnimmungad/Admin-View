@@ -303,7 +303,9 @@ router.get(
         .filter(Boolean);
       const eventDocs = eventIds.length
         ? await Event.find({ event_id: { $in: eventIds } })
-            .select("event_id severity window_title app_name")
+            .select(
+              "event_id severity window_title app_name snapshot.safe_signals"
+            )
             .lean()
         : [];
 
@@ -331,6 +333,7 @@ router.get(
             activeWindow: ev?.window_title || ev?.app_name || "Unknown",
             ocrKeywords: artifact.ocr?.keywords || [],
             redacted: artifact.redacted !== false,
+            safeSignals: ev?.snapshot?.safe_signals || null,
           };
         })
         .filter((s) => !riskLevel || s.riskLevel === riskLevel);

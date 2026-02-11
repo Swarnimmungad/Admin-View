@@ -93,8 +93,18 @@ class ScreenshotProcessor {
         ocrRan = false;
       }
 
+      const textDensity = Math.min(
+        1,
+        (keywordHits || []).reduce((sum, hit) => sum + (hit.count || 0), 0) / 20
+      );
       // Safe CV signals only (no biometrics/identity).
-      cvSignals = await this.cvSignalService.analyzeImage(run.rawUploadPath);
+      cvSignals = await this.cvSignalService.analyzeFrame(run.rawUploadPath, {
+        frameType: run.frameType || "screen",
+        keywordHits,
+        contextKey: `${run.userId}:${run.deviceId}`,
+        textDensity,
+        redactionApplied: true,
+      });
 
       // Privacy-first redaction: blur entire image
       await img
@@ -127,12 +137,22 @@ class ScreenshotProcessor {
       await Event.updateOne(
         { event_id: run.eventId },
         {
+          $setOnInsert: {
+            event_id: run.eventId,
+            org_id: run.orgId,
+            user_id: run.userId,
+            device_id: run.deviceId,
+            ts: new Date(),
+            event_type: `${run.frameType || "screen"}_analysis`,
+            severity: "low",
+          },
           $set: {
             "snapshot.present": true,
             "snapshot.artifact_id": artifactId,
             "snapshot.safe_signals": cvSignals || {},
           },
-        }
+        },
+        { upsert: true }
       );
 
       if (global.adminKafkaService) {
