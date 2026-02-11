@@ -23,6 +23,7 @@ import agentRoutes from "./routes/agentRoutes.js";
 import internalSessionRoutes from "./routes/internalSession.js";
 import consentRoutes from "./routes/consent.js";
 import artifactRoutes from "./routes/artifacts.js";
+import automationRoutes from "./routes/automation.js";
 import { sessionGuard } from "./middleware/sessionGuard.js";
 
 
@@ -32,6 +33,7 @@ import AdminKafkaService from "./services/AdminKafkaService.js";
 import AdminConfigConsumer from "./services/AdminConfigConsumer.js";
 import ConfigStore from "./services/ConfigStore.js";
 import EvidenceService from "./services/EvidenceService.js";
+import InngestWorkflowService from "./services/InngestWorkflowService.js";
 import EvidenceArtifact from "./models/EvidenceArtifact.js";
 
 const app = express();
@@ -68,6 +70,7 @@ global.modelService = new ModelService();
 global.adminKafkaService = new AdminKafkaService();
 global.configStore = new ConfigStore();
 global.evidenceService = new EvidenceService();
+global.workflowService = new InngestWorkflowService();
 const adminConfigConsumer = new AdminConfigConsumer();
 adminConfigConsumer.start();
 
@@ -165,6 +168,17 @@ schedule("15 3 * * *", async () => {
   }
 });
 
+// Daily automation summary request
+schedule("30 3 * * *", async () => {
+  try {
+    await global.workflowService?.emit("daily.summary.requested", {
+      orgId: "default",
+    });
+  } catch {
+    // non-fatal
+  }
+});
+
 // Socket.IO for real-time employee updates
 io.on("connection", (socket) => {
 
@@ -189,6 +203,7 @@ app.use("/api/tracking", trackingRoutes);
 app.use("/api/internal/session", internalSessionRoutes);
 app.use("/api/consent", consentRoutes);
 app.use("/api/artifacts", artifactRoutes);
+app.use("/api/automation", automationRoutes);
 
 app.get("/health", (req, res) => {
   res.status(200).json({

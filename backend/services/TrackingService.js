@@ -6,6 +6,51 @@ import Employee from "../models/Employee.js";
 
 
 class TrackingService {
+  normalizeVisibleAppCategory(category) {
+    const allowed = new Set([
+      "Office",
+      "Browser",
+      "Communication",
+      "Development",
+      "Productivity",
+      "Terminal",
+      "Other",
+    ]);
+
+    if (!category || typeof category !== "string") return "Other";
+
+    const normalized = category.trim().toLowerCase();
+    if (normalized.includes("office")) return "Office";
+    if (normalized.includes("browser") || normalized.includes("web"))
+      return "Browser";
+    if (
+      normalized.includes("communication") ||
+      normalized.includes("chat") ||
+      normalized.includes("mail")
+    )
+      return "Communication";
+    if (
+      normalized.includes("development") ||
+      normalized.includes("dev") ||
+      normalized.includes("code")
+    )
+      return "Development";
+    if (normalized.includes("productivity")) return "Productivity";
+    if (
+      normalized.includes("term") ||
+      normalized.includes("shell") ||
+      normalized.includes("powershell") ||
+      normalized.includes("cmd")
+    ) {
+      return "Terminal";
+    }
+
+    for (const entry of allowed) {
+      if (entry.toLowerCase() === normalized) return entry;
+    }
+    return "Other";
+  }
+
   getByPath(obj, path) {
     if (!path) return undefined;
     return path.split(".").reduce((acc, key) => {
@@ -167,9 +212,20 @@ class TrackingService {
   }
 
   extractSafeParameters(trackingData) {
-    const typingSpeed = trackingData.keystrokeDynamics?.typingSpeed || 0;
-    const mouseSpeed = trackingData.mouseMovement?.speed || 0;
-    const typingRhythm = trackingData.keystrokeDynamics?.rhythmVariance || 0;
+    const clamp = (value, min, max) => {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return min;
+      return Math.min(max, Math.max(min, n));
+    };
+
+    const typingSpeed = clamp(trackingData.keystrokeDynamics?.typingSpeed || 0, 0, 200);
+    const mouseSpeed = clamp(trackingData.mouseMovement?.speed || 0, 0, 1000);
+    const typingRhythm = clamp(
+      trackingData.keystrokeDynamics?.rhythmVariance ||
+        (typingSpeed > 0 ? 50 : 0),
+      0,
+      100
+    );
     const sessionDuration = trackingData.sessionData?.duration || 0;
     const appUsageTime =
       trackingData.systemUsage?.applicationPatterns?.reduce(
@@ -198,7 +254,7 @@ class TrackingService {
           trackingData.systemUsage?.applicationPatterns?.map((app) => ({
             name: app.name,
             time: app.timeSpent,
-            category: app.category || "Other",
+            category: this.normalizeVisibleAppCategory(app.category),
           })) || [],
         recommendation: "Balance your app usage",
       },

@@ -72,6 +72,14 @@ router.post("/enable", employeeAuth, async (req, res) => {
       targetId: consent._id.toString(),
       metadata: { policyVersion: consent.consentRequiredPolicyVersion },
     });
+    if (global.workflowService) {
+      global.workflowService.emit("consent.enabled", {
+        orgId: req.employee?.orgId || "default",
+        employeeId: req.employee?.employeeId,
+        deviceId,
+        policyVersion: consent.consentRequiredPolicyVersion,
+      });
+    }
     res.json({ success: true, consent });
   } catch (error) {
     res.status(500).json({ success: false, message: "Enable consent failed" });

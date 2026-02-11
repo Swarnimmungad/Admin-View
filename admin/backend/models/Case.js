@@ -34,6 +34,12 @@ const caseSchema = new Schema(
         _id: false,
       },
     ],
+    aiSummary: {
+      summary: String,
+      topReasons: [String],
+      timelineNarrative: String,
+      updatedAt: Date,
+    },
   },
   { timestamps: true, collection: "cases" }
 );

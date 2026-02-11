@@ -6,6 +6,7 @@ import CaseService from "./CaseService.js";
 import EvidenceStorageService from "./EvidenceStorageService.js";
 import ConfigService from "./ConfigService.js";
 import AuditService from "./AuditService.js";
+import AdminInngestWorkflowService from "./AdminInngestWorkflowService.js";
 
 class KafkaIngestService {
   constructor() {
@@ -22,6 +23,7 @@ class KafkaIngestService {
     this.evidenceStorage = new EvidenceStorageService();
     this.configService = new ConfigService();
     this.auditService = new AuditService();
+    this.workflowService = new AdminInngestWorkflowService();
   }
 
   async start() {
@@ -62,6 +64,11 @@ class KafkaIngestService {
               risk,
               config: cfg,
             });
+            await this.workflowService.onRiskScoreUpdated({
+              event,
+              risk,
+              createdCase,
+            });
 
             if (createdCase) {
               await this.auditService.log({
@@ -73,6 +80,15 @@ class KafkaIngestService {
                 payload: { score: risk.score, severity: createdCase.severity },
               });
             }
+          }
+
+          if (payload?.type === "terminal_policy_violation" && payload?.payload) {
+            await this.workflowService.onTerminalViolation({
+              eventId: payload.payload?.eventId,
+              userId: payload.payload?.employeeId,
+              sessionId: payload.payload?.sessionId,
+              activeWindowTitle: payload.payload?.activeWindowTitle,
+            });
           }
 
           if (payload?.type === "evidence_artifact" && payload?.artifact) {

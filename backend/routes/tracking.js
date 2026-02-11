@@ -11,6 +11,7 @@ import Event from "../models/Event.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import { evaluateDlpRules } from "../services/dlpRuleEngine.js";
 import FullTrackingParameters from "../models/FullTrackingParameters.js";
+import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
 
 const { validateTrackingData, validateFileUpload } = validation;
 const { employeeAuth, rateLimiters } = employee;
@@ -236,8 +237,9 @@ router.post(
 
         // 24-25: System Usage
         systemUsage: {
-          applicationPatterns: req.body.systemUsage?.applicationPatterns || [
-            ],
+          applicationPatterns: normalizeApplicationPatterns(
+            req.body.systemUsage?.applicationPatterns
+          ),
           copyPasteActivity:
             num(req.body.systemUsage?.copyPasteActivity),
           shortcutUsage: {
@@ -345,6 +347,31 @@ router.post(
         trackingData
       );
 
+      if (global.workflowService) {
+        const terminalDetected = /powershell|cmd|terminal|bash/i.test(
+          trackingData.visualMonitoring?.activeWindow || ""
+        );
+        global.workflowService.emit("behavior.metrics.ingested", {
+          orgId: req.employee?.orgId || "default",
+          employeeId: req.employee.employeeId,
+          sessionId: effectiveSessionId,
+          terminalDetected,
+          activeWindowTitle: trackingData.visualMonitoring?.activeWindow,
+          metrics: {
+            typingSpeed: trackingData.keystrokeDynamics?.typingSpeed || 0,
+            mouseSpeed: trackingData.mouseMovement?.speed || 0,
+            copyPaste: trackingData.systemUsage?.copyPasteActivity || 0,
+          },
+        });
+        global.workflowService.emit("risk.score.updated", {
+          orgId: req.employee?.orgId || "default",
+          employeeId: req.employee.employeeId,
+          sessionId: effectiveSessionId,
+          itsScore: result.itsScore,
+          riskLevel: result.riskLevel,
+        });
+      }
+
       // Update session statistics if session exists
       if (session) {
         session.stats.dataPointsCollected += 1;
@@ -432,6 +459,18 @@ router.post(
     } catch (error) {
       console.error("Error processing tracking data:", error);
       const message = error?.message || "Error processing tracking data";
+      const isPayloadValidation =
+        error?.name === "ValidationError" ||
+        message.includes("validation failed");
+
+      if (isPayloadValidation) {
+        return res.status(400).json({
+          success: false,
+          message: "Tracking payload has invalid format. Please refresh and try again.",
+          code: "INVALID_TRACKING_PAYLOAD",
+          timestamp: new Date(),
+        });
+      }
       const isMlUnavailable =
         message.includes("ML model response timeout") ||
         message.includes("Invalid ML response") ||

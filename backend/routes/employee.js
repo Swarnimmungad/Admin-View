@@ -10,6 +10,18 @@ const { employeeAuth } = employee;
 const { validateQueryParams, validateEmployeePreferences } = validation;
 const router = Router();
 
+const DEFAULT_VISIBLE_PARAMETER_CONFIG = [
+  { key: "mouseSpeed", label: "Mouse Speed", group: "behavior", unit: "px/s" },
+  { key: "typingRhythm", label: "Typing Rhythm", group: "behavior", unit: "" },
+  { key: "sessionDuration", label: "Session Duration", group: "session", unit: "min" },
+  { key: "appUsageTime", label: "Application Usage", group: "session", unit: "min" },
+  { key: "breakPatterns", label: "Break Patterns", group: "session", unit: "" },
+  { key: "copyPasteActivity", label: "Clipboard Events", group: "system", unit: "count" },
+  { key: "clickCount", label: "Clicks", group: "behavior", unit: "count" },
+  { key: "scrollCount", label: "Scroll Events", group: "behavior", unit: "count" },
+  { key: "activeWindowTitle", label: "Active Window", group: "system", unit: "" },
+];
+
 // Get employee dashboard data (SAFE PARAMETERS ONLY)
 router.get("/dashboard", employeeAuth, consentGuard, async (req, res) => {
   try {
@@ -128,6 +140,43 @@ router.get("/dashboard", employeeAuth, consentGuard, async (req, res) => {
     res.status(500).json({
       message: "Unable to load dashboard data",
       code: "DASHBOARD_ERROR",
+    });
+  }
+});
+
+// Visible parameter definitions + latest values for dynamic employee dashboard rendering
+router.get("/visible-parameters", employeeAuth, consentGuard, async (req, res) => {
+  try {
+    const latestParams = await EmployeeVisibleParameters.findOne({
+      employeeId: req.employee.employeeId,
+    }).sort({ timestamp: -1 });
+
+    const safe = latestParams?.safeParameters || {};
+    const values = {
+      typingSpeed: safe?.typingSpeed?.value ?? null,
+      mouseSpeed: safe?.mouseSpeed?.value ?? null,
+      typingRhythm: safe?.typingRhythm?.value ?? null,
+      sessionDuration: safe?.sessionDuration?.value ?? null,
+      appUsageTime: safe?.appUsageTime?.value ?? null,
+      breakPatterns: safe?.breakPatterns?.breakFrequency ?? null,
+      copyPasteActivity: null,
+      clickCount: null,
+      scrollCount: null,
+      activeWindowTitle: null,
+    };
+
+    res.json({
+      success: true,
+      items: DEFAULT_VISIBLE_PARAMETER_CONFIG,
+      values,
+      note: "Some parameters require desktop agent support and are not available in browser-only mode.",
+    });
+  } catch (error) {
+    console.error("Error fetching visible parameters:", error);
+    res.status(500).json({
+      success: false,
+      message: "Unable to load visible parameters",
+      code: "VISIBLE_PARAMETERS_ERROR",
     });
   }
 });
@@ -605,6 +654,46 @@ router.get("/insights", employeeAuth, async (req, res) => {
       .map((p) => p.safeParameters?.sessionDuration?.value)
       .filter((duration) => duration > 0);
 
+    const consistencyScore =
+      typingSpeeds.length > 1
+        ? (() => {
+            const avg =
+              typingSpeeds.reduce((a, b) => a + b, 0) / typingSpeeds.length;
+            const variance =
+              typingSpeeds.reduce((sum, val) => sum + (val - avg) ** 2, 0) /
+              typingSpeeds.length;
+            const std = Math.sqrt(variance);
+            const cv = avg > 0 ? std / avg : 1;
+            return Math.max(0, Math.min(1, Number((1 - cv).toFixed(3))));
+          })()
+        : 0.7;
+
+    const hourBuckets = {};
+    parameterHistory.forEach((p) => {
+      const ts = p?.timestamp ? new Date(p.timestamp) : null;
+      if (!ts || Number.isNaN(ts.getTime())) return;
+      const hour = `${String(ts.getHours()).padStart(2, "0")}:00`;
+      hourBuckets[hour] = (hourBuckets[hour] || 0) + 1;
+    });
+
+    const mostProductiveHours = Object.entries(hourBuckets)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([h]) => `${h}-${String((parseInt(h, 10) + 1) % 24).padStart(2, "0")}:00`);
+
+    const dayBuckets = {};
+    parameterHistory.forEach((p) => {
+      const ts = p?.timestamp ? new Date(p.timestamp) : null;
+      if (!ts || Number.isNaN(ts.getTime())) return;
+      const day = ts.toLocaleDateString("en-us", { weekday: "long" });
+      dayBuckets[day] = (dayBuckets[day] || 0) + 1;
+    });
+
+    const peakPerformanceDays = Object.entries(dayBuckets)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([day]) => day);
+
     const insights = {
       productivity: {
         averageTypingSpeed:
@@ -620,13 +709,19 @@ router.get("/insights", employeeAuth, async (req, res) => {
                   sessionDurations.length
               )
             : 0,
-        consistencyScore: Math.random() * 0.3 + 0.7, // Simplified for demo
+        consistencyScore,
         trend: "stable",
       },
       patterns: {
-        mostProductiveHours: ["09:00-11:00", "14:00-16:00"],
-        averageBreakFrequency: 2.5,
-        peakPerformanceDays: ["Tuesday", "Wednesday", "Thursday"],
+        mostProductiveHours:
+          mostProductiveHours.length > 0 ? mostProductiveHours : ["Not enough data"],
+        averageBreakFrequency:
+          parameterHistory.reduce(
+            (sum, p) => sum + (p.safeParameters?.breakPatterns?.breakFrequency || 0),
+            0
+          ) / Math.max(parameterHistory.length, 1),
+        peakPerformanceDays:
+          peakPerformanceDays.length > 0 ? peakPerformanceDays : ["Not enough data"],
       },
       recommendations: [],
       achievements: [],

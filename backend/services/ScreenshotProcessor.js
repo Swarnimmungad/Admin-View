@@ -5,6 +5,7 @@ import sharp from "sharp";
 import ScreenshotProcessingRun from "../models/ScreenshotProcessingRun.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
+import OpenCvSignalService from "./OpenCvSignalService.js";
 
 const safeUnlink = (p) => {
   try {
@@ -39,6 +40,7 @@ const detectKeywords = (text, keywords) => {
 class ScreenshotProcessor {
   constructor(configStore) {
     this.configStore = configStore;
+    this.cvSignalService = new OpenCvSignalService();
     this.redactedDir = path.join(process.cwd(), "uploads", "redacted");
     if (!fs.existsSync(this.redactedDir)) {
       fs.mkdirSync(this.redactedDir, { recursive: true });
@@ -65,6 +67,7 @@ class ScreenshotProcessor {
     let width = w || 640;
     let height = h || 360;
     let bytes = 0;
+    let cvSignals = null;
 
     try {
       const artifactId = `art_${Date.now()}_${Math.random()
@@ -89,6 +92,9 @@ class ScreenshotProcessor {
       } catch {
         ocrRan = false;
       }
+
+      // Safe CV signals only (no biometrics/identity).
+      cvSignals = await this.cvSignalService.analyzeImage(run.rawUploadPath);
 
       // Privacy-first redaction: blur entire image
       await img
@@ -120,7 +126,13 @@ class ScreenshotProcessor {
 
       await Event.updateOne(
         { event_id: run.eventId },
-        { $set: { "snapshot.present": true, "snapshot.artifact_id": artifactId } }
+        {
+          $set: {
+            "snapshot.present": true,
+            "snapshot.artifact_id": artifactId,
+            "snapshot.safe_signals": cvSignals || {},
+          },
+        }
       );
 
       if (global.adminKafkaService) {
@@ -153,6 +165,7 @@ class ScreenshotProcessor {
       run.rawDeletedAt = rawDeletedAt;
       run.ocrRan = ocrRan;
       run.keywords = keywordHits;
+      run.cvSignals = cvSignals || undefined;
       await run.save();
     } catch (error) {
       const rawDeletedAt = safeUnlink(run.rawUploadPath);
@@ -161,6 +174,7 @@ class ScreenshotProcessor {
       run.rawDeletedAt = rawDeletedAt;
       run.ocrRan = ocrRan;
       run.keywords = keywordHits;
+      run.cvSignals = cvSignals || undefined;
       run.errorMessage = error?.message || "processing failed";
       await run.save();
     }

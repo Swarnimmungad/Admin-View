@@ -5,9 +5,11 @@ import Case from "../models/Case.js";
 import Event from "../models/Event.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import AuditService from "../services/AuditService.js";
+import GeminiSummaryService from "../services/GeminiSummaryService.js";
 
 const router = express.Router();
 const auditService = new AuditService();
+const geminiSummaryService = new GeminiSummaryService();
 
 router.get(
   "/",
@@ -56,8 +58,22 @@ router.get(
       const evidence = await EvidenceArtifact.find({
         artifactId: { $in: caseItem.evidence || [] },
       }).lean();
+      let aiSummary = caseItem.aiSummary || null;
+      if (!aiSummary?.summary) {
+        const generated = await geminiSummaryService.summarizeCase(
+          caseItem,
+          events
+        );
+        if (generated) {
+          aiSummary = { ...generated, updatedAt: new Date() };
+          await Case.updateOne(
+            { caseId: req.params.id },
+            { $set: { aiSummary } }
+          );
+        }
+      }
 
-      res.json({ success: true, case: caseItem, events, evidence });
+      res.json({ success: true, case: caseItem, events, evidence, aiSummary });
     } catch (error) {
       res.status(500).json({ success: false, message: "Failed to load case" });
     }

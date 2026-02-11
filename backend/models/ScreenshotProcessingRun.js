@@ -21,6 +21,17 @@ const runSchema = new Schema(
         _id: false,
       },
     ],
+    cvSignals: {
+      source: { type: String, default: "heuristic" },
+      postureConcern: { type: Boolean, default: false },
+      phoneLikeObject: { type: Boolean, default: false },
+      multiplePersonsNearScreen: { type: Boolean, default: false },
+      confidence: {
+        postureConcern: { type: Number, default: 0 },
+        phoneLikeObject: { type: Number, default: 0 },
+        multiplePersonsNearScreen: { type: Number, default: 0 },
+      },
+    },
     errorMessage: String,
   },
   { timestamps: true, collection: "screenshot_processing_runs" }
