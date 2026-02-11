@@ -34,8 +34,8 @@ const validateEmployeeLogin = [
 const validateEmployeeRegistration = [
   body("employeeId")
     .optional({ values: "falsy" })
-    .isLength({ min: 3, max: 50 })
-    .withMessage("Employee ID must be between 3 and 50 characters")
+    .matches(/^EMP-\d{4}-\d{6}$/i)
+    .withMessage("Employee ID must be in format EMP-YYYY-XXXXXX")
     .trim(),
   body("name")
     .notEmpty()
