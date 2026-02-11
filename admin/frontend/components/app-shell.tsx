@@ -19,6 +19,7 @@ import { GlassCard } from './glass-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { MAIN_WEBSITE_URL } from '@/lib/urls'
 
 interface AppShellProps {
   children: React.ReactNode
@@ -44,7 +45,7 @@ export function AppShell({ children }: AppShellProps) {
     authCheckedRef.current = true
     const token = typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
     if (!token) {
-      router.replace('/admin/login')
+      window.location.assign(MAIN_WEBSITE_URL)
       return
     }
     const rawAdmin = typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null
@@ -100,7 +101,7 @@ export function AppShell({ children }: AppShellProps) {
             onClick={() => {
               localStorage.removeItem('adminToken')
               localStorage.removeItem('adminUser')
-              router.replace('/admin/login')
+              window.location.assign(MAIN_WEBSITE_URL)
             }}
             className="flex items-center justify-center w-full h-12 rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-all duration-200"
             title="Logout"

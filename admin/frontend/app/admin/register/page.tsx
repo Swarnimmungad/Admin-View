@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AlertCircle, Lock, Mail, User } from 'lucide-react'
 import { adminApi } from '@/lib/api'
+import { MAIN_WEBSITE_URL } from '@/lib/urls'
 
 const DEPARTMENTS = [
   'IT Security',
@@ -24,6 +25,7 @@ const DEPARTMENTS = [
 
 export default function AdminRegisterPage() {
   const router = useRouter()
+  const [fromMain, setFromMain] = useState(false)
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -31,6 +33,22 @@ export default function AdminRegisterPage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState('')
   const [managedDepartments, setManagedDepartments] = useState<string[]>([])
+  const gateCheckedRef = React.useRef(false)
+
+  React.useEffect(() => {
+    if (gateCheckedRef.current) return
+    gateCheckedRef.current = true
+
+    const isFromMain =
+      new URLSearchParams(window.location.search).get('from') === 'main'
+    setFromMain(isFromMain)
+
+    const token =
+      typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
+    if (token || isFromMain) return
+
+    window.location.assign(MAIN_WEBSITE_URL)
+  }, [])
 
   const toggleDepartment = (department: string) => {
     setManagedDepartments((prev) =>
@@ -57,7 +75,10 @@ export default function AdminRegisterPage() {
         throw new Error(result.message || 'Registration failed')
       }
       setSuccess('Admin account created. You can now sign in.')
-      setTimeout(() => router.replace('/admin/login'), 1000)
+      setTimeout(
+        () => router.replace(fromMain ? '/admin/login?from=main' : '/admin/login'),
+        1000
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
     } finally {
@@ -125,7 +146,13 @@ export default function AdminRegisterPage() {
             </Button>
           </form>
           <p className="mt-5 text-center text-xs text-muted-foreground">
-            Already have an account? <Link href="/admin/login" className="text-primary hover:underline">Sign in</Link>
+            Already have an account?{' '}
+            <Link
+              href={fromMain ? '/admin/login?from=main' : '/admin/login'}
+              className="text-primary hover:underline"
+            >
+              Sign in
+            </Link>
           </p>
         </GlassCard>
       </div>

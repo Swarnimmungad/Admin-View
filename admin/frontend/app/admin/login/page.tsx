@@ -8,13 +8,31 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Lock, Mail, AlertCircle } from 'lucide-react'
 import { adminApi } from '@/lib/api'
+import { MAIN_WEBSITE_URL } from '@/lib/urls'
 
 export default function LoginPage() {
   const router = useRouter()
+  const [fromMain, setFromMain] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const gateCheckedRef = React.useRef(false)
+
+  React.useEffect(() => {
+    if (gateCheckedRef.current) return
+    gateCheckedRef.current = true
+
+    const isFromMain =
+      new URLSearchParams(window.location.search).get('from') === 'main'
+    setFromMain(isFromMain)
+
+    const token =
+      typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
+    if (token || isFromMain) return
+
+    window.location.assign(MAIN_WEBSITE_URL)
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -98,7 +116,13 @@ export default function LoginPage() {
               {isLoading ? 'Signing in...' : 'Sign In'}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              Need access? <Link className="text-primary hover:underline" href="/admin/register">Create admin account</Link>
+              Need access?{' '}
+              <Link
+                className="text-primary hover:underline"
+                href={fromMain ? '/admin/register?from=main' : '/admin/register'}
+              >
+                Create admin account
+              </Link>
             </p>
           </form>
         </GlassCard>
