@@ -21,6 +21,7 @@ import {
 import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
+import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 export default function DepartmentDetailPage() {
   const params = useParams<{ id: string }>()
@@ -85,14 +86,7 @@ export default function DepartmentDetailPage() {
   )
 
   const filteredEmployees = React.useMemo(() => {
-    if (!employeeSearch.trim()) return departmentEmployees
-    const needle = employeeSearch.toLowerCase()
-    return departmentEmployees.filter((employee) => {
-      return (
-        employee.employeeId?.toLowerCase().includes(needle) ||
-        employee.name?.toLowerCase().includes(needle)
-      )
-    })
+    return filterEmployeesForCards(departmentEmployees, employeeSearch)
   }, [departmentEmployees, employeeSearch])
 
   if (!department) {

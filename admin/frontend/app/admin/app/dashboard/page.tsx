@@ -12,6 +12,7 @@ import { adminApi } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
+import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 export default function DashboardPage() {
   const [timeRange, setTimeRange] = useState('daily')
@@ -88,6 +89,10 @@ export default function DashboardPage() {
         alerts: cases.filter((c) => c.severity === level).length,
       })),
     [cases]
+  )
+  const employeeCards = React.useMemo(
+    () => filterEmployeesForCards(employees, employeeSearch),
+    [employees, employeeSearch]
   )
 
   return (
@@ -191,7 +196,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {employees.map((employee) => (
+              {employeeCards.map((employee) => (
                 <EmployeeSummaryCard key={employee.employeeId} employee={employee} />
               ))}
             </div>
