@@ -1,7 +1,7 @@
-'use client'
+﻿'use client'
 
 import React from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { SeverityBadge } from '@/components/severity-badge'
@@ -25,7 +25,7 @@ import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 export default function DepartmentDetailPage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
+  const router = useNavigate()
   const id = params?.id
   const [department, setDepartment] = React.useState<any | null>(null)
   const [departmentCases, setDepartmentCases] = React.useState<any[]>([])
@@ -110,7 +110,7 @@ export default function DepartmentDetailPage() {
           <Button
             variant="ghost"
             className="mb-4 text-muted-foreground hover:text-foreground"
-            onClick={() => router.push('/admin/app/departments')}
+            onClick={() => router('/admin/app/departments')}
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back to Departments
@@ -278,3 +278,5 @@ export default function DepartmentDetailPage() {
     </AppShell>
   )
 }
+
+

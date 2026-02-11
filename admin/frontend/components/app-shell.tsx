@@ -1,8 +1,8 @@
-'use client'
+﻿'use client'
 
 import React from 'react'
-import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { Link } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   Building2,
@@ -34,8 +34,8 @@ const navItems = [
 ]
 
 export function AppShell({ children }: AppShellProps) {
-  const pathname = usePathname()
-  const router = useRouter()
+  const pathname = useLocation().pathname
+  const router = useNavigate()
   const [sidebarOpen, setSidebarOpen] = React.useState(true)
   const [adminLabel, setAdminLabel] = React.useState('Admin View')
   const authCheckedRef = React.useRef(false)
@@ -81,7 +81,7 @@ export function AppShell({ children }: AppShellProps) {
             return (
               <Link
                 key={item.path}
-                href={item.path}
+                to={item.path}
                 className={cn(
                   'flex items-center justify-center w-full h-12 rounded-xl transition-all duration-200',
                   isActive
@@ -160,3 +160,5 @@ export function AppShell({ children }: AppShellProps) {
     </div>
   )
 }
+
+

@@ -1,8 +1,8 @@
-'use client'
+﻿'use client'
 
 import React, { useState } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { GlassCard } from '@/components/glass-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,7 +24,7 @@ const DEPARTMENTS = [
 ]
 
 export default function AdminRegisterPage() {
-  const router = useRouter()
+  const router = useNavigate()
   const [fromMain, setFromMain] = useState(false)
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -38,8 +38,7 @@ export default function AdminRegisterPage() {
   React.useEffect(() => {
     if (gateCheckedRef.current) return
     gateCheckedRef.current = true
-    router.prefetch('/admin/login?from=main')
-
+    
     const isFromMain =
       new URLSearchParams(window.location.search).get('from') === 'main'
     setFromMain(isFromMain)
@@ -77,7 +76,7 @@ export default function AdminRegisterPage() {
       }
       setSuccess('Admin account created. You can now sign in.')
       setTimeout(
-        () => router.replace(fromMain ? '/admin/login?from=main' : '/admin/login'),
+        () => router(fromMain ? '/admin/login?from=main' : '/admin/login', { replace: true }),
         1000
       )
     } catch (err) {
@@ -149,7 +148,7 @@ export default function AdminRegisterPage() {
           <p className="mt-5 text-center text-xs text-muted-foreground">
             Already have an account?{' '}
             <Link
-              href={fromMain ? '/admin/login?from=main' : '/admin/login'}
+              to={fromMain ? '/admin/login?from=main' : '/admin/login'}
               className="text-primary hover:underline"
             >
               Sign in
@@ -160,3 +159,5 @@ export default function AdminRegisterPage() {
     </div>
   )
 }
+
+

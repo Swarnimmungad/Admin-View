@@ -1,7 +1,7 @@
-'use client'
+﻿'use client'
 
 import React, { useState } from 'react'
-import Link from 'next/link'
+import { Link } from 'react-router-dom'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { Input } from '@/components/ui/input'
@@ -72,7 +72,7 @@ export default function DepartmentsPage() {
         {/* Department Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredDepts.map((dept) => (
-            <Link key={dept.name} href={`/admin/app/departments/${encodeURIComponent(dept.name)}`}>
+            <Link key={dept.name} to={`/admin/app/departments/${encodeURIComponent(dept.name)}`}>
               <GlassCard hover glow className="p-6 h-full cursor-pointer">
                 <div className="flex items-start justify-between mb-4">
                   <h3 className="text-xl font-bold text-foreground">
@@ -135,3 +135,5 @@ export default function DepartmentsPage() {
     </AppShell>
   )
 }
+
+

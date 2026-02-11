@@ -1,8 +1,8 @@
 ﻿'use client'
 
 import React from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import Image from 'next/image'
+import { useNavigate, useParams } from 'react-router-dom'
+
 import {
   ResponsiveContainer,
   LineChart,
@@ -21,7 +21,7 @@ import { adminApi } from '@/lib/api'
 
 export default function EmployeeDetailPage() {
   const params = useParams<{ employeeId: string }>()
-  const router = useRouter()
+  const router = useNavigate()
   const employeeId = decodeURIComponent(params?.employeeId || '')
   const hasEmployeeId = Boolean(employeeId && employeeId !== 'undefined' && employeeId !== 'null')
 
@@ -106,7 +106,7 @@ export default function EmployeeDetailPage() {
     <AppShell>
       <div className="max-w-7xl mx-auto space-y-8">
         <div className="flex items-center gap-3">
-          <Button variant="outline" onClick={() => router.back()} className="bg-transparent border-border/40">
+          <Button variant="outline" onClick={() => router(-1)} className="bg-transparent border-border/40">
             Back
           </Button>
           <h1 className="text-3xl font-bold text-foreground">
@@ -236,12 +236,11 @@ export default function EmployeeDetailPage() {
             {screenshots.map((shot) => (
               <div key={shot.artifactId} className="rounded-lg border border-border/30 p-2 bg-card/40">
                 {evidenceById[shot.artifactId] ? (
-                  <Image
+                  <img
                     src={evidenceById[shot.artifactId]}
                     alt={shot.artifactId}
                     width={320}
                     height={112}
-                    unoptimized
                     className="h-28 w-full object-cover rounded-md"
                   />
                 ) : (
@@ -281,5 +280,7 @@ export default function EmployeeDetailPage() {
     </AppShell>
   )
 }
+
+
 
 

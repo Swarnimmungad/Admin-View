@@ -1,7 +1,7 @@
-'use client'
+﻿'use client'
 
 import React, { useState } from 'react'
-import Link from 'next/link'
+import { Link } from 'react-router-dom'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { SeverityBadge } from '@/components/severity-badge'
@@ -150,7 +150,7 @@ export default function CasesPage() {
 
         <div className="space-y-3">
           {displayedCases.map((caseItem) => (
-            <Link key={caseItem.caseId || caseItem.id} href={`/admin/app/cases/${caseItem.caseId || caseItem.id}`}>
+            <Link key={caseItem.caseId || caseItem.id} to={`/admin/app/cases/${caseItem.caseId || caseItem.id}`}>
               <GlassCard
                 hover
                 className="p-4 flex items-center justify-between group"
@@ -221,3 +221,5 @@ export default function CasesPage() {
     </AppShell>
   )
 }
+
+

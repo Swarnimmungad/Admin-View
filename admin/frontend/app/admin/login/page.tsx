@@ -1,8 +1,8 @@
-'use client'
+﻿'use client'
 
 import React, { useState } from 'react'
-import { useRouter } from 'next/navigation'
-import Link from 'next/link'
+import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { GlassCard } from '@/components/glass-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,7 +11,7 @@ import { adminApi } from '@/lib/api'
 import { MAIN_WEBSITE_URL } from '@/lib/urls'
 
 export default function LoginPage() {
-  const router = useRouter()
+  const router = useNavigate()
   const [fromMain, setFromMain] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -22,8 +22,7 @@ export default function LoginPage() {
   React.useEffect(() => {
     if (gateCheckedRef.current) return
     gateCheckedRef.current = true
-    router.prefetch('/admin/app/dashboard')
-
+    
     const isFromMain =
       new URLSearchParams(window.location.search).get('from') === 'main'
     setFromMain(isFromMain)
@@ -47,7 +46,7 @@ export default function LoginPage() {
       }
       localStorage.setItem('adminToken', result.token)
       localStorage.setItem('adminUser', JSON.stringify(result.admin || {}))
-      router.push('/admin/app/dashboard')
+      router('/admin/app/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {
@@ -120,7 +119,7 @@ export default function LoginPage() {
               Need access?{' '}
               <Link
                 className="text-primary hover:underline"
-                href={fromMain ? '/admin/register?from=main' : '/admin/register'}
+                to={fromMain ? '/admin/register?from=main' : '/admin/register'}
               >
                 Create admin account
               </Link>
@@ -135,4 +134,6 @@ export default function LoginPage() {
     </div>
   )
 }
+
+
 

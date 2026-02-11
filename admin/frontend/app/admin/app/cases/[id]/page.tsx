@@ -1,8 +1,8 @@
-'use client'
+﻿'use client'
 
 import React, { useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import Image from 'next/image'
+import { useNavigate, useParams } from 'react-router-dom'
+
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { SeverityBadge } from '@/components/severity-badge'
@@ -21,7 +21,7 @@ import { adminApi } from '@/lib/api'
 
 export default function CaseDetailPage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
+  const router = useNavigate()
   const caseId = params?.id || ''
   const [modalOpen, setModalOpen] = useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('')
@@ -110,7 +110,7 @@ export default function CaseDetailPage() {
           <Button
             variant="ghost"
             className="mb-4 text-muted-foreground hover:text-foreground"
-            onClick={() => router.push('/admin/app/cases')}
+            onClick={() => router('/admin/app/cases')}
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back to Cases
@@ -198,7 +198,7 @@ export default function CaseDetailPage() {
                   Request Access
                 </Button>
                 {evidenceDataById[ev.artifactId] ? (
-                  <Image
+                  <img
                     src={`data:${evidenceDataById[ev.artifactId].mimeType};base64,${evidenceDataById[ev.artifactId].data}`}
                     alt={`Evidence ${ev.artifactId}`}
                     width={640}
@@ -244,3 +244,5 @@ export default function CaseDetailPage() {
     </AppShell>
   )
 }
+
+

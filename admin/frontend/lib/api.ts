@@ -1,4 +1,4 @@
-const ADMIN_API_BASE = process.env.NEXT_PUBLIC_ADMIN_API_URL || 'http://localhost:5001/api'
+﻿const ADMIN_API_BASE = (import.meta.env.VITE_ADMIN_API_URL || process.env.NEXT_PUBLIC_ADMIN_API_URL) || 'http://localhost:5001/api'
 
 let authRedirectInProgress = false
 
@@ -265,3 +265,5 @@ export const adminApi = {
     )
   },
 }
+
+
