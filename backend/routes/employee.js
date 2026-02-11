@@ -96,6 +96,12 @@ router.get("/dashboard", employeeAuth, consentGuard, async (req, res) => {
             startTime: currentSession.startTime,
             duration: currentSession.duration,
             status: currentSession.status,
+            stats: {
+              totalKeystroke: currentSession.stats?.totalKeystroke || 0,
+              totalMouseClicks: currentSession.stats?.totalMouseClicks || 0,
+              dataPointsCollected:
+                currentSession.stats?.dataPointsCollected || 0,
+            },
           }
         : null,
       monitoringStatus: {

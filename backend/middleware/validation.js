@@ -87,12 +87,12 @@ const validateTrackingData = [
     .withMessage("Invalid session ID format"),
   body("keystrokeDynamics.typingSpeed")
     .optional()
-    .isFloat({ min: 0, max: 200 })
-    .withMessage("Typing speed must be between 0 and 200 WPM"),
+    .isFloat({ min: 0 })
+    .withMessage("Typing speed must be a non-negative number"),
   body("mouseMovement.speed")
     .optional()
-    .isFloat({ min: 0, max: 2000 })
-    .withMessage("Mouse speed must be between 0 and 2000 px/s"),
+    .isFloat({ min: 0 })
+    .withMessage("Mouse speed must be a non-negative number"),
   body("sessionData.duration")
     .optional()
     .isFloat({ min: 0 })

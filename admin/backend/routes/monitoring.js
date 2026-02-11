@@ -9,6 +9,35 @@ const router = express.Router();
 // LAZY INITIALIZATION - Don't create DataSync at import time
 let dataSyncService = null;
 
+const ensureEmployeeModels = () => {
+  if (!dataSyncService?.employeeDB) return;
+
+  if (typeof dataSyncService.registerEmployeeModels === "function") {
+    try {
+      dataSyncService.registerEmployeeModels();
+    } catch (_error) {
+      // Ignore overwrite/hot-reload registration errors.
+    }
+  }
+
+  const names = dataSyncService.employeeDB.modelNames();
+  if (!dataSyncService.employeeModels.Employee && names.includes("Employee")) {
+    dataSyncService.employeeModels.Employee =
+      dataSyncService.employeeDB.model("Employee");
+  }
+  if (
+    !dataSyncService.employeeModels.FullTrackingParameters &&
+    names.includes("FullTrackingParameters")
+  ) {
+    dataSyncService.employeeModels.FullTrackingParameters =
+      dataSyncService.employeeDB.model("FullTrackingParameters");
+  }
+  if (!dataSyncService.employeeModels.Session && names.includes("Session")) {
+    dataSyncService.employeeModels.Session =
+      dataSyncService.employeeDB.model("Session");
+  }
+};
+
 // Get or create DataSync service
 const getDataSyncService = async () => {
   if (!dataSyncService) {
@@ -32,6 +61,15 @@ const getDataSyncService = async () => {
       };
       checkReady();
     });
+  }
+  ensureEmployeeModels();
+
+  if (
+    !dataSyncService.employeeModels.Employee ||
+    !dataSyncService.employeeModels.FullTrackingParameters ||
+    !dataSyncService.employeeModels.Session
+  ) {
+    throw new Error("Employee models are not ready");
   }
   return dataSyncService;
 };
@@ -208,6 +246,12 @@ router.get("/dashboard", adminAuthMiddleware, async (req, res) => {
     });
   } catch (error) {
     console.error("❌ Dashboard fetch error:", error);
+    if (String(error?.message || "").includes("models are not ready")) {
+      return res.status(503).json({
+        success: false,
+        message: "Employee data sync is initializing. Please retry shortly.",
+      });
+    }
     res.status(500).json({
       success: false,
       message: "Failed to fetch dashboard data",

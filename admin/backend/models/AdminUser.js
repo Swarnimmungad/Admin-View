@@ -55,6 +55,23 @@ const adminUserSchema = new Schema(
         ],
       },
     ],
+    managedDepartments: [
+      {
+        type: String,
+        enum: [
+          "IT Security",
+          "Finance",
+          "HR",
+          "Marketing",
+          "Sales",
+          "Operations",
+          "Development",
+          "Admin",
+          "Legal",
+          "Support",
+        ],
+      },
+    ],
     lastLogin: Date,
     isActive: {
       type: Boolean,

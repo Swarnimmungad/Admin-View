@@ -97,6 +97,11 @@ router.post(
   async (req, res) => {
     try {
       const startTime = Date.now();
+      const num = (value, fallback = 0) =>
+        typeof value === "number" && Number.isFinite(value) ? value : fallback;
+      const bool = (value, fallback = false) =>
+        typeof value === "boolean" ? value : fallback;
+      const arr = (value) => (Array.isArray(value) ? value : []);
 
       // Validate session if provided
       let session = null;
@@ -109,83 +114,50 @@ router.post(
           status: "active",
         });
 
-        if (!session || session.isExpired()) {
-          return res.status(400).json({
-            success: false,
-            message: "Invalid or expired session. Please start a new session.",
-            code: "INVALID_SESSION",
-          });
+        // If a stale/expired session id is sent, continue with a fresh tracking context
+        // instead of hard-failing, to avoid client-side retry loops.
+        if (session?.isExpired?.()) {
+          session = null;
         }
       }
 
+      const effectiveSessionId =
+        session?.sessionId ||
+        `session_${req.employee.employeeId}_${Date.now()}`;
+
       // Extract and validate behavioral data
       const trackingData = {
-        sessionId:
-          sessionId || `session_${req.employee.employeeId}_${Date.now()}`,
+        sessionId: effectiveSessionId,
         timestamp: new Date(),
 
         // 1-7: Keystroke Dynamics
         keystrokeDynamics: {
-          dwellTime:
-            req.body.keystrokeDynamics?.dwellTime || Math.random() * 150 + 50,
-          flightTime:
-            req.body.keystrokeDynamics?.flightTime || Math.random() * 220 + 80,
-          typingSpeed:
-            req.body.keystrokeDynamics?.typingSpeed || Math.random() * 60 + 40,
-          rhythmVariance:
-            req.body.keystrokeDynamics?.rhythmVariance ||
-            Math.random() * 30 + 10,
-          interKeyLatency:
-            req.body.keystrokeDynamics?.interKeyLatency ||
-            Math.random() * 450 + 50,
-          pressureDynamics:
-            req.body.keystrokeDynamics?.pressureDynamics ||
-            Math.random() * 50 + 25,
-          accuracyRate:
-            req.body.keystrokeDynamics?.accuracyRate ||
-            Math.random() * 0.2 + 0.8,
+          dwellTime: num(req.body.keystrokeDynamics?.dwellTime),
+          flightTime: num(req.body.keystrokeDynamics?.flightTime),
+          typingSpeed: num(req.body.keystrokeDynamics?.typingSpeed),
+          rhythmVariance: num(req.body.keystrokeDynamics?.rhythmVariance),
+          interKeyLatency: num(req.body.keystrokeDynamics?.interKeyLatency),
+          pressureDynamics: num(req.body.keystrokeDynamics?.pressureDynamics),
+          accuracyRate: num(req.body.keystrokeDynamics?.accuracyRate),
         },
 
         // 6-11: Mouse Movement
         mouseMovement: {
-          speed: req.body.mouseMovement?.speed || Math.random() * 300 + 100,
-          clickPattern:
-            req.body.mouseMovement?.clickPattern ||
-            ["single", "double", "right"][Math.floor(Math.random() * 3)],
-          scrollBehavior:
-            req.body.mouseMovement?.scrollBehavior || Math.random() * 10 + 1,
-          trajectoryPattern:
-            req.body.mouseMovement?.trajectoryPattern ||
-            ["straight", "curved", "erratic"][Math.floor(Math.random() * 3)],
-          clickForce:
-            req.body.mouseMovement?.clickForce || Math.random() * 50 + 25,
-          hoverTime:
-            req.body.mouseMovement?.hoverTime || Math.random() * 2000 + 500,
+          speed: num(req.body.mouseMovement?.speed),
+          clickPattern: req.body.mouseMovement?.clickPattern || "single",
+          scrollBehavior: num(req.body.mouseMovement?.scrollBehavior),
+          trajectoryPattern: req.body.mouseMovement?.trajectoryPattern || "straight",
+          clickForce: num(req.body.mouseMovement?.clickForce),
+          hoverTime: num(req.body.mouseMovement?.hoverTime),
         },
 
         // 10-13: File System Activity (COLLECTED BUT HIDDEN FROM EMPLOYEE)
         fileSystemActivity: {
           accessFrequency:
-            req.body.fileSystemActivity?.accessFrequency || Math.random() * 15,
-          pathPatterns: req.body.fileSystemActivity?.pathPatterns || [
-          ],
-          lastSevenFiles: req.body.fileSystemActivity?.lastSevenFiles || [
-            {
-              filePath: `C:\\Users\\${req.employee.name.replace(
-                " ",
-                "."
-              )}\\Documents\\work_file.docx`,
-              fileName: "work_file.docx",
-              accessTime: new Date(),
-              operation: "open",
-              fileSize: Math.floor(Math.random() * 1000000),
-              fileType: "Document",
-              riskLevel: "low",
-              accessDuration: Math.floor(Math.random() * 300) + 60,
-            },
-          ],
-          fileOperations:
-            req.body.fileSystemActivity?.fileOperations || Math.random() * 10,
+            num(req.body.fileSystemActivity?.accessFrequency),
+          pathPatterns: arr(req.body.fileSystemActivity?.pathPatterns),
+          lastSevenFiles: arr(req.body.fileSystemActivity?.lastSevenFiles),
+          fileOperations: num(req.body.fileSystemActivity?.fileOperations),
           downloadActivity: {
             downloadCount:
               req.body.fileSystemActivity?.downloadActivity?.downloadCount || 0,
@@ -202,123 +174,78 @@ router.post(
           usbConnections: req.body.externalDeviceActivity?.usbConnections || 0,
           usbDataVolume: req.body.externalDeviceActivity?.usbDataVolume || 0,
           networkTransfers:
-            req.body.externalDeviceActivity?.networkTransfers ||
-            Math.random() * 50,
-          deviceTypes: req.body.externalDeviceActivity?.deviceTypes || [],
+            num(req.body.externalDeviceActivity?.networkTransfers),
+          deviceTypes: arr(req.body.externalDeviceActivity?.deviceTypes),
           suspiciousDevices:
-            req.body.externalDeviceActivity?.suspiciousDevices || [],
+            arr(req.body.externalDeviceActivity?.suspiciousDevices),
         },
 
         // 17-19: Visual Monitoring (HIDDEN FROM EMPLOYEE)
         visualMonitoring: {
           screenshotCount:
-            req.body.visualMonitoring?.screenshotCount ||
-            Math.floor(Math.random() * 6) + 5,
+            num(req.body.visualMonitoring?.screenshotCount),
           activeWindow:
             req.body.visualMonitoring?.activeWindow ||
-            "Microsoft Word - Document1",
+            "Unknown Application",
           contentRiskScore:
-            req.body.visualMonitoring?.contentRiskScore || Math.random() * 0.3,
-          screenshots: req.body.visualMonitoring?.screenshots || [],
-          applicationUsage: req.body.visualMonitoring?.applicationUsage || [
-            {
-              appName: "Microsoft Word",
-              windowTitle: "Document1",
-              focusTime: 300,
-              category: "Office",
-            },
-            {
-              appName: "Google Chrome",
-              windowTitle: "Gmail",
-              focusTime: 120,
-              category: "Browser",
-            },
-          ],
+            num(req.body.visualMonitoring?.contentRiskScore),
+          screenshots: arr(req.body.visualMonitoring?.screenshots),
+          applicationUsage: arr(req.body.visualMonitoring?.applicationUsage),
         },
 
         // 20-21: Camera Integration
         cameraIntegration: {
-          userPresent: req.body.cameraIntegration?.userPresent !== false,
+          userPresent: bool(req.body.cameraIntegration?.userPresent),
           physicalBehaviorScore:
-            req.body.cameraIntegration?.physicalBehaviorScore ||
-            Math.random() * 0.3 + 0.7,
-          faceDetected: req.body.cameraIntegration?.faceDetected !== false,
+            num(req.body.cameraIntegration?.physicalBehaviorScore),
+          faceDetected: bool(req.body.cameraIntegration?.faceDetected),
           attentionScore:
-            req.body.cameraIntegration?.attentionScore ||
-            Math.random() * 0.2 + 0.8,
+            num(req.body.cameraIntegration?.attentionScore),
           postureChanges:
-            req.body.cameraIntegration?.postureChanges ||
-            Math.floor(Math.random() * 5),
+            num(req.body.cameraIntegration?.postureChanges),
           eyeMovement: {
-            focusPoints: Math.floor(Math.random() * 10) + 5,
-            screenTime: Math.random() * 0.2 + 0.8,
-            blinkRate: Math.random() * 10 + 15,
+            focusPoints: num(req.body.cameraIntegration?.eyeMovement?.focusPoints),
+            screenTime: num(req.body.cameraIntegration?.eyeMovement?.screenTime),
+            blinkRate: num(req.body.cameraIntegration?.eyeMovement?.blinkRate),
           },
           riskIndicators: {
             multipleUsers:
-              req.body.cameraIntegration?.riskIndicators?.multipleUsers ||
-              false,
+              bool(req.body.cameraIntegration?.riskIndicators?.multipleUsers),
             phoneUsage:
-              req.body.cameraIntegration?.riskIndicators?.phoneUsage || false,
+              bool(req.body.cameraIntegration?.riskIndicators?.phoneUsage),
             lookingAway:
-              req.body.cameraIntegration?.riskIndicators?.lookingAway ||
-              Math.random() * 0.1,
+              num(req.body.cameraIntegration?.riskIndicators?.lookingAway),
             suspiciousBehavior:
-              req.body.cameraIntegration?.riskIndicators?.suspiciousBehavior ||
-              false,
+              bool(req.body.cameraIntegration?.riskIndicators?.suspiciousBehavior),
           },
         },
 
         // 22-23: Session & Time Analysis
         sessionData: {
-          duration: req.body.sessionData?.duration || Math.random() * 240 + 60,
+          duration: num(req.body.sessionData?.duration),
           breakFrequency:
-            req.body.sessionData?.breakFrequency || Math.random() * 3 + 1,
+            num(req.body.sessionData?.breakFrequency),
           loginTime:
             req.body.sessionData?.loginTime || session?.startTime || new Date(),
           lastActivity: new Date(),
-          idleTime: req.body.sessionData?.idleTime || Math.random() * 10,
+          idleTime: num(req.body.sessionData?.idleTime),
           activeTime:
-            req.body.sessionData?.activeTime || Math.random() * 240 + 60,
-          peakActivityHours: req.body.sessionData?.peakActivityHours || [
-            9, 10, 14, 15,
-          ],
+            num(req.body.sessionData?.activeTime),
+          peakActivityHours: arr(req.body.sessionData?.peakActivityHours),
         },
 
         // 24-25: System Usage
         systemUsage: {
           applicationPatterns: req.body.systemUsage?.applicationPatterns || [
-            {
-              name: "Microsoft Word",
-              timeSpent: 45,
-              windowTitle: "Document1",
-              category: "Office",
-              productivityScore: 0.9,
-            },
-            {
-              name: "Google Chrome",
-              timeSpent: 30,
-              windowTitle: "Work Research",
-              category: "Browser",
-              productivityScore: 0.7,
-            },
-            {
-              name: "Microsoft Outlook",
-              timeSpent: 15,
-              windowTitle: "Inbox",
-              category: "Email",
-              productivityScore: 0.8,
-            },
-          ],
+            ],
           copyPasteActivity:
-            req.body.systemUsage?.copyPasteActivity || Math.random() * 20,
+            num(req.body.systemUsage?.copyPasteActivity),
           shortcutUsage: {
-            count: Math.floor(Math.random() * 50),
-            types: ["Ctrl+C", "Ctrl+V", "Ctrl+S", "Alt+Tab"],
+            count: num(req.body.systemUsage?.shortcutUsage?.count),
+            types: arr(req.body.systemUsage?.shortcutUsage?.types),
           },
           multitaskingLevel:
-            req.body.systemUsage?.multitaskingLevel ||
-            Math.floor(Math.random() * 5) + 2,
+            num(req.body.systemUsage?.multitaskingLevel),
         },
 
         // Environmental Context
@@ -330,7 +257,7 @@ router.post(
             })
             .toLowerCase(),
           workload: req.body.context?.workload || "normal",
-          location: req.body.context?.location || "office",
+          location: req.body.context?.location || "unknown",
           mood: req.body.context?.mood || "neutral",
         },
       };

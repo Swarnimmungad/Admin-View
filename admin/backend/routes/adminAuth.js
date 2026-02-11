@@ -43,6 +43,7 @@ router.post("/register", registerLimit, async (req, res) => {
       password,
       role = "admin",
       permissions = [],
+      managedDepartments = [],
     } = req.body;
 
     if (!username || !email || !password) {
@@ -96,6 +97,9 @@ router.post("/register", registerLimit, async (req, res) => {
       password,
       role,
       permissions: permissions.length ? permissions : defaultPermissions,
+      managedDepartments: Array.isArray(managedDepartments)
+        ? managedDepartments
+        : [],
       isActive: true,
       loginCount: 0,
       createdAt: new Date(),
@@ -120,6 +124,7 @@ router.post("/register", registerLimit, async (req, res) => {
         email: admin.email,
         role: admin.role,
         permissions: admin.permissions,
+        managedDepartments: admin.managedDepartments || [],
       },
     });
   } catch (error) {
@@ -192,6 +197,7 @@ router.post("/login", authLimit, async (req, res) => {
         email: admin.email,
         role: admin.role,
         permissions: admin.permissions,
+        managedDepartments: admin.managedDepartments || [],
       },
     });
   } catch (error) {

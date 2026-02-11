@@ -9,6 +9,19 @@ import { Input } from '@/components/ui/input'
 import { AlertCircle, Lock, Mail, User } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 
+const DEPARTMENTS = [
+  'IT Security',
+  'Finance',
+  'HR',
+  'Marketing',
+  'Sales',
+  'Operations',
+  'Development',
+  'Admin',
+  'Legal',
+  'Support',
+]
+
 export default function AdminRegisterPage() {
   const router = useRouter()
   const [username, setUsername] = useState('')
@@ -17,6 +30,15 @@ export default function AdminRegisterPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState('')
+  const [managedDepartments, setManagedDepartments] = useState<string[]>([])
+
+  const toggleDepartment = (department: string) => {
+    setManagedDepartments((prev) =>
+      prev.includes(department)
+        ? prev.filter((item) => item !== department)
+        : [...prev, department]
+    )
+  }
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -29,6 +51,7 @@ export default function AdminRegisterPage() {
         email: email.trim().toLowerCase(),
         password,
         role: 'admin',
+        managedDepartments,
       })
       if (!result.success) {
         throw new Error(result.message || 'Registration failed')
@@ -72,6 +95,29 @@ export default function AdminRegisterPage() {
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 6 chars)" className="pl-9" />
+            </div>
+
+            <div className="rounded-lg border border-border/40 p-3">
+              <p className="mb-2 text-sm font-semibold text-foreground">Departments handled</p>
+              <div className="grid grid-cols-2 gap-2">
+                {DEPARTMENTS.map((department) => {
+                  const active = managedDepartments.includes(department)
+                  return (
+                    <button
+                      key={department}
+                      type="button"
+                      onClick={() => toggleDepartment(department)}
+                      className={`rounded-md border px-2 py-1 text-xs transition ${
+                        active
+                          ? 'border-primary/60 bg-primary/20 text-primary'
+                          : 'border-border/40 bg-card/30 text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                      }`}
+                    >
+                      {department}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
 
             <Button type="submit" disabled={loading} className="w-full">
