@@ -127,10 +127,21 @@ export const adminApi = {
     )
   },
 
-  cases(params: { status?: string; severity?: string; page?: number; limit?: number } = {}) {
+  cases(
+    params: {
+      status?: string
+      severity?: string
+      userId?: string
+      orgId?: string
+      page?: number
+      limit?: number
+    } = {}
+  ) {
     const query = new URLSearchParams()
     if (params.status) query.set('status', params.status)
     if (params.severity) query.set('severity', params.severity)
+    if (params.userId) query.set('userId', params.userId)
+    if (params.orgId) query.set('orgId', params.orgId)
     if (params.page) query.set('page', String(params.page))
     if (params.limit) query.set('limit', String(params.limit))
 
@@ -182,5 +193,75 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
+  },
+
+  employees(params: { limit?: number; search?: string; department?: string; status?: string } = {}) {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.search) query.set('search', params.search)
+    if (params.department) query.set('department', params.department)
+    if (params.status) query.set('status', params.status)
+
+    return adminRequest<{ success: boolean; employees: Array<any>; total: number }>(
+      `/employees${query.toString() ? `?${query.toString()}` : ''}`
+    )
+  },
+
+  employeeDetail(employeeId: string) {
+    return adminRequest<{ success: boolean; employee: any }>(
+      `/employees/${encodeURIComponent(employeeId)}`
+    )
+  },
+
+  employeeTrackingData(
+    employeeId: string,
+    params: { limit?: number; page?: number; sessionId?: string; timeRange?: string } = {}
+  ) {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.page) query.set('page', String(params.page))
+    if (params.sessionId) query.set('sessionId', params.sessionId)
+    if (params.timeRange) query.set('timeRange', params.timeRange)
+    return adminRequest<{ success: boolean; data: Array<any>; analytics?: any; pagination?: any }>(
+      `/employees/${encodeURIComponent(employeeId)}/tracking-data${
+        query.toString() ? `?${query.toString()}` : ''
+      }`
+    )
+  },
+
+  employeeSessions(employeeId: string, params: { limit?: number; timeRange?: string; status?: string } = {}) {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.timeRange) query.set('timeRange', params.timeRange)
+    if (params.status) query.set('status', params.status)
+    return adminRequest<{ success: boolean; sessions: Array<any>; total: number }>(
+      `/employees/${encodeURIComponent(employeeId)}/sessions${
+        query.toString() ? `?${query.toString()}` : ''
+      }`
+    )
+  },
+
+  employeeAlerts(employeeId: string, params: { limit?: number; status?: string; severity?: string } = {}) {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.status) query.set('status', params.status)
+    if (params.severity) query.set('severity', params.severity)
+    return adminRequest<{ success: boolean; alerts: Array<any>; total: number }>(
+      `/employees/${encodeURIComponent(employeeId)}/alerts${
+        query.toString() ? `?${query.toString()}` : ''
+      }`
+    )
+  },
+
+  employeeScreenshots(employeeId: string, params: { limit?: number; page?: number; riskLevel?: string } = {}) {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.page) query.set('page', String(params.page))
+    if (params.riskLevel) query.set('riskLevel', params.riskLevel)
+    return adminRequest<{ success: boolean; screenshots: Array<any>; pagination?: any }>(
+      `/employees/${encodeURIComponent(employeeId)}/screenshots${
+        query.toString() ? `?${query.toString()}` : ''
+      }`
+    )
   },
 }

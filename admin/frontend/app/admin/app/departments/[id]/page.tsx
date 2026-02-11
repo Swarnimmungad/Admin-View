@@ -6,6 +6,7 @@ import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { SeverityBadge } from '@/components/severity-badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   LineChart,
   Line,
@@ -19,6 +20,7 @@ import {
 } from 'recharts'
 import { ArrowLeft, TrendingUp, AlertTriangle } from 'lucide-react'
 import { adminApi } from '@/lib/api'
+import { EmployeeSummaryCard } from '@/components/employee-summary-card'
 
 export default function DepartmentDetailPage() {
   const params = useParams<{ id: string }>()
@@ -26,22 +28,30 @@ export default function DepartmentDetailPage() {
   const id = params?.id
   const [department, setDepartment] = React.useState<any | null>(null)
   const [departmentCases, setDepartmentCases] = React.useState<any[]>([])
+  const [departmentEmployees, setDepartmentEmployees] = React.useState<any[]>([])
   const [chartData, setChartData] = React.useState<any[]>([])
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState('')
+  const [employeeSearch, setEmployeeSearch] = React.useState('')
 
   React.useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError('')
-    Promise.all([adminApi.departments(), adminApi.cases({}), adminApi.chartData('daily', 7)])
-      .then(([dRes, cRes, tRes]) => {
+    Promise.all([
+      adminApi.departments(),
+      adminApi.cases({}),
+      adminApi.chartData('daily', 7),
+      adminApi.employees({ limit: 200 }),
+    ])
+      .then(([dRes, cRes, tRes, eRes]) => {
         if (cancelled) return
         const found = (dRes.departments || []).find(
           (d) => encodeURIComponent(d.name) === id || d.name === decodeURIComponent(id || '')
         )
         setDepartment(found || null)
         setDepartmentCases((cRes.items || []).filter((c) => c.department === found?.name))
+        setDepartmentEmployees((eRes.employees || []).filter((e) => e.department === found?.name))
         setChartData(tRes.data || [])
       })
       .catch((err) => {
@@ -51,6 +61,7 @@ export default function DepartmentDetailPage() {
         setError(err instanceof Error ? err.message : 'Failed to load department details')
         setDepartment(null)
         setDepartmentCases([])
+        setDepartmentEmployees([])
         setChartData([])
       })
       .finally(() => {
@@ -71,13 +82,22 @@ export default function DepartmentDetailPage() {
     )
   }
 
-  const riskyUsers = [...departmentCases]
+  const riskyUsers = [...departmentEmployees]
     .sort((a, b) => {
-      const sa = a?.score || 0
-      const sb = b?.score || 0
+      const sa = a?.itsScore?.current || 0
+      const sb = b?.itsScore?.current || 0
       return sb - sa
     })
-    .slice(0, 3)
+    .slice(0, 6)
+
+  const filteredEmployees = departmentEmployees.filter((employee) => {
+    if (!employeeSearch.trim()) return true
+    const needle = employeeSearch.toLowerCase()
+    return (
+      employee.employeeId?.toLowerCase().includes(needle) ||
+      employee.name?.toLowerCase().includes(needle)
+    )
+  })
 
   return (
     <AppShell>
@@ -192,27 +212,27 @@ export default function DepartmentDetailPage() {
             <AlertTriangle className="w-5 h-5 text-red-400" />
             Top Risky Users
           </h2>
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {riskyUsers.map((item: any, idx: number) => (
-                <div
-                  key={item.caseId || item.id || idx}
-                  className="p-4 rounded-xl bg-card/40 border border-border/30 hover:border-border/50 transition-all"
-                >
-                  <p className="font-semibold text-foreground mb-2">
-                    {item.user_id || item.employee || 'Unknown'}
-                  </p>
-                  <div className="flex justify-between text-sm mb-3">
-                    <span className="text-red-300">Risk: {Math.round((item.score || 0) * 100)}%</span>
-                    <span className="text-muted-foreground">{item.severity || 'low'}</span>
-                  </div>
-                    <Button variant="outline" size="sm" className="w-full border-border/40 text-xs bg-transparent">
-                      View Cases
-                    </Button>
-                </div>
-              ))}
+          <div className="space-y-4">
+            <div className="max-w-md">
+              <Input
+                value={employeeSearch}
+                onChange={(e) => setEmployeeSearch(e.target.value)}
+                placeholder="Search employees by ID or name"
+                className="bg-card/50 border-border/40 text-foreground placeholder:text-muted-foreground focus:border-primary"
+              />
             </div>
-            {riskyUsers.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredEmployees.length ? (
+                filteredEmployees.map((employee: any) => (
+                  <EmployeeSummaryCard key={employee.employeeId} employee={employee} />
+                ))
+              ) : (
+                riskyUsers.map((employee: any) => (
+                  <EmployeeSummaryCard key={employee.employeeId} employee={employee} />
+                ))
+              )}
+            </div>
+            {!filteredEmployees.length && !riskyUsers.length ? (
               <p className="text-sm text-muted-foreground">No high-risk users available for this department.</p>
             ) : null}
           </div>

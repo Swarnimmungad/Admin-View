@@ -10,6 +10,8 @@ import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, R
 import { AlertTriangle, ArrowRight } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Input } from '@/components/ui/input'
+import { EmployeeSummaryCard } from '@/components/employee-summary-card'
 
 export default function DashboardPage() {
   const [timeRange, setTimeRange] = useState('daily')
@@ -17,6 +19,9 @@ export default function DashboardPage() {
   const [departments, setDepartments] = useState<any[]>([])
   const [cases, setCases] = useState<any[]>([])
   const [stats, setStats] = useState<any>({})
+  const [employeeSearch, setEmployeeSearch] = useState('')
+  const [employees, setEmployees] = useState<any[]>([])
+  const [employeesLoading, setEmployeesLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -52,6 +57,29 @@ export default function DashboardPage() {
       cancelled = true
     }
   }, [timeRange])
+
+  React.useEffect(() => {
+    let cancelled = false
+    const timer = setTimeout(() => {
+      setEmployeesLoading(true)
+      adminApi
+        .employees({ search: employeeSearch, limit: 12 })
+        .then((res) => {
+          if (!cancelled) setEmployees(res.employees || [])
+        })
+        .catch(() => {
+          if (!cancelled) setEmployees([])
+        })
+        .finally(() => {
+          if (!cancelled) setEmployeesLoading(false)
+        })
+    }, 300)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [employeeSearch])
 
   const severityBars = ['low', 'medium', 'high', 'critical'].map((level) => ({
     level,
@@ -138,6 +166,33 @@ export default function DashboardPage() {
             ))}
           </div>
         </div>
+
+        <GlassCard className="p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-lg font-semibold text-foreground">Employee Search</h2>
+            <div className="w-full md:w-80">
+              <Input
+                value={employeeSearch}
+                onChange={(e) => setEmployeeSearch(e.target.value)}
+                placeholder="Search by employee ID or name"
+                className="bg-card/50 border-border/40 text-foreground placeholder:text-muted-foreground focus:border-primary"
+              />
+            </div>
+          </div>
+          {employeesLoading ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <Skeleton key={idx} className="h-36 bg-white/10" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {employees.map((employee) => (
+                <EmployeeSummaryCard key={employee.employeeId} employee={employee} />
+              ))}
+            </div>
+          )}
+        </GlassCard>
 
         <GlassCard className="lg:col-span-2 p-6">
           <h2 className="text-lg font-semibold text-foreground mb-4">Recent Cases</h2>
