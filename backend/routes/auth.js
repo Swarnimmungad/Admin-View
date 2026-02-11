@@ -4,6 +4,7 @@ const { sign, verify } = pkg;
 import Employee from "../models/Employee.js";
 import validation from "../middleware/validation.js";
 import rate from "../middleware/auth.js";
+import { createUniqueEmployeeId } from "../utils/employeeId.js";
 
 const router = Router();
 
@@ -82,12 +83,17 @@ router.post(
     try {
       const { employeeId, name, email, password, department, position } =
         req.body;
+      const normalizedEmployeeId = String(employeeId || "")
+        .trim()
+        .toUpperCase();
 
 
       // Check if employee already exists
-      const existingEmployee = await Employee.findOne({
-        $or: [{ email }, { employeeId }],
-      });
+      const duplicateQuery = [{ email }];
+      if (normalizedEmployeeId) {
+        duplicateQuery.push({ employeeId: normalizedEmployeeId });
+      }
+      const existingEmployee = await Employee.findOne({ $or: duplicateQuery });
 
       if (existingEmployee) {
         const field =
@@ -99,8 +105,14 @@ router.post(
       }
 
       // Create new employee
+      const resolvedEmployeeId =
+        normalizedEmployeeId ||
+        (await createUniqueEmployeeId(async (candidate) =>
+          Employee.exists({ employeeId: candidate })
+        ));
+
       const employee = new Employee({
-        employeeId,
+        employeeId: resolvedEmployeeId,
         name,
         email,
         password,

@@ -33,8 +33,7 @@ const validateEmployeeLogin = [
 // Employee registration validation
 const validateEmployeeRegistration = [
   body("employeeId")
-    .notEmpty()
-    .withMessage("Employee ID is required")
+    .optional({ values: "falsy" })
     .isLength({ min: 3, max: 50 })
     .withMessage("Employee ID must be between 3 and 50 characters")
     .trim(),

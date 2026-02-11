@@ -6,6 +6,33 @@ import ThreatAnalytics from "../models/ThreatAnalytics.js";
 const router = express.Router();
 const dataSyncService = new DataSyncService();
 
+const resolveEmployeeModels = () => {
+  let Employee = dataSyncService.employeeModels.Employee;
+  let FullTrackingParameters =
+    dataSyncService.employeeModels.FullTrackingParameters;
+
+  // Fallback for hot-reload timing where map is empty but connection is alive.
+  if ((!Employee || !FullTrackingParameters) && dataSyncService.employeeDB) {
+    try {
+      if (typeof dataSyncService.registerEmployeeModels === "function") {
+        dataSyncService.registerEmployeeModels();
+      }
+      const names = dataSyncService.employeeDB.modelNames();
+      if (!Employee && names.includes("Employee")) {
+        Employee = dataSyncService.employeeDB.model("Employee");
+      }
+      if (!FullTrackingParameters && names.includes("FullTrackingParameters")) {
+        FullTrackingParameters =
+          dataSyncService.employeeDB.model("FullTrackingParameters");
+      }
+    } catch (_error) {
+      // Ignore and let caller handle unavailable models with a 503.
+    }
+  }
+
+  return { Employee, FullTrackingParameters };
+};
+
 // Wait for DataSync to be ready
 const waitForDataSync = () => {
   return new Promise((resolve) => {
@@ -236,14 +263,12 @@ router.get("/chart-data", adminAuthMiddleware, async (req, res) => {
 router.get("/department-risk", adminAuthMiddleware, async (req, res) => {
   try {
     await waitForDataSync();
-    const Employee = dataSyncService.employeeModels.Employee;
-    const FullTrackingParameters =
-      dataSyncService.employeeModels.FullTrackingParameters;
+    const { Employee, FullTrackingParameters } = resolveEmployeeModels();
 
     if (!Employee || !FullTrackingParameters) {
       return res.status(503).json({
         success: false,
-        message: "Employee models are not ready",
+        message: "Employee models are not ready yet",
       });
     }
 
