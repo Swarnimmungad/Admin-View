@@ -12,6 +12,16 @@ class DataSyncService {
   // Connect to employee database to read tracking data
   async setupEmployeeDBConnection() {
     try {
+      if (
+        this.employeeDB &&
+        this.employeeDB.readyState === 1 &&
+        this.employeeModels.Employee &&
+        this.employeeModels.FullTrackingParameters &&
+        this.employeeModels.Session
+      ) {
+        return this.employeeDB;
+      }
+
       const connectionString =
         process.env.EMPLOYEE_MONGODB_URI ||
         "mongodb://localhost:27017/adminview_employee";

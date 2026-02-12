@@ -108,26 +108,39 @@ class ModelService {
 
   async ensureKafkaTopics() {
     if (!this.kafkaAdmin) return;
-    await this.kafkaAdmin.createTopics({
-      waitForLeaders: true,
-      topics: [
-        {
-          topic: this.kafkaRequestTopic,
-          numPartitions: 1,
-          replicationFactor: 1,
-        },
-        {
-          topic: this.kafkaResponseTopic,
-          numPartitions: 1,
-          replicationFactor: 1,
-        },
-        {
-          topic: this.kafkaDlqTopic,
-          numPartitions: 1,
-          replicationFactor: 1,
-        },
-      ],
-    });
+    try {
+      await this.kafkaAdmin.createTopics({
+        waitForLeaders: true,
+        topics: [
+          {
+            topic: this.kafkaRequestTopic,
+            numPartitions: 1,
+            replicationFactor: 1,
+          },
+          {
+            topic: this.kafkaResponseTopic,
+            numPartitions: 1,
+            replicationFactor: 1,
+          },
+          {
+            topic: this.kafkaDlqTopic,
+            numPartitions: 1,
+            replicationFactor: 1,
+          },
+        ],
+      });
+    } catch (error) {
+      const msg = error?.message || "";
+      if (
+        msg.includes("Topic with this name already exists") ||
+        msg.includes("TopicAlreadyExists") ||
+        msg.includes("Topic creation errors")
+      ) {
+        console.warn("Kafka topics already exist; continuing startup");
+        return;
+      }
+      console.warn("Kafka topic creation failed; continuing without createTopics", msg);
+    }
   }
 
   async resetKafka() {
