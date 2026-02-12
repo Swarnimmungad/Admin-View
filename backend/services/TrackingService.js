@@ -6,14 +6,18 @@ import Employee from "../models/Employee.js";
 
 
 class TrackingService {
+  constructor() {
+    this.scoreBuckets = new Map();
+    this.emaAlpha = Number.parseFloat(process.env.ITS_EMA_ALPHA || "0.35");
+    this.bucketMs = Number.parseInt(process.env.ITS_DEDUPE_BUCKET_MS || "30000", 10);
+  }
+
   normalizeVisibleAppCategory(category) {
     const allowed = new Set([
       "Office",
       "Browser",
       "Communication",
       "Development",
-      "Productivity",
-      "Terminal",
       "Other",
     ]);
 
@@ -35,20 +39,43 @@ class TrackingService {
       normalized.includes("code")
     )
       return "Development";
-    if (normalized.includes("productivity")) return "Productivity";
+    if (normalized.includes("productivity")) return "Office";
     if (
       normalized.includes("term") ||
       normalized.includes("shell") ||
       normalized.includes("powershell") ||
       normalized.includes("cmd")
     ) {
-      return "Terminal";
+      return "Development";
     }
 
     for (const entry of allowed) {
       if (entry.toLowerCase() === normalized) return entry;
     }
     return "Other";
+  }
+
+  clampScore(score) {
+    const num = Number(score);
+    if (!Number.isFinite(num)) return 0;
+    return Math.max(0, Math.min(1, num));
+  }
+
+  smoothScore(employeeId, rawScore, previousScore) {
+    const now = Date.now();
+    const key = String(employeeId || "unknown");
+    const currentBucket = Math.floor(now / Math.max(this.bucketMs, 1000));
+    const existing = this.scoreBuckets.get(key);
+    if (existing && existing.bucket === currentBucket) {
+      return existing.score;
+    }
+
+    const alpha = Number.isFinite(this.emaAlpha) ? Math.min(1, Math.max(0.05, this.emaAlpha)) : 0.35;
+    const base = Number.isFinite(previousScore) ? previousScore : rawScore;
+    const smoothed = this.clampScore(alpha * rawScore + (1 - alpha) * base);
+
+    this.scoreBuckets.set(key, { bucket: currentBucket, score: smoothed });
+    return smoothed;
   }
 
   getByPath(obj, path) {
@@ -137,6 +164,11 @@ class TrackingService {
     if (itsScore === undefined || itsScore === null) {
       throw new Error("ML model response missing ITS score");
     }
+    itsScore = this.clampScore(itsScore);
+
+    const employee = await Employee.findOne({ employeeId });
+    const previousScore = employee?.itsScore?.current;
+    itsScore = this.smoothScore(employeeId, itsScore, previousScore);
 
     const riskLevel =
       this.getByPath(prediction, riskLevelField) || this.mapRiskLevel(itsScore);
@@ -186,7 +218,6 @@ class TrackingService {
       processed: true,
     });
 
-    const employee = await Employee.findOne({ employeeId });
     if (employee) {
       employee.itsScore.current = itsScore;
       employee.addScoreToHistory(
@@ -205,9 +236,9 @@ class TrackingService {
   }
 
   mapRiskLevel(score) {
-    if (score >= 0.75) return "critical";
-    if (score >= 0.5) return "high";
-    if (score >= 0.25) return "medium";
+    if (score >= 0.85) return "critical";
+    if (score >= 0.7) return "high";
+    if (score >= 0.3) return "medium";
     return "low";
   }
 

@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify
 import numpy as np
+import pandas as pd
 import joblib
 import logging
 import os
@@ -34,6 +35,18 @@ FEATURES = [
     'anomaly_score'
 ]
 
+FEATURE_BOUNDS = {
+    "typing_speed": (0, 220),
+    "mouse_speed": (0, 1600),
+    "usb_data_volume": (0, 10000),
+    "file_access_frequency": (0, 500),
+    "session_duration": (0, 1440),
+    "copy_paste_count": (0, 2000),
+    "presence_status": (0, 1),
+    "suspicious_devices": (0, 50),
+    "anomaly_score": (0, 1),
+}
+
 KAFKA_BROKERS = os.getenv("KAFKA_BROKERS", "localhost:9092")
 KAFKA_REQUEST_TOPIC = os.getenv("KAFKA_REQUEST_TOPIC", "ml-its-requests")
 KAFKA_RESPONSE_TOPIC = os.getenv("KAFKA_RESPONSE_TOPIC", "ml-its-responses")
@@ -42,7 +55,7 @@ MODEL_VERSION = os.getenv("ML_MODEL_VERSION", "rf_v1")
 
 
 def extract_features_from_payload(payload):
-    return {
+    features = {
         'typing_speed': payload.get('keystrokeDynamics', {}).get('typingSpeed', 0),
         'mouse_speed': payload.get('mouseMovement', {}).get('speed', 0),
         'usb_data_volume': payload.get('externalDeviceActivity', {}).get('usbDataVolume', 0),
@@ -53,13 +66,24 @@ def extract_features_from_payload(payload):
         'suspicious_devices': len(payload.get('externalDeviceActivity', {}).get('suspiciousDevices', [])),
         'anomaly_score': payload.get('visualMonitoring', {}).get('contentRiskScore', 0),
     }
+    for key, (lower, upper) in FEATURE_BOUNDS.items():
+        raw = features.get(key, 0)
+        try:
+            numeric = float(raw)
+        except Exception:
+            numeric = 0.0
+        if numeric < lower:
+            numeric = lower
+        if numeric > upper:
+            numeric = upper
+        features[key] = numeric
+    return features
 
 
 def predict_single(features_dict):
-    input_vector = [features_dict.get(feat, 0) for feat in FEATURES]
-    arr = np.array(input_vector).reshape(1, -1)
-
-    risk_prob = float(model.predict_proba(arr)[0][1])
+    ordered = {feat: features_dict.get(feat, 0) for feat in FEATURES}
+    frame = pd.DataFrame([ordered], columns=FEATURES)
+    risk_prob = float(model.predict_proba(frame)[0][1])
     return round(risk_prob, 3)
 
 
@@ -118,7 +142,7 @@ def kafka_worker():
                     risk_prob = predict_single(features)
                     response["payload"] = {
                         "itsScore": risk_prob,
-                        "riskLevel": "high" if risk_prob >= 0.5 else "low",
+                        "riskLevel": "critical" if risk_prob >= 0.85 else ("high" if risk_prob >= 0.7 else ("medium" if risk_prob >= 0.3 else "low")),
                         "confidence": 0.9,
                         "riskFactors": [],
                         "modelVersion": MODEL_VERSION,
@@ -158,11 +182,10 @@ def predict():
     predictions = []
     for record in records:
         features = record.get('features', {})
-        input_vector = [features.get(feat, 0) for feat in FEATURES]
-        arr = np.array(input_vector).reshape(1, -1)
-
-        risk_prob = float(model.predict_proba(arr)[0][1])  
-        risk_class = int(model.predict(arr)[0])            
+        ordered = {feat: features.get(feat, 0) for feat in FEATURES}
+        frame = pd.DataFrame([ordered], columns=FEATURES)
+        risk_prob = float(model.predict_proba(frame)[0][1])  
+        risk_class = int(model.predict(frame)[0])            
 
         predictions.append({
             'recordId': record.get('recordId'),

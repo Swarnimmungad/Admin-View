@@ -192,9 +192,9 @@ employeeSchema.methods.comparePassword = async function (candidatePassword) {
 // Update risk level based on ITS score
 employeeSchema.methods.updateRiskLevel = function () {
   const score = this.itsScore.current;
-  if (score >= 0.75) this.riskLevel = "critical";
-  else if (score >= 0.5) this.riskLevel = "high";
-  else if (score >= 0.25) this.riskLevel = "medium";
+  if (score >= 0.85) this.riskLevel = "critical";
+  else if (score >= 0.7) this.riskLevel = "high";
+  else if (score >= 0.3) this.riskLevel = "medium";
   else this.riskLevel = "low";
   return this.riskLevel;
 };
