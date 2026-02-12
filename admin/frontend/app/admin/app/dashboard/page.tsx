@@ -25,39 +25,47 @@ export default function DashboardPage() {
   const [employeesLoading, setEmployeesLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const inFlightRef = React.useRef(false)
 
-  React.useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError('')
-    Promise.all([
-      adminApi.chartData(timeRange, 20),
-      adminApi.departments(),
-      adminApi.cases({}),
-      adminApi.dashboard(),
-    ])
-      .then(([chartRes, deptRes, caseRes, dashRes]) => {
-        if (cancelled) return
-        setChartData(chartRes.data || [])
-        setDepartments(deptRes.departments || [])
-        setCases(caseRes.items || [])
-        setStats(dashRes.data?.stats || dashRes.statistics || dashRes.stats || {})
-      })
-      .catch((err) => {
-        if (cancelled) return
+  const loadDashboardData = React.useCallback(async (background = false) => {
+    if (inFlightRef.current) return
+    inFlightRef.current = true
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
+    try {
+      const [chartRes, deptRes, caseRes, dashRes] = await Promise.all([
+        adminApi.chartData(timeRange, 20),
+        adminApi.departments(),
+        adminApi.cases({}),
+        adminApi.dashboard(),
+      ])
+      setChartData(chartRes.data || [])
+      setDepartments(deptRes.departments || [])
+      setCases(caseRes.items || [])
+      setStats(dashRes.data?.stats || dashRes.statistics || dashRes.stats || {})
+    } catch (err) {
+      if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load dashboard')
-        setChartData([])
-        setDepartments([])
-        setCases([])
-        setStats({})
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
+      }
+    } finally {
+      inFlightRef.current = false
+      if (!background) setLoading(false)
     }
   }, [timeRange])
+
+  React.useEffect(() => {
+    void loadDashboardData(false)
+  }, [loadDashboardData])
+
+  React.useEffect(() => {
+    const pollMs = Number(import.meta.env.VITE_ADMIN_REALTIME_POLL_MS || 15000)
+    const id = setInterval(() => {
+      void loadDashboardData(true)
+    }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
+    return () => clearInterval(id)
+  }, [loadDashboardData])
 
   React.useEffect(() => {
     let cancelled = false

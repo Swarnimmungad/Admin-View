@@ -36,46 +36,60 @@ export default function EmployeeDetailPage() {
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
+  const inFlightRef = React.useRef(false)
 
-  React.useEffect(() => {
+  const loadEmployeeData = React.useCallback(async (background = false) => {
     if (!hasEmployeeId) {
-      setLoading(false)
-      setError('Invalid employee selection. Please open an employee card again.')
+      if (!background) {
+        setLoading(false)
+        setError('Invalid employee selection. Please open an employee card again.')
+      }
       return
     }
+    if (inFlightRef.current) return
+    inFlightRef.current = true
 
-    let cancelled = false
-    setLoading(true)
-    setError('')
-
-    Promise.all([
-      adminApi.employeeDetail(employeeId),
-      adminApi.employeeTrackingData(employeeId, { limit: 100, timeRange: '7d' }),
-      adminApi.employeeSessions(employeeId, { limit: 20, timeRange: '7d' }),
-      adminApi.employeeAlerts(employeeId, { limit: 20 }),
-      adminApi.employeeScreenshots(employeeId, { limit: 12 }),
-      adminApi.cases({ userId: employeeId, limit: 20 }),
-    ])
-      .then(([employeeRes, trackingRes, sessionsRes, alertsRes, screenshotsRes, casesRes]) => {
-        if (cancelled) return
-        setEmployee(employeeRes.employee || null)
-        setTrackingData(trackingRes.data || [])
-        setSessions(sessionsRes.sessions || [])
-        setAlerts(alertsRes.alerts || [])
-        setScreenshots(screenshotsRes.screenshots || [])
-        setCases(casesRes.items || [])
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setError(err instanceof Error ? err.message : 'Failed to load employee details')
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-
-    return () => {
-      cancelled = true
+    if (!background) {
+      setLoading(true)
+      setError('')
     }
+
+    try {
+      const [employeeRes, trackingRes, sessionsRes, alertsRes, screenshotsRes, casesRes] = await Promise.all([
+        adminApi.employeeDetail(employeeId),
+        adminApi.employeeTrackingData(employeeId, { limit: 100, timeRange: '7d' }),
+        adminApi.employeeSessions(employeeId, { limit: 20, timeRange: '7d' }),
+        adminApi.employeeAlerts(employeeId, { limit: 20 }),
+        adminApi.employeeScreenshots(employeeId, { limit: 12 }),
+        adminApi.cases({ userId: employeeId, limit: 20 }),
+      ])
+      setEmployee(employeeRes.employee || null)
+      setTrackingData(trackingRes.data || [])
+      setSessions(sessionsRes.sessions || [])
+      setAlerts(alertsRes.alerts || [])
+      setScreenshots(screenshotsRes.screenshots || [])
+      setCases(casesRes.items || [])
+    } catch (err) {
+      if (!background) {
+        setError(err instanceof Error ? err.message : 'Failed to load employee details')
+      }
+    } finally {
+      inFlightRef.current = false
+      if (!background) setLoading(false)
+    }
+  }, [employeeId, hasEmployeeId])
+
+  React.useEffect(() => {
+    void loadEmployeeData(false)
+  }, [loadEmployeeData])
+
+  React.useEffect(() => {
+    if (!hasEmployeeId) return
+    const pollMs = Number(import.meta.env.VITE_ADMIN_REALTIME_POLL_MS || 15000)
+    const id = setInterval(() => {
+      void loadEmployeeData(true)
+    }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
+    return () => clearInterval(id)
   }, [employeeId, hasEmployeeId])
 
   const chartData = React.useMemo(() => {
