@@ -2,6 +2,7 @@
   "name": "adminview-root",
   "private": true,
   "scripts": {
+    "guard:styles": "node scripts/style-guard.js",
     "kafka:up": "docker compose up -d",
     "ml:dev": "python backend/ml_model_server/ml_model_server.py",
     "predev:apps": "kill-port 5000 5001 8000 8080 8081",
