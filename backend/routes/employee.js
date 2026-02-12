@@ -6,21 +6,11 @@ import validation from "../middleware/validation.js";
 import EmployeeVisibleParameters from "../models/EmployeeVisibleParameters.js";
 import Employee from "../models/Employee.js";
 import Session from "../models/Session.js";
+import { getVisibleParameters } from "../services/visibleParamsService.js";
+import FullTrackingParameters from "../models/FullTrackingParameters.js";
 const { employeeAuth } = employee;
 const { validateQueryParams, validateEmployeePreferences } = validation;
 const router = Router();
-
-const DEFAULT_VISIBLE_PARAMETER_CONFIG = [
-  { key: "mouseSpeed", label: "Mouse Speed", group: "behavior", unit: "px/s" },
-  { key: "typingRhythm", label: "Typing Rhythm", group: "behavior", unit: "" },
-  { key: "sessionDuration", label: "Session Duration", group: "session", unit: "min" },
-  { key: "appUsageTime", label: "Application Usage", group: "session", unit: "min" },
-  { key: "breakPatterns", label: "Break Patterns", group: "session", unit: "" },
-  { key: "copyPasteActivity", label: "Clipboard Events", group: "system", unit: "count" },
-  { key: "clickCount", label: "Clicks", group: "behavior", unit: "count" },
-  { key: "scrollCount", label: "Scroll Events", group: "behavior", unit: "count" },
-  { key: "activeWindowTitle", label: "Active Window", group: "system", unit: "" },
-];
 
 // Get employee dashboard data (SAFE PARAMETERS ONLY)
 router.get("/dashboard", employeeAuth, consentGuard, async (req, res) => {
@@ -150,8 +140,20 @@ router.get("/visible-parameters", employeeAuth, consentGuard, async (req, res) =
     const latestParams = await EmployeeVisibleParameters.findOne({
       employeeId: req.employee.employeeId,
     }).sort({ timestamp: -1 });
+    const latestFull = await FullTrackingParameters.findOne({
+      employeeId: req.employee.employeeId,
+    })
+      .sort({ timestamp: -1 })
+      .select("behavior keystrokeDynamics mouseMovement systemUsage visualMonitoring");
+    const visible = await getVisibleParameters(
+      req.employee.employeeId,
+      req.employee.role
+    );
 
     const safe = latestParams?.safeParameters || {};
+    const behavior = latestFull?.behavior
+      ? Object.fromEntries(latestFull.behavior)
+      : {};
     const values = {
       typingSpeed: safe?.typingSpeed?.value ?? null,
       mouseSpeed: safe?.mouseSpeed?.value ?? null,
@@ -159,16 +161,40 @@ router.get("/visible-parameters", employeeAuth, consentGuard, async (req, res) =
       sessionDuration: safe?.sessionDuration?.value ?? null,
       appUsageTime: safe?.appUsageTime?.value ?? null,
       breakPatterns: safe?.breakPatterns?.breakFrequency ?? null,
-      copyPasteActivity: null,
-      clickCount: null,
-      scrollCount: null,
-      activeWindowTitle: null,
+      copyPasteActivity:
+        behavior.copyPasteActivity ??
+        latestFull?.systemUsage?.copyPasteActivity ??
+        null,
+      clickCount: behavior.clickCount ?? null,
+      scrollCount: behavior.scrollCount ?? null,
+      activeWindowTitle:
+        behavior.activeWindowTitle ??
+        latestFull?.visualMonitoring?.activeWindow ??
+        null,
+      appsUsed: behavior.appsUsed ?? latestFull?.systemUsage?.applicationPatterns?.length ?? null,
+      keystrokes: behavior.keystrokes ?? null,
+      avgDwellTimeMs: behavior.avgDwellTimeMs ?? null,
+      avgFlightTimeMs: behavior.avgFlightTimeMs ?? null,
+      typingRhythmScore: behavior.typingRhythmScore ?? null,
+      focusScore: behavior.focusScore ?? null,
     };
+
+    const items = visible.map((v) => ({
+      key: v.key,
+      label: v.label || v.key,
+      group: v.group || "behavior",
+      unit: v.unit || "",
+      enabled: v.enabled !== false,
+    }));
+    const enabledKeys = new Set(items.filter((i) => i.enabled).map((i) => i.key));
+    const filteredValues = Object.fromEntries(
+      Object.entries(values).filter(([key]) => enabledKeys.has(key))
+    );
 
     res.json({
       success: true,
-      items: DEFAULT_VISIBLE_PARAMETER_CONFIG,
-      values,
+      items,
+      values: filteredValues,
       note: "Some parameters require desktop agent support and are not available in browser-only mode.",
     });
   } catch (error) {

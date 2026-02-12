@@ -1,0 +1,63 @@
+import EmployeeVisibleParameter from "../models/EmployeeVisibleParameter.js";
+
+export const DEFAULT_VISIBLE_PARAMETERS = [
+  { key: "typingSpeed", label: "Typing Speed", group: "behavior", unit: "WPM" },
+  { key: "sessionDuration", label: "Session Time", group: "session", unit: "min" },
+  { key: "activityLevel", label: "Activity Level", group: "behavior", unit: "" },
+  { key: "mouseSpeed", label: "Mouse Speed", group: "behavior", unit: "px/s" },
+  { key: "keystrokes", label: "Keystrokes", group: "behavior", unit: "count" },
+  { key: "appsUsed", label: "Apps Used", group: "system", unit: "count" },
+  { key: "clickCount", label: "Clicks", group: "behavior", unit: "count" },
+  { key: "scrollCount", label: "Scroll Events", group: "behavior", unit: "count" },
+  { key: "copyPasteActivity", label: "Clipboard Events", group: "system", unit: "count" },
+  { key: "activeWindowTitle", label: "Active Window", group: "system", unit: "" },
+  { key: "avgDwellTimeMs", label: "Avg Dwell Time", group: "behavior", unit: "ms" },
+  { key: "avgFlightTimeMs", label: "Avg Flight Time", group: "behavior", unit: "ms" },
+  { key: "typingRhythmScore", label: "Typing Rhythm", group: "behavior", unit: "ms" },
+  { key: "focusScore", label: "Focus Score", group: "behavior", unit: "%" },
+];
+
+export async function getVisibleParameters(employeeId, role) {
+  const query = {
+    enabled: true,
+    $or: [{ employeeId: null }, { employeeId }, { role }, { role: null }],
+  };
+  const found = await EmployeeVisibleParameter.find(query)
+    .sort({ employeeId: -1, role: -1, createdAt: -1 })
+    .lean();
+
+  if (!found.length) {
+    return DEFAULT_VISIBLE_PARAMETERS.map((p) => ({ ...p, enabled: true }));
+  }
+
+  const uniqueByKey = new Map();
+  for (const item of found) {
+    if (!item?.key) continue;
+    if (!uniqueByKey.has(item.key)) uniqueByKey.set(item.key, item);
+  }
+
+  return Array.from(uniqueByKey.values()).map((p) => ({
+    key: p.key,
+    label: p.label || p.key,
+    group: p.group || "behavior",
+    unit: p.unit || "",
+    enabled: p.enabled !== false,
+  }));
+}
+
+export async function getVisibleParameterKeys(employeeId, role) {
+  const params = await getVisibleParameters(employeeId, role);
+  return params.filter((p) => p.enabled).map((p) => p.key);
+}
+
+export function filterBehaviorMetrics(incomingMetrics = {}, visibleKeys = []) {
+  const allowed = new Set(visibleKeys || []);
+  const filtered = {};
+  Object.entries(incomingMetrics || {}).forEach(([key, value]) => {
+    if (allowed.has(key)) {
+      filtered[key] = value;
+    }
+  });
+  return filtered;
+}
+

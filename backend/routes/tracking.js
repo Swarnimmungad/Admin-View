@@ -12,6 +12,10 @@ import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import { evaluateDlpRules } from "../services/dlpRuleEngine.js";
 import FullTrackingParameters from "../models/FullTrackingParameters.js";
 import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
+import {
+  getVisibleParameterKeys,
+  filterBehaviorMetrics,
+} from "../services/visibleParamsService.js";
 
 const { validateTrackingData, validateFileUpload } = validation;
 const { employeeAuth, rateLimiters } = employee;
@@ -103,6 +107,11 @@ router.post(
       const bool = (value, fallback = false) =>
         typeof value === "boolean" ? value : fallback;
       const arr = (value) => (Array.isArray(value) ? value : []);
+      const visibleKeys = await getVisibleParameterKeys(
+        req.employee.employeeId,
+        req.employee.role
+      );
+      const isVisible = (key) => visibleKeys.includes(key);
 
       // Validate session if provided
       let session = null;
@@ -125,17 +134,49 @@ router.post(
       const effectiveSessionId =
         session?.sessionId ||
         `session_${req.employee.employeeId}_${Date.now()}`;
+      const incomingBehavior = req.body.behavior || {};
+      const derivedBehavior = {
+        typingSpeed:
+          incomingBehavior.typingSpeed ?? req.body.keystrokeDynamics?.typingSpeed,
+        mouseSpeed: incomingBehavior.mouseSpeed ?? req.body.mouseMovement?.speed,
+        keystrokes:
+          incomingBehavior.keystrokes ?? incomingBehavior.keystrokesCount,
+        clickCount: incomingBehavior.clickCount,
+        scrollCount: incomingBehavior.scrollCount,
+        copyPasteActivity:
+          incomingBehavior.copyPasteActivity ?? req.body.systemUsage?.copyPasteActivity,
+        activeWindowTitle:
+          incomingBehavior.activeWindowTitle ?? req.body.visualMonitoring?.activeWindow,
+        appsUsed:
+          incomingBehavior.appsUsed ?? req.body.systemUsage?.applicationPatterns?.length,
+        avgDwellTimeMs: incomingBehavior.avgDwellTimeMs,
+        avgFlightTimeMs: incomingBehavior.avgFlightTimeMs,
+        typingRhythmScore: incomingBehavior.typingRhythmScore,
+        focusScore: incomingBehavior.focusScore,
+      };
+      const filteredBehavior = filterBehaviorMetrics(derivedBehavior, visibleKeys);
+      Object.keys(derivedBehavior).forEach((key) => {
+        if (derivedBehavior[key] !== undefined && !isVisible(key)) {
+          console.debug?.(`[tracking] ignored non-visible metric: ${key}`);
+        }
+      });
 
       // Extract and validate behavioral data
       const trackingData = {
         sessionId: effectiveSessionId,
         timestamp: new Date(),
+        behavior: filteredBehavior,
 
         // 1-7: Keystroke Dynamics
         keystrokeDynamics: {
           dwellTime: num(req.body.keystrokeDynamics?.dwellTime),
           flightTime: num(req.body.keystrokeDynamics?.flightTime),
-          typingSpeed: num(req.body.keystrokeDynamics?.typingSpeed),
+          typingSpeed: isVisible("typingSpeed")
+            ? num(
+                filteredBehavior.typingSpeed ??
+                  req.body.keystrokeDynamics?.typingSpeed
+              )
+            : 0,
           rhythmVariance: num(req.body.keystrokeDynamics?.rhythmVariance),
           interKeyLatency: num(req.body.keystrokeDynamics?.interKeyLatency),
           pressureDynamics: num(req.body.keystrokeDynamics?.pressureDynamics),
@@ -144,7 +185,9 @@ router.post(
 
         // 6-11: Mouse Movement
         mouseMovement: {
-          speed: num(req.body.mouseMovement?.speed),
+          speed: isVisible("mouseSpeed")
+            ? num(filteredBehavior.mouseSpeed ?? req.body.mouseMovement?.speed)
+            : 0,
           clickPattern: req.body.mouseMovement?.clickPattern || "single",
           scrollBehavior: num(req.body.mouseMovement?.scrollBehavior),
           trajectoryPattern: req.body.mouseMovement?.trajectoryPattern || "straight",
@@ -186,7 +229,9 @@ router.post(
           screenshotCount:
             num(req.body.visualMonitoring?.screenshotCount),
           activeWindow:
-            req.body.visualMonitoring?.activeWindow ||
+            (isVisible("activeWindowTitle")
+              ? filteredBehavior.activeWindowTitle
+              : req.body.visualMonitoring?.activeWindow) ||
             "Unknown Application",
           contentRiskScore:
             num(req.body.visualMonitoring?.contentRiskScore),
@@ -237,11 +282,15 @@ router.post(
 
         // 24-25: System Usage
         systemUsage: {
-          applicationPatterns: normalizeApplicationPatterns(
-            req.body.systemUsage?.applicationPatterns
-          ),
-          copyPasteActivity:
-            num(req.body.systemUsage?.copyPasteActivity),
+          applicationPatterns: isVisible("appsUsed")
+            ? normalizeApplicationPatterns(req.body.systemUsage?.applicationPatterns)
+            : [],
+          copyPasteActivity: isVisible("copyPasteActivity")
+            ? num(
+                filteredBehavior.copyPasteActivity ??
+                  req.body.systemUsage?.copyPasteActivity
+              )
+            : 0,
           shortcutUsage: {
             count: num(req.body.systemUsage?.shortcutUsage?.count),
             types: arr(req.body.systemUsage?.shortcutUsage?.types),

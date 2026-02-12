@@ -330,6 +330,12 @@ const fullTrackingParametersSchema = new Schema(
       },
     },
 
+    behavior: {
+      type: Map,
+      of: Schema.Types.Mixed,
+      default: {},
+    },
+
     // Calculated ITS Score (HIDDEN FROM EMPLOYEE)
     itsScore: {
       value: {

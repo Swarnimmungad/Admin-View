@@ -249,8 +249,18 @@ class TrackingService {
       return Math.min(max, Math.max(min, n));
     };
 
-    const typingSpeed = clamp(trackingData.keystrokeDynamics?.typingSpeed || 0, 0, 200);
-    const mouseSpeed = clamp(trackingData.mouseMovement?.speed || 0, 0, 1000);
+    const typingSpeed = clamp(
+      trackingData.behavior?.typingSpeed ??
+        trackingData.keystrokeDynamics?.typingSpeed ??
+        0,
+      0,
+      200
+    );
+    const mouseSpeed = clamp(
+      trackingData.behavior?.mouseSpeed ?? trackingData.mouseMovement?.speed ?? 0,
+      0,
+      1000
+    );
     const typingRhythm = clamp(
       trackingData.keystrokeDynamics?.rhythmVariance ||
         (typingSpeed > 0 ? 50 : 0),
@@ -259,6 +269,7 @@ class TrackingService {
     );
     const sessionDuration = trackingData.sessionData?.duration || 0;
     const appUsageTime =
+      (trackingData.behavior?.appsUsed || 0) ||
       trackingData.systemUsage?.applicationPatterns?.reduce(
         (total, app) => total + (app.timeSpent || 0),
         0
