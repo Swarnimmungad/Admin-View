@@ -4,6 +4,18 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report, roc_auc_score
 import joblib
+import json
+from pathlib import Path
+
+
+BASE_DIR = Path(__file__).resolve().parent
+SCHEMA_PATH = BASE_DIR / "features" / "feature_schema_v1.json"
+
+
+def load_feature_order():
+    with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
+        schema = json.load(f)
+    return schema["ordered_features"]
 def generate_synthetic_data(n_samples=1000):
     np.random.seed(42)
     
@@ -28,7 +40,8 @@ def generate_synthetic_data(n_samples=1000):
     data['risk'] = conditions.astype(int)
     return data
 df = generate_synthetic_data(2000)
-X = df.drop('risk', axis=1)
+feature_order = load_feature_order()
+X = df[feature_order]
 y = df['risk']
 
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=7)
@@ -41,5 +54,5 @@ y_prob = clf.predict_proba(X_test)[:, 1]
 print("Classification Report:\n", classification_report(y_test, y_pred))
 print("ROC AUC Score:", roc_auc_score(y_test, y_prob))
 
-joblib.dump(clf, 'insider_threat_rf_model.pkl')
+joblib.dump(clf, BASE_DIR / 'insider_threat_rf_model.pkl')
 print("Model saved to insider_threat_rf_model.pkl")

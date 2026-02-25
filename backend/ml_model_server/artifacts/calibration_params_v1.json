@@ -1,0 +1,8 @@
+{
+  "method": "platt",
+  "version": "v1",
+  "a": 6.0,
+  "b": -4.0,
+  "notes": "Fallback Platt-style parameters used when no learned calibrator artifact is present."
+}
+

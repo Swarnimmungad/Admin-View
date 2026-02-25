@@ -1,0 +1,10 @@
+{
+  "version": "v1",
+  "weights": {
+    "supervised": 0.7,
+    "anomaly": 0.2,
+    "baseline_dev": 0.1,
+    "rules": 0.0
+  },
+  "notes": "Scaffold for phase 4 ensemble wiring."
+}
