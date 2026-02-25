@@ -45,6 +45,18 @@ The server:
 - RF remains available for rollback.
 - Explainability output: `top_risk_factors` (safe feature names + contribution magnitudes).
 
+### Model Selection Policy (Env)
+
+- `MODEL_PRIMARY=catboost` (default)
+- `MODEL_FALLBACK=rf` (default)
+- `MODEL_ENFORCE_PRIMARY=true` (default)
+- `MODEL_ALLOW_FALLBACK=true` (default)
+
+Behavior:
+- If primary is ready, it is always used.
+- If primary fails on startup/request and fallback is allowed, fallback is used.
+- If `MODEL_ENFORCE_PRIMARY=true` and `MODEL_ALLOW_FALLBACK=false`, service fails fast at startup when primary is unavailable, and scoring returns `503` when primary fails per-request.
+
 ## UEBA + Anomaly + Ensemble (Phase 4)
 
 - Baseline deviation:
@@ -82,6 +94,15 @@ No raw sensitive content is returned.
   - schema mismatch/unknown features
   - score computation
   - fallback usage
+
+`/health` now includes model readiness details:
+- `catboost_loaded`
+- `rf_loaded`
+- `primary_model`
+- `fallback_model`
+- `enforce_primary`
+- `allow_fallback`
+- `degraded`
 
 ## Training
 
