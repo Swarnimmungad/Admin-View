@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-02-25T12:52:01.617743Z",
-  "model_version": "rf_v2",
+  "created_at": "2026-02-25T13:26:43.749721Z",
+  "model_version": "v2_catboost_ensemble",
   "feature_schema_version": "v1",
   "artifacts": {
     "rf_model": {
@@ -17,13 +17,23 @@
     }
   },
   "meta": {
-    "supervised_model_active": "catboost",
-    "calibrator_version": "v1",
+    "score_version": "v2_catboost_ensemble",
+    "model_policy": {
+      "primary_model": "catboost",
+      "fallback_model": "rf",
+      "enforce_primary": true,
+      "allow_fallback": true
+    },
     "weights": {
       "supervised": 0.7,
       "anomaly": 0.2,
       "baseline_dev": 0.1,
       "rules": 0.0
-    }
+    },
+    "calibrator_versions": {
+      "rf": "v1",
+      "catboost": "v1"
+    },
+    "shadow_mode": true
   }
 }
