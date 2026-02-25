@@ -33,7 +33,7 @@ router.get("/status", employeeAuth, async (req, res) => {
       policyVersion: config?.consent?.policyVersion,
       consentRequired: config?.consent?.consent_required_for_login !== false,
       consentEnabled: !!consent?.consentEnabled,
-      scopes: consent?.scopes || { screenshots: false },
+      scopes: consent?.scopes || { screenshots: false, webcam: false },
     });
   } catch (error) {
     res.status(500).json({ success: false, message: "Consent status failed" });
@@ -59,7 +59,7 @@ router.post("/enable", employeeAuth, async (req, res) => {
       userId: req.employee?.employeeId,
       deviceId,
       policyVersion: policyVersion || config?.consent?.policyVersion,
-      scopes: scopes || { screenshots: true },
+      scopes: scopes || { screenshots: true, webcam: false },
       enabled: true,
       updatedBy: "employee",
     });
@@ -105,7 +105,7 @@ router.post("/disable", employeeAuth, async (req, res) => {
       userId: req.employee?.employeeId,
       deviceId,
       policyVersion: config?.consent?.policyVersion,
-      scopes: { screenshots: false },
+      scopes: { screenshots: false, webcam: false },
       enabled: false,
       updatedBy: "employee",
     });

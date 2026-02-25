@@ -479,7 +479,15 @@ router.post(
           timestamp: new Date().toISOString(),
         });
       } catch (error) {
-        // ignore Kafka errors to avoid blocking
+        console.warn(
+          JSON.stringify({
+            level: "warn",
+            message: "tracking_kafka_publish_failed",
+            employeeId: req.employee.employeeId,
+            sessionId: trackingData.sessionId,
+            error: error?.message || "unknown",
+          })
+        );
       }
 
       // Update employee last activity
@@ -504,6 +512,8 @@ router.post(
         timestamp: new Date(),
         processingTime: `${processingTime}ms`,
         nextSubmissionIn: "10 seconds",
+        itsScore: result.itsScore,
+        riskLevel: result.riskLevel,
       });
     } catch (error) {
       console.error("Error processing tracking data:", error);

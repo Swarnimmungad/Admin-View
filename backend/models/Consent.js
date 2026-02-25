@@ -9,6 +9,7 @@ const consentSchema = new Schema(
     consentEnabled: { type: Boolean, default: false },
     scopes: {
       screenshots: { type: Boolean, default: false },
+      webcam: { type: Boolean, default: false },
     },
     enabledAt: Date,
     disabledAt: Date,
