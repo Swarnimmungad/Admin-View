@@ -541,6 +541,9 @@ class ModelService {
       process.env.ML_RESPONSE_MODEL_VERSION_FIELD || "modelVersion";
     const expectedModelVersion =
       process.env.ML_EXPECTED_MODEL_VERSION || "";
+    const enforceModelVersion =
+      (process.env.ML_ENFORCE_MODEL_VERSION || "false").toLowerCase() ===
+      "true";
 
     const getByPath = (obj, path) =>
       path.split(".").reduce((acc, key) => (acc ? acc[key] : undefined), obj);
@@ -578,9 +581,36 @@ class ModelService {
       throw new Error("Invalid ML response: riskFactors must be array");
     }
 
-    const modelVersion = getByPath(payload, modelVersionField);
-    if (expectedModelVersion && modelVersion !== expectedModelVersion) {
-      throw new Error("Invalid ML response: modelVersion mismatch");
+    const modelVersion =
+      getByPath(payload, modelVersionField) ??
+      payload?.model_version ??
+      payload?.modelVersion ??
+      payload?.score_version ??
+      payload?.scoreVersion ??
+      (Array.isArray(payload?.predictions) && payload.predictions.length > 0
+        ? payload.predictions[0]?.model_version ||
+          payload.predictions[0]?.modelVersion ||
+          payload.predictions[0]?.score_version ||
+          payload.predictions[0]?.scoreVersion
+        : undefined);
+
+    if (
+      expectedModelVersion &&
+      modelVersion &&
+      modelVersion !== expectedModelVersion
+    ) {
+      const message = `ML modelVersion mismatch (expected=${expectedModelVersion}, got=${modelVersion})`;
+      if (enforceModelVersion) {
+        throw new Error(`Invalid ML response: ${message}`);
+      }
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          message: "ml_model_version_mismatch_non_blocking",
+          expectedModelVersion,
+          modelVersion,
+        })
+      );
     }
 
     return true;
