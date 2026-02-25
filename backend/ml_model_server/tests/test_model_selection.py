@@ -43,9 +43,11 @@ def test_catboost_primary_used_when_ready():
     policy.allow_fallback = True
 
     manager = SupervisedModelManager("v1", _frame().columns.tolist(), policy=policy)
-    if not manager.catboost_ready:
-        # Environment may not have catboost artifact in all CI environments.
-        return
+    manager.catboost_ready = True
+    manager.catboost_loaded = True
+    manager.catboost_model = DummyModel(score=0.7)
+    manager.rf_loaded = True
+    manager.rf_model = DummyModel(score=0.2)
     result = manager.predict_supervised(_frame())
     assert result["model_used"] == "catboost"
 

@@ -10,13 +10,13 @@ from calibration import ScoreCalibrator
 
 
 def test_calibration_output_in_range():
-    calibrator = ScoreCalibrator()
+    calibrator = ScoreCalibrator("rf")
     score = calibrator.calibrate(0.9)
     assert 0.0 <= score <= 1.0
 
 
 def test_calibration_monotonic_for_default_platt():
-    calibrator = ScoreCalibrator()
+    calibrator = ScoreCalibrator("rf")
     low = calibrator.calibrate(0.1)
     high = calibrator.calibrate(0.8)
     assert high > low
