@@ -3,6 +3,17 @@
 This service provides insider-threat scoring for Admin View and keeps backward compatibility with current API contracts.
 
 `its_score` / `itsScore` are always probabilities in **[0.0, 1.0]**.
+Canonical fields:
+- `its_score`
+- `model_used`
+- `model_version`
+- `score_version`
+- `risk_factors`
+
+Legacy aliases (kept for compatibility):
+- `itsScore` (legacy alias of `its_score`)
+- `modelVersion` (legacy alias of model service version)
+- `riskFactors` (legacy alias of `risk_factors`)
 
 ## Schema Versioning
 

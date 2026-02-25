@@ -255,6 +255,44 @@ def _shadow_scores(frame: pd.DataFrame):
     }
 
 
+def _suspicious_trigger_count(features):
+    count = 0
+    if float(features.get("suspicious_devices", 0.0)) > 0:
+        count += 1
+    if float(features.get("anomaly_score", 0.0)) >= 0.8:
+        count += 1
+    if float(features.get("presence_status", 1.0)) <= 0.0:
+        count += 1
+    if float(features.get("copy_paste_count", 0.0)) > 350:
+        count += 1
+    if float(features.get("usb_data_volume", 0.0)) > 50:
+        count += 1
+    return count
+
+
+def _compute_confidence(missing_ratio, unknown_count, history_points, anomaly_available):
+    confidence = 0.99
+    reasons = []
+
+    if missing_ratio > 0:
+        confidence -= min(0.45, 0.45 * missing_ratio)
+        reasons.append("missing_features")
+    if unknown_count > 0:
+        confidence -= min(0.25, 0.05 * unknown_count)
+        reasons.append("unknown_features")
+    if history_points < 5:
+        confidence -= 0.2
+        reasons.append("short_window")
+    elif history_points < 15:
+        confidence -= 0.1
+        reasons.append("limited_history")
+    if not anomaly_available:
+        confidence -= 0.08
+        reasons.append("anomaly_unavailable")
+
+    return max(0.05, min(0.99, confidence)), reasons
+
+
 def predict_single(payload_or_features):
     PROCESS_METRICS["records_total"] += 1
     request_id = payload_or_features.get("requestId") or payload_or_features.get("correlationId") or f"req-{datetime.utcnow().timestamp()}"
@@ -289,6 +327,7 @@ def predict_single(payload_or_features):
 
     anomaly_score = _predict_anomaly(frame)
     rules = rules_score(ordered_dict)
+    suspicious_triggers = _suspicious_trigger_count(ordered_dict)
     employee_id, peer_key = _entity_keys(payload_or_features)
     baseline_dev, baseline_detail = BASELINE_TRACKER.update_and_score(
         employee_id=employee_id,
@@ -296,6 +335,9 @@ def predict_single(payload_or_features):
         features=ordered_dict,
         tracked_features=BASELINE_FEATURES,
     )
+    if suspicious_triggers == 0 and baseline_dev <= 0.2:
+        anomaly_score = min(anomaly_score, 0.15)
+
     combined = combine_scores(
         supervised=primary_cal,
         anomaly=anomaly_score,
@@ -307,17 +349,26 @@ def predict_single(payload_or_features):
     final_score = combined["final_score"]
 
     missing_ratio = len(missing_features) / max(1, len(FEATURES))
-    coverage = 1.0 - missing_ratio
-    confidence = max(0.15, min(0.99, (0.7 * coverage) + (0.3 * (1.0 - baseline_dev))))
+    history_points = len(EMPLOYEE_SCORE_HISTORY[employee_id])
+    confidence, confidence_reasons = _compute_confidence(
+        missing_ratio=missing_ratio,
+        unknown_count=len(unknown_features),
+        history_points=history_points,
+        anomaly_available=ANOMALY_MODEL is not None,
+    )
     warnings = list(supervised_meta.get("warnings", []))
+    if len(unknown_features) > 0 and "unknown_features_present" not in warnings:
+        warnings.append("unknown_features_present")
 
     if missing_ratio >= MAX_MISSING_FEATURE_RATIO:
         final_score = min(final_score, MISSING_FEATURE_SCORE_CEILING)
         confidence = min(confidence, 0.45)
         warnings.append("high_missing_feature_ratio_ceiling_applied")
 
-    if rules <= 0.01 and baseline_dev <= 0.2 and anomaly_score <= 0.2:
+    if suspicious_triggers == 0 and baseline_dev <= 0.2:
         final_score = min(final_score, LOW_RISK_CAP)
+        if anomaly_score > 0.1 and "anomaly_dampened_low_context" not in warnings:
+            warnings.append("anomaly_dampened_low_context")
 
     smoothed_score, smoothing_applied = _stabilize_score(employee_id, final_score)
     top_risk_factors = _top_risk_factors(ordered_dict, model_used=model_used)
@@ -344,6 +395,7 @@ def predict_single(payload_or_features):
         smoothing_applied=smoothing_applied,
         components=combined["components"],
         score=round(smoothed_score, 4),
+        confidence_reasons=confidence_reasons,
     )
 
     return {
@@ -353,7 +405,9 @@ def predict_single(payload_or_features):
         "risk_band": risk_band(smoothed_score),
         "risk_class": 1 if smoothed_score >= 0.5 else 0,
         "confidence": round(max(0.0, min(1.0, confidence)), 3),
+        "confidence_reasons": confidence_reasons,
         "top_risk_factors": top_risk_factors,
+        "risk_factors": top_risk_factors,
         "components": combined["components"],
         "baseline_detail": baseline_detail,
         "missing_features": missing_features,
@@ -362,6 +416,7 @@ def predict_single(payload_or_features):
         "model_version": supervised_meta.get("model_version", MODEL_VERSION),
         "fallback_used": supervised_meta.get("fallback_used", False),
         "warnings": warnings,
+        "suspicious_triggers": suspicious_triggers,
         "score_version": SCORE_VERSION,
         "shadow_scores": shadows,
         "rf_raw_score": round(rf_raw, 4) if rf_raw is not None else None,
@@ -379,6 +434,8 @@ def _single_payload_response(prediction):
         "riskLevel": prediction["risk_level"],
         "risk_band": prediction["risk_band"],
         "confidence": prediction["confidence"],
+        "confidence_reasons": prediction["confidence_reasons"],
+        "risk_factors": prediction["risk_factors"],
         "riskFactors": prediction["top_risk_factors"],
         "modelVersion": MODEL_VERSION,
         "model_used": prediction["model_used"],
@@ -458,6 +515,7 @@ def kafka_worker():
                                 "missing_features": pred["missing_features"],
                                 "unknown_features_count": pred["unknown_features_count"],
                                 "top_risk_factors": pred["top_risk_factors"],
+                                "risk_factors": pred["risk_factors"],
                                 "components": pred["components"],
                             }
                         )
@@ -601,6 +659,7 @@ def predict():
                 "missing_features": pred["missing_features"],
                 "unknown_features_count": pred["unknown_features_count"],
                 "top_risk_factors": pred["top_risk_factors"],
+                "risk_factors": pred["risk_factors"],
                 "components": pred["components"],
             }
         )
