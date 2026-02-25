@@ -1,23 +1,23 @@
 {
-  "created_at": "2026-02-25T12:47:10.656679Z",
+  "created_at": "2026-02-25T12:52:01.617743Z",
   "model_version": "rf_v2",
   "feature_schema_version": "v1",
   "artifacts": {
     "rf_model": {
       "path": "insider_threat_rf_model.pkl",
-      "sha256": "a98fd99a15e1c7fcc1cba944ea318bf3dd364210d93aae67f79713ccce746b73"
+      "sha256": "8b2d1e6c924b7b716e278d329dda1466b0085d00b2f8977007ca7cec68777fb6"
     },
     "catboost_model": {
       "path": "catboost_model.cbm",
-      "sha256": ""
+      "sha256": "bdf4ecc11085ba14221b404fe98ad93c4c49fbb359bd9ca4ad62e4c3ec9d9cec"
     },
     "anomaly_model": {
       "path": "isolation_forest.pkl",
-      "sha256": ""
+      "sha256": "cb0745bba9db0be64f188fb7116f32db048ac364c8dfdb67f03dca47580cdadd"
     }
   },
   "meta": {
-    "supervised_model_active": "rf",
+    "supervised_model_active": "catboost",
     "calibrator_version": "v1",
     "weights": {
       "supervised": 0.7,

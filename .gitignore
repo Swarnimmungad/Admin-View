@@ -40,6 +40,7 @@ venv/
 **/venv/
 .pytest_cache/
 **/.pytest_cache/
+catboost_info/
 
 *.log
 npm-debug.log*
