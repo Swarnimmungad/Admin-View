@@ -78,6 +78,32 @@ class TrackingService {
     return smoothed;
   }
 
+  async updateEmployeeScoreWithRetry(employeeId, itsScore, riskFactors) {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const employee = await Employee.findOne({ employeeId });
+      if (!employee) return;
+      try {
+        employee.itsScore.current = itsScore;
+        employee.addScoreToHistory(
+          itsScore,
+          (riskFactors || []).map((f) => ({ parameter: f }))
+        );
+        employee.updateRiskLevel();
+        employee.lastActivity = new Date();
+        await employee.save();
+        return;
+      } catch (error) {
+        const isVersionConflict =
+          error?.name === "VersionError" ||
+          String(error?.message || "").includes("No matching document found for id");
+        if (!isVersionConflict || attempt === maxAttempts) {
+          throw error;
+        }
+      }
+    }
+  }
+
   getByPath(obj, path) {
     if (!path) return undefined;
     return path.split(".").reduce((acc, key) => {
@@ -218,15 +244,7 @@ class TrackingService {
       processed: true,
     });
 
-    if (employee) {
-      employee.itsScore.current = itsScore;
-      employee.addScoreToHistory(
-        itsScore,
-        riskFactors.map((f) => ({ parameter: f }))
-      );
-      employee.updateRiskLevel();
-      await employee.save();
-    }
+    await this.updateEmployeeScoreWithRetry(employeeId, itsScore, riskFactors);
 
     return {
       itsScore,
