@@ -41,6 +41,22 @@ npm run ml:dev
 docker compose up -d
 ```
 
+## Postman Quick Checks
+
+Use `docs/postman/*.json` as request bodies:
+
+1. `GET http://localhost:5000/health`
+2. `POST http://localhost:5000/api/tracking/session/start`
+3. `POST http://localhost:5000/api/tracking/submit`
+4. `GET http://localhost:8000/health`
+5. `POST http://localhost:8000/predict`
+
+Protected endpoints require:
+
+- `Authorization: Bearer <employee-jwt>`
+- `X-Device-Id: <device-id>`
+- `Content-Type: application/json`
+
 ## Environment Variables (names only)
 
 ### `backend/.env`
@@ -133,9 +149,10 @@ docker compose up -d
 - `uploads/**`, `backend/uploads/**`, and `admin/backend/uploads/**` are ignored.
 - Keep only placeholder `.gitkeep` files for empty folder preservation.
 - Use retention jobs in backend/admin backend for artifact cleanup.
+- Keyboard tracking stores counts/rates only (no raw key values).
+- Clipboard tracking stores event counts only (no clipboard content).
 
 ## Security baseline
 
 - Never commit `.env` files, keys, certificates, tokens, or DB dumps.
 - Rotate credentials immediately if a secret is ever exposed.
-

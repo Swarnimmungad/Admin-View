@@ -1,0 +1,30 @@
+{
+  "sessionId": "session_EMP-2025-001_1700000000000",
+  "behavior": {
+    "typingSpeed": 88,
+    "mouseSpeed": 780,
+    "keystrokes": 420,
+    "clickCount": 95,
+    "scrollCount": 70,
+    "copyPasteActivity": 28,
+    "activeWindowTitle": "powershell.exe",
+    "appsUsed": 4,
+    "avgDwellTimeMs": 64,
+    "avgFlightTimeMs": 48,
+    "typingRhythmScore": 86,
+    "focusScore": 92
+  },
+  "keystrokeDynamics": { "typingSpeed": 88 },
+  "mouseMovement": { "speed": 780 },
+  "sessionData": { "duration": 55, "activeTime": 54, "idleTime": 1 },
+  "systemUsage": {
+    "copyPasteActivity": 28,
+    "applicationPatterns": [
+      { "name": "powershell.exe", "timeSpent": 24, "category": "Development" },
+      { "name": "Remote Desktop", "timeSpent": 18, "category": "Communication" },
+      { "name": "Cloud Storage", "timeSpent": 13, "category": "Browser" }
+    ]
+  },
+  "visualMonitoring": { "activeWindow": "powershell.exe" },
+  "context": { "workload": "restricted_terminal" }
+}

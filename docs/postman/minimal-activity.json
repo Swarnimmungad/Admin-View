@@ -1,0 +1,27 @@
+{
+  "sessionId": "session_EMP-2025-001_1700000000000",
+  "behavior": {
+    "typingSpeed": 4,
+    "mouseSpeed": 25,
+    "keystrokes": 8,
+    "clickCount": 2,
+    "scrollCount": 1,
+    "copyPasteActivity": 0,
+    "activeWindowTitle": "Admin View | Employee Portal",
+    "appsUsed": 1,
+    "avgDwellTimeMs": 130,
+    "avgFlightTimeMs": 220,
+    "typingRhythmScore": 18,
+    "focusScore": 24
+  },
+  "keystrokeDynamics": { "typingSpeed": 4 },
+  "mouseMovement": { "speed": 25 },
+  "sessionData": { "duration": 3.2, "activeTime": 1.5, "idleTime": 1.7 },
+  "systemUsage": {
+    "copyPasteActivity": 0,
+    "applicationPatterns": [
+      { "name": "Admin View | Employee Portal", "timeSpent": 3.2, "category": "Browser" }
+    ]
+  },
+  "visualMonitoring": { "activeWindow": "Admin View | Employee Portal" }
+}
