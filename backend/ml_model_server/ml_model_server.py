@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import threading
+import time
 
 from flask import Flask, jsonify, request
 from kafka import KafkaConsumer, KafkaProducer
@@ -417,8 +418,15 @@ def kafka_worker():
         for message in consumer:
             PROCESS_METRICS["requests_total"] += 1
             try:
+                started_at = time.perf_counter()
                 data = json.loads(message.value)
                 correlation_id = data.get("correlationId")
+                event_id = (
+                    data.get("eventId")
+                    or data.get("event_id")
+                    or correlation_id
+                    or f"kafka-{int(time.time() * 1000)}"
+                )
                 reply_to = data.get("replyTo") or KAFKA_RESPONSE_TOPIC
                 body = data.get("payload", {})
                 response = {"correlationId": correlation_id, "payload": {}}
@@ -427,12 +435,17 @@ def kafka_worker():
                     batch_id = body.get("batchId", "unknown")
                     records = body.get("records", [])
                     predictions = []
+                    models_used = []
+                    fallback_any = False
                     for record in records:
                         pred = predict_single(record.get("features", {}))
+                        models_used.append(pred["model_used"])
+                        fallback_any = fallback_any or bool(pred["fallback_used"])
                         predictions.append(
                             {
                                 "recordId": record.get("recordId"),
                                 "predicted_its_score": pred["its_score"],
+                                "its_score": pred["its_score"],
                                 "risk_class": pred["risk_class"],
                                 "model_used": pred["model_used"],
                                 "fallback_used": pred["fallback_used"],
@@ -454,14 +467,41 @@ def kafka_worker():
                         "modelVersion": MODEL_VERSION,
                         "message": f"Processed {len(records)} records",
                     }
+                    elapsed_ms = round((time.perf_counter() - started_at) * 1000, 2)
+                    model_used = models_used[0] if len(set(models_used)) == 1 else "mixed"
+                    _json_log(
+                        "kafka_event_scored",
+                        event_id=event_id,
+                        model_used=model_used,
+                        inference_time_ms=elapsed_ms,
+                        fallback_used=fallback_any,
+                        records=len(records),
+                    )
                 else:
                     pred = predict_single(body)
                     response["payload"] = _single_payload_response(pred)
+                    elapsed_ms = round((time.perf_counter() - started_at) * 1000, 2)
+                    _json_log(
+                        "kafka_event_scored",
+                        event_id=event_id,
+                        model_used=pred["model_used"],
+                        inference_time_ms=elapsed_ms,
+                        fallback_used=pred["fallback_used"],
+                        records=1,
+                    )
 
                 producer.send(reply_to, value=json.dumps(response))
                 producer.flush()
             except RuntimeError as exc:
                 PROCESS_METRICS["scoring_errors"] += 1
+                _json_log(
+                    "kafka_event_scored_error",
+                    event_id=locals().get("event_id"),
+                    model_used="none",
+                    inference_time_ms=round((time.perf_counter() - locals().get("started_at", time.perf_counter())) * 1000, 2),
+                    fallback_used=False,
+                    error=str(exc),
+                )
                 producer.send(
                     reply_to,
                     value=json.dumps({"correlationId": correlation_id, "payload": {"error": str(exc), "status": 503}}),
@@ -469,6 +509,14 @@ def kafka_worker():
                 producer.flush()
             except Exception as exc:
                 PROCESS_METRICS["scoring_errors"] += 1
+                _json_log(
+                    "kafka_event_scored_error",
+                    event_id=locals().get("event_id"),
+                    model_used="unknown",
+                    inference_time_ms=round((time.perf_counter() - locals().get("started_at", time.perf_counter())) * 1000, 2),
+                    fallback_used=False,
+                    error=str(exc),
+                )
                 _json_log("kafka_processing_error", error=str(exc))
     except Exception as exc:
         _json_log("kafka_worker_failed", error=str(exc))
