@@ -37,6 +37,29 @@ The server:
   - `rf_calibrated_score`
 - `itsScore` uses the calibrated value.
 
+## Multi-Model Supervised Layer (Phase 3)
+
+- Primary model: CatBoost (if artifact exists and CatBoost runtime is installed)
+- Fallback model: Random Forest
+- Active model is reported as `supervised_model`.
+- RF remains available for rollback.
+- Explainability output: `top_risk_factors` (safe feature names + contribution magnitudes).
+
+## UEBA + Anomaly + Ensemble (Phase 4)
+
+- Baseline deviation:
+  - per-employee rolling baseline
+  - peer baseline (`department:role`, fallback `global:employee`)
+  - robust z-score with MAD across 7/14/30-day windows
+- Anomaly model: IsolationForest (artifact: `artifacts/isolation_forest.pkl`)
+- Ensemble:
+  - `final = sigmoid(w1*supervised + w2*anomaly + w3*rules + w4*baseline_dev)`
+  - weights loaded from `config/scoring_weights.json`
+- Optional response breakdown:
+  - `components: { supervised, anomaly, baseline, rules }`
+- Guardrail:
+  - if no suspicious triggers and low baseline deviation, score is capped to low-risk band.
+
 ## Explainability Output
 
 The response can include `top_risk_factors`:
@@ -46,9 +69,24 @@ The response can include `top_risk_factors`:
 
 No raw sensitive content is returned.
 
+## MLOps/Observability (Phase 5)
+
+- Manifest registry: `artifacts/manifest.json`
+  - contains created timestamp, schema version, artifact checksums.
+- Drift hooks:
+  - feature distribution snapshots are logged every N records.
+- Endpoints:
+  - `GET /health`
+  - `GET /metrics` (request counters, missing-feature rate, score histogram, fallback count)
+- Structured JSON logs emitted for:
+  - schema mismatch/unknown features
+  - score computation
+  - fallback usage
+
 ## Training
 
 Current RF training script: `train_rf_model.py`
+Advanced training script (RF + CatBoost + IsolationForest + metrics): `train_advanced_models.py`
 
 To train/update RF model:
 
@@ -64,10 +102,16 @@ cd backend/ml_model_server
 python ml_model_server.py
 ```
 
+To run advanced model training:
+
+```bash
+cd backend/ml_model_server
+python train_advanced_models.py
+```
+
 ## Tests
 
 ```bash
 cd backend/ml_model_server
 pytest tests -q
 ```
-

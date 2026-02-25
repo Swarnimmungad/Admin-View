@@ -1,14 +1,20 @@
-from flask import Flask, request, jsonify
-import pandas as pd
-import joblib
+from collections import defaultdict
+from datetime import datetime
+import json
 import logging
 import os
 import threading
-import json
-from datetime import datetime
+
+from flask import Flask, jsonify, request
 from kafka import KafkaConsumer, KafkaProducer
-from feature_pipeline import load_feature_schema, vectorize_features
+import pandas as pd
+
+from baseline import BaselineTracker
 from calibration import get_calibrator
+from feature_pipeline import load_feature_schema, vectorize_features
+from model_registry import SupervisedModelManager, load_anomaly_model, write_manifest
+from scoring import combine_scores, load_scoring_weights, rules_score
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -17,25 +23,62 @@ logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
 app = Flask(__name__)
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(BASE_DIR, "insider_threat_rf_model.pkl")
-
-model = joblib.load(MODEL_PATH)
-logger.info('Trained Random Forest model loaded.')
-
 FEATURE_SCHEMA = load_feature_schema()
 FEATURES = FEATURE_SCHEMA["ordered_features"]
 FEATURE_SCHEMA_VERSION = FEATURE_SCHEMA["feature_schema_version"]
+MODEL_VERSION = os.getenv("ML_MODEL_VERSION", "rf_v2")
 CALIBRATOR = get_calibrator()
+WEIGHTS = load_scoring_weights()
+SUPERVISED_MODELS = SupervisedModelManager()
+ANOMALY_MODEL = load_anomaly_model()
+BASELINE_TRACKER = BaselineTracker(
+    max_points=int(os.getenv("ML_BASELINE_MAX_POINTS", "5000")),
+    windows_days=(
+        int(os.getenv("ML_BASELINE_WINDOW_1_DAYS", "7")),
+        int(os.getenv("ML_BASELINE_WINDOW_2_DAYS", "14")),
+        int(os.getenv("ML_BASELINE_WINDOW_3_DAYS", "30")),
+    ),
+)
 
 KAFKA_BROKERS = os.getenv("KAFKA_BROKERS", "localhost:9092")
 KAFKA_REQUEST_TOPIC = os.getenv("KAFKA_REQUEST_TOPIC", "ml-its-requests")
 KAFKA_RESPONSE_TOPIC = os.getenv("KAFKA_RESPONSE_TOPIC", "ml-its-responses")
 KAFKA_GROUP_ID = os.getenv("KAFKA_CONSUMER_GROUP_ID", "adminview-ml-consumer")
-MODEL_VERSION = os.getenv("ML_MODEL_VERSION", "rf_v1")
+
+PROCESS_METRICS = {
+    "requests_total": 0,
+    "records_total": 0,
+    "fallback_to_rf_total": 0,
+    "missing_feature_total": 0,
+    "unknown_feature_total": 0,
+    "score_histogram": defaultdict(int),
+}
+FEATURE_STATS = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": None, "max": None})
+LAST_DRIFT_LOG_AT = None
+DRIFT_LOG_EVERY = int(os.getenv("ML_DRIFT_LOG_EVERY", "100"))
+
+BASELINE_FEATURES = (
+    "typing_speed",
+    "mouse_speed",
+    "file_access_frequency",
+    "copy_paste_count",
+    "session_duration",
+    "anomaly_score",
+    "suspicious_devices",
+)
+
+write_manifest(
+    model_version=MODEL_VERSION,
+    feature_schema_version=FEATURE_SCHEMA_VERSION,
+    extra={
+        "supervised_model_active": SUPERVISED_MODELS.model_name,
+        "calibrator_version": CALIBRATOR.version,
+        "weights": WEIGHTS,
+    },
+)
 
 
-def _risk_level(score):
+def _risk_level(score: float):
     if score >= 0.85:
         return "critical"
     if score >= 0.7:
@@ -45,49 +88,177 @@ def _risk_level(score):
     return "low"
 
 
-def _top_risk_factors(ordered_dict, top_n=3):
-    importances = getattr(model, "feature_importances_", None)
+def _json_log(event: str, **kwargs):
+    payload = {"ts": datetime.utcnow().isoformat() + "Z", "event": event, **kwargs}
+    logger.info(json.dumps(payload))
+
+
+def _bin(score: float):
+    if score < 0.3:
+        return "0.0-0.3"
+    if score < 0.7:
+        return "0.3-0.7"
+    return "0.7-1.0"
+
+
+def _update_feature_stats(ordered_features):
+    global LAST_DRIFT_LOG_AT
+    for key, value in ordered_features.items():
+        stat = FEATURE_STATS[key]
+        val = float(value)
+        stat["count"] += 1
+        stat["sum"] += val
+        stat["min"] = val if stat["min"] is None else min(stat["min"], val)
+        stat["max"] = val if stat["max"] is None else max(stat["max"], val)
+
+    if PROCESS_METRICS["records_total"] > 0 and PROCESS_METRICS["records_total"] % DRIFT_LOG_EVERY == 0:
+        drift = {}
+        for key, stat in FEATURE_STATS.items():
+            drift[key] = {
+                "count": stat["count"],
+                "mean": round(stat["sum"] / max(1, stat["count"]), 4),
+                "min": round(stat["min"], 4) if stat["min"] is not None else None,
+                "max": round(stat["max"], 4) if stat["max"] is not None else None,
+            }
+        LAST_DRIFT_LOG_AT = datetime.utcnow().isoformat() + "Z"
+        _json_log("feature_distribution_snapshot", records=PROCESS_METRICS["records_total"], summary=drift)
+
+
+def _predict_supervised(frame: pd.DataFrame):
+    if SUPERVISED_MODELS.model_name == "rf":
+        PROCESS_METRICS["fallback_to_rf_total"] += 1
+    proba = float(SUPERVISED_MODELS.predict_proba(frame)[0][1])
+    calibrated = float(CALIBRATOR.calibrate(proba))
+    return proba, calibrated
+
+
+def _predict_anomaly(frame: pd.DataFrame):
+    if ANOMALY_MODEL is None:
+        return 0.0
+    try:
+        raw = float(ANOMALY_MODEL.decision_function(frame)[0])
+        # Lower decision_function => more anomalous. Convert to [0,1].
+        anomaly_score = 1.0 / (1.0 + pow(2.718281828, raw * 4.0))
+        return max(0.0, min(1.0, anomaly_score))
+    except Exception:
+        return 0.0
+
+
+def _top_risk_factors(ordered_dict, top_n=4):
+    importances = SUPERVISED_MODELS.feature_importances()
     if importances is None:
         return []
     factors = []
     for idx, feature in enumerate(FEATURES):
         feature_meta = FEATURE_SCHEMA["features"].get(feature, {})
         max_val = float(feature_meta.get("max", 1.0) or 1.0)
-        normalized = min(1.0, abs(float(ordered_dict.get(feature, 0.0))) / max(1.0, max_val))
-        contribution = float(importances[idx]) * normalized
+        normalized_value = min(1.0, abs(float(ordered_dict.get(feature, 0.0))) / max(1.0, max_val))
+        contribution = float(importances[idx]) * normalized_value
         if contribution <= 0:
             continue
-        factors.append({
-            "feature": feature,
-            "group": feature_meta.get("group", "unknown"),
-            "contribution": round(contribution, 4),
-        })
+        factors.append(
+            {
+                "feature": feature,
+                "group": feature_meta.get("group", "unknown"),
+                "contribution": round(contribution, 4),
+            }
+        )
     factors.sort(key=lambda item: item["contribution"], reverse=True)
     return factors[:top_n]
 
 
+def _entity_keys(payload_or_features):
+    employee_id = (
+        payload_or_features.get("employeeId")
+        or payload_or_features.get("employee_id")
+        or payload_or_features.get("userId")
+        or "unknown-employee"
+    )
+    dept = payload_or_features.get("department") or payload_or_features.get("dept") or "global"
+    role = payload_or_features.get("role") or "employee"
+    peer_key = f"{dept}:{role}"
+    return str(employee_id), str(peer_key)
+
+
 def predict_single(payload_or_features):
+    PROCESS_METRICS["records_total"] += 1
     ordered_dict, missing_features, unknown_features = vectorize_features(payload_or_features, FEATURE_SCHEMA)
+
+    PROCESS_METRICS["missing_feature_total"] += len(missing_features)
+    PROCESS_METRICS["unknown_feature_total"] += len(unknown_features)
     if unknown_features:
-        logger.info(
-            "unknown_features_ignored",
-            extra={"unknown_features": unknown_features[:20]},
-        )
+        _json_log("unknown_features_ignored", unknown_features=unknown_features[:30])
+
     frame = pd.DataFrame([ordered_dict], columns=FEATURES)
-    raw_score = float(model.predict_proba(frame)[0][1])
-    calibrated_score = float(CALIBRATOR.calibrate(raw_score))
+    raw_score, supervised_score = _predict_supervised(frame)
+    anomaly_score = _predict_anomaly(frame)
+    rules = rules_score(ordered_dict)
+
+    employee_id, peer_key = _entity_keys(payload_or_features)
+    baseline_dev, baseline_detail = BASELINE_TRACKER.update_and_score(
+        employee_id=employee_id,
+        peer_key=peer_key,
+        features=ordered_dict,
+        tracked_features=BASELINE_FEATURES,
+    )
+
+    combined = combine_scores(
+        supervised=supervised_score,
+        anomaly=anomaly_score,
+        baseline_dev=baseline_dev,
+        rules=rules,
+        weights=WEIGHTS,
+        no_suspicious_cap=float(os.getenv("ML_LOW_RISK_CAP", "0.3")),
+    )
+    final_score = combined["final_score"]
+    PROCESS_METRICS["score_histogram"][_bin(final_score)] += 1
+    _update_feature_stats(ordered_dict)
+
     top_risk_factors = _top_risk_factors(ordered_dict)
-    confidence = max(0.3, 1.0 - (len(missing_features) / max(1, len(FEATURES))))
+    coverage = 1.0 - (len(missing_features) / max(1, len(FEATURES)))
+    confidence = max(0.2, min(0.99, (0.65 * coverage) + (0.35 * (1.0 - baseline_dev))))
+
+    _json_log(
+        "score_computed",
+        employee_id=employee_id,
+        supervised_model=SUPERVISED_MODELS.model_name,
+        rf_raw_score=round(raw_score, 4),
+        rf_calibrated_score=round(supervised_score, 4),
+        final_score=round(final_score, 4),
+        components=combined["components"],
+        missing_features_count=len(missing_features),
+    )
+
     return {
         "raw_score": round(raw_score, 4),
-        "calibrated_score": round(calibrated_score, 4),
-        "risk_level": _risk_level(calibrated_score),
-        "risk_class": 1 if calibrated_score >= 0.5 else 0,
+        "calibrated_score": round(supervised_score, 4),
+        "its_score": round(final_score, 4),
+        "risk_level": _risk_level(final_score),
+        "risk_class": 1 if final_score >= 0.5 else 0,
         "top_risk_factors": top_risk_factors,
         "ordered_features": ordered_dict,
         "missing_features": missing_features,
         "unknown_features": unknown_features,
         "confidence": round(confidence, 3),
+        "supervised_model": SUPERVISED_MODELS.model_name,
+        "components": combined["components"],
+        "baseline_detail": baseline_detail,
+    }
+
+
+def _single_payload_response(prediction):
+    return {
+        "itsScore": prediction["its_score"],
+        "riskLevel": prediction["risk_level"],
+        "confidence": prediction["confidence"],
+        "riskFactors": prediction["top_risk_factors"],
+        "modelVersion": MODEL_VERSION,
+        "supervised_model": prediction["supervised_model"],
+        "rf_raw_score": prediction["raw_score"],
+        "rf_calibrated_score": prediction["calibrated_score"],
+        "feature_schema_version": FEATURE_SCHEMA_VERSION,
+        "missing_features": prediction["missing_features"],
+        "components": prediction["components"],
     }
 
 
@@ -106,39 +277,38 @@ def kafka_worker():
             bootstrap_servers=KAFKA_BROKERS,
             value_serializer=lambda v: v.encode("utf-8"),
         )
-
-        logger.info("Kafka consumer started.")
+        _json_log("kafka_consumer_started", brokers=KAFKA_BROKERS)
 
         for message in consumer:
             try:
-                payload = message.value
-                data = json.loads(payload)
+                PROCESS_METRICS["requests_total"] += 1
+                data = json.loads(message.value)
                 correlation_id = data.get("correlationId")
                 reply_to = data.get("replyTo") or KAFKA_RESPONSE_TOPIC
                 body = data.get("payload", {})
-
                 response = {"correlationId": correlation_id, "payload": {}}
 
-                # Batch mode (for processLatestData)
                 if "records" in body:
                     batch_id = body.get("batchId", "unknown")
                     records = body.get("records", [])
                     predictions = []
                     for record in records:
-                        features = record.get("features", {})
-                        prediction = predict_single(features)
-                        predictions.append({
-                            "recordId": record.get("recordId"),
-                            "predicted_its_score": prediction["calibrated_score"],
-                            "risk_class": prediction["risk_class"],
-                            "message": "Prediction from trained Random Forest model",
-                            "rf_raw_score": prediction["raw_score"],
-                            "rf_calibrated_score": prediction["calibrated_score"],
-                            "feature_schema_version": FEATURE_SCHEMA_VERSION,
-                            "missing_features": prediction["missing_features"],
-                            "top_risk_factors": prediction["top_risk_factors"],
-                        })
-
+                        prediction = predict_single(record.get("features", {}))
+                        predictions.append(
+                            {
+                                "recordId": record.get("recordId"),
+                                "predicted_its_score": prediction["its_score"],
+                                "risk_class": prediction["risk_class"],
+                                "message": "Prediction from Admin View ML model",
+                                "supervised_model": prediction["supervised_model"],
+                                "rf_raw_score": prediction["raw_score"],
+                                "rf_calibrated_score": prediction["calibrated_score"],
+                                "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                                "missing_features": prediction["missing_features"],
+                                "top_risk_factors": prediction["top_risk_factors"],
+                                "components": prediction["components"],
+                            }
+                        )
                     response["payload"] = {
                         "batchId": batch_id,
                         "predictions": predictions,
@@ -146,96 +316,123 @@ def kafka_worker():
                         "message": f"Processed {len(records)} records",
                     }
                 else:
-                    # Single tracking payload
                     prediction = predict_single(body)
-                    response["payload"] = {
-                        "itsScore": prediction["calibrated_score"],
-                        "riskLevel": prediction["risk_level"],
-                        "confidence": prediction["confidence"],
-                        "riskFactors": prediction["top_risk_factors"],
-                        "modelVersion": MODEL_VERSION,
-                        "rf_raw_score": prediction["raw_score"],
-                        "rf_calibrated_score": prediction["calibrated_score"],
-                        "feature_schema_version": FEATURE_SCHEMA_VERSION,
-                        "missing_features": prediction["missing_features"],
-                    }
+                    response["payload"] = _single_payload_response(prediction)
 
                 producer.send(reply_to, value=json.dumps(response))
                 producer.flush()
             except Exception as e:
-                logger.error(f"Kafka processing error: {e}")
-
+                _json_log("kafka_processing_error", error=str(e))
     except Exception as e:
-        logger.error(f"Kafka worker failed to start: {e}")
+        _json_log("kafka_worker_failed", error=str(e))
 
-@app.route('/health', methods=['GET'])
+
+@app.route("/health", methods=["GET"])
 def health_check():
-    return jsonify({
-        'status': 'healthy',
-        'service': 'AdminView ML Model',
-        'version': MODEL_VERSION,
-        'timestamp': datetime.now().isoformat()
-    })
+    return jsonify(
+        {
+            "status": "healthy",
+            "service": "AdminView ML Model",
+            "version": MODEL_VERSION,
+            "supervised_model_active": SUPERVISED_MODELS.model_name,
+            "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+        }
+    )
 
-@app.route('/predict', methods=['POST'])
+
+@app.route("/metrics", methods=["GET"])
+def metrics():
+    snapshot = {
+        "requests_total": PROCESS_METRICS["requests_total"],
+        "records_total": PROCESS_METRICS["records_total"],
+        "fallback_to_rf_total": PROCESS_METRICS["fallback_to_rf_total"],
+        "missing_feature_total": PROCESS_METRICS["missing_feature_total"],
+        "unknown_feature_total": PROCESS_METRICS["unknown_feature_total"],
+        "missing_feature_rate": round(
+            PROCESS_METRICS["missing_feature_total"] / max(1, PROCESS_METRICS["records_total"] * len(FEATURES)), 6
+        ),
+        "score_histogram": dict(PROCESS_METRICS["score_histogram"]),
+        "last_drift_log_at": LAST_DRIFT_LOG_AT,
+    }
+    return jsonify(snapshot)
+
+
+@app.route("/predict", methods=["POST"])
 def predict():
+    PROCESS_METRICS["requests_total"] += 1
     data = request.get_json()
     if not data:
-        return jsonify({'error': 'No data provided'}), 400
+        return jsonify({"error": "No data provided"}), 400
 
-    batch_id = data.get('batchId', 'unknown')
-    records = data.get('records', [])
-    
+    batch_id = data.get("batchId", "unknown")
+    records = data.get("records", [])
     if not records:
-        return jsonify({'error': 'No records provided'}), 400
-
-    logger.info(f"Processing batch {batch_id} with {len(records)} records")
+        return jsonify({"error": "No records provided"}), 400
 
     predictions = []
     for record in records:
-        features = record.get('features', {})
-        prediction = predict_single(features)
+        prediction = predict_single(record.get("features", {}))
+        predictions.append(
+            {
+                "recordId": record.get("recordId"),
+                "predicted_its_score": prediction["its_score"],
+                "risk_class": prediction["risk_class"],
+                "message": "Prediction from Admin View ML model",
+                "supervised_model": prediction["supervised_model"],
+                "rf_raw_score": prediction["raw_score"],
+                "rf_calibrated_score": prediction["calibrated_score"],
+                "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                "missing_features": prediction["missing_features"],
+                "top_risk_factors": prediction["top_risk_factors"],
+                "components": prediction["components"],
+            }
+        )
 
-        predictions.append({
-            'recordId': record.get('recordId'),
-            'predicted_its_score': prediction["calibrated_score"],
-            'risk_class': prediction["risk_class"],
-            'message': 'Prediction from trained Random Forest model',
-            'rf_raw_score': prediction["raw_score"],
-            'rf_calibrated_score': prediction["calibrated_score"],
-            'feature_schema_version': FEATURE_SCHEMA_VERSION,
-            'missing_features': prediction["missing_features"],
-            'top_risk_factors': prediction["top_risk_factors"],
-        })
-    
-    logger.info(f"Successfully processed {len(predictions)} predictions")
-    
-    return jsonify({
-        'batchId': batch_id,
-        'predictions': predictions,
-        'modelVersion': MODEL_VERSION,
-        'feature_schema_version': FEATURE_SCHEMA_VERSION,
-        'message': f'Processed {len(records)} records'
-    })
+    return jsonify(
+        {
+            "batchId": batch_id,
+            "predictions": predictions,
+            "modelVersion": MODEL_VERSION,
+            "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "message": f"Processed {len(records)} records",
+        }
+    )
 
-@app.route('/model/info', methods=['GET'])
+
+@app.route("/predict/single", methods=["POST"])
+def predict_single_endpoint():
+    PROCESS_METRICS["requests_total"] += 1
+    payload = request.get_json() or {}
+    prediction = predict_single(payload)
+    return jsonify(_single_payload_response(prediction))
+
+
+@app.route("/model/info", methods=["GET"])
 def model_info():
-    return jsonify({
-        'modelVersion': MODEL_VERSION,
-        'feature_schema_version': FEATURE_SCHEMA_VERSION,
-        'calibrator_version': CALIBRATOR.version,
-        'description': 'Random Forest-based insider threat detection model',
-        'features': FEATURES
-    })
+    return jsonify(
+        {
+            "modelVersion": MODEL_VERSION,
+            "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "calibrator_version": CALIBRATOR.version,
+            "supervised_model_active": SUPERVISED_MODELS.model_name,
+            "description": "CatBoost/RF insider threat model with calibrated ensemble scoring",
+            "features": FEATURES,
+            "weights": WEIGHTS,
+        }
+    )
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     kafka_thread = threading.Thread(target=kafka_worker, daemon=True)
     kafka_thread.start()
     print("Starting AdminView ML Model Server...")
     print(f"Model Version: {MODEL_VERSION}")
     print("Health Check: http://localhost:8000/health")
+    print("Metrics: http://localhost:8000/metrics")
     print("Prediction Endpoint: http://localhost:8000/predict")
+    print("Single Prediction Endpoint: http://localhost:8000/predict/single")
     print("Model Info: http://localhost:8000/model/info")
 
     debug_mode = os.getenv("ML_DEBUG", "false").lower() == "true"
-    app.run(host='0.0.0.0', port=8000, debug=debug_mode, use_reloader=False)
+    app.run(host="0.0.0.0", port=8000, debug=debug_mode, use_reloader=False)

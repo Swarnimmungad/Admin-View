@@ -1,0 +1,29 @@
+{
+  "created_at": "2026-02-25T12:47:10.656679Z",
+  "model_version": "rf_v2",
+  "feature_schema_version": "v1",
+  "artifacts": {
+    "rf_model": {
+      "path": "insider_threat_rf_model.pkl",
+      "sha256": "a98fd99a15e1c7fcc1cba944ea318bf3dd364210d93aae67f79713ccce746b73"
+    },
+    "catboost_model": {
+      "path": "catboost_model.cbm",
+      "sha256": ""
+    },
+    "anomaly_model": {
+      "path": "isolation_forest.pkl",
+      "sha256": ""
+    }
+  },
+  "meta": {
+    "supervised_model_active": "rf",
+    "calibrator_version": "v1",
+    "weights": {
+      "supervised": 0.7,
+      "anomaly": 0.2,
+      "baseline_dev": 0.1,
+      "rules": 0.0
+    }
+  }
+}
