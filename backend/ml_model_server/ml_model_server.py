@@ -1,5 +1,4 @@
 from flask import Flask, request, jsonify
-import numpy as np
 import pandas as pd
 import joblib
 import logging
@@ -8,6 +7,8 @@ import threading
 import json
 from datetime import datetime
 from kafka import KafkaConsumer, KafkaProducer
+from feature_pipeline import load_feature_schema, vectorize_features
+from calibration import get_calibrator
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -22,30 +23,10 @@ MODEL_PATH = os.path.join(BASE_DIR, "insider_threat_rf_model.pkl")
 model = joblib.load(MODEL_PATH)
 logger.info('Trained Random Forest model loaded.')
 
-
-FEATURES = [
-    'typing_speed',
-    'mouse_speed',
-    'usb_data_volume',
-    'file_access_frequency',
-    'session_duration',
-    'copy_paste_count',
-    'presence_status',
-    'suspicious_devices',
-    'anomaly_score'
-]
-
-FEATURE_BOUNDS = {
-    "typing_speed": (0, 220),
-    "mouse_speed": (0, 1600),
-    "usb_data_volume": (0, 10000),
-    "file_access_frequency": (0, 500),
-    "session_duration": (0, 1440),
-    "copy_paste_count": (0, 2000),
-    "presence_status": (0, 1),
-    "suspicious_devices": (0, 50),
-    "anomaly_score": (0, 1),
-}
+FEATURE_SCHEMA = load_feature_schema()
+FEATURES = FEATURE_SCHEMA["ordered_features"]
+FEATURE_SCHEMA_VERSION = FEATURE_SCHEMA["feature_schema_version"]
+CALIBRATOR = get_calibrator()
 
 KAFKA_BROKERS = os.getenv("KAFKA_BROKERS", "localhost:9092")
 KAFKA_REQUEST_TOPIC = os.getenv("KAFKA_REQUEST_TOPIC", "ml-its-requests")
@@ -54,37 +35,60 @@ KAFKA_GROUP_ID = os.getenv("KAFKA_CONSUMER_GROUP_ID", "adminview-ml-consumer")
 MODEL_VERSION = os.getenv("ML_MODEL_VERSION", "rf_v1")
 
 
-def extract_features_from_payload(payload):
-    features = {
-        'typing_speed': payload.get('keystrokeDynamics', {}).get('typingSpeed', 0),
-        'mouse_speed': payload.get('mouseMovement', {}).get('speed', 0),
-        'usb_data_volume': payload.get('externalDeviceActivity', {}).get('usbDataVolume', 0),
-        'file_access_frequency': payload.get('fileSystemActivity', {}).get('accessFrequency', 0),
-        'session_duration': payload.get('sessionData', {}).get('duration', 0),
-        'copy_paste_count': payload.get('systemUsage', {}).get('copyPasteActivity', 0),
-        'presence_status': 1 if payload.get('cameraIntegration', {}).get('userPresent', True) else 0,
-        'suspicious_devices': len(payload.get('externalDeviceActivity', {}).get('suspiciousDevices', [])),
-        'anomaly_score': payload.get('visualMonitoring', {}).get('contentRiskScore', 0),
+def _risk_level(score):
+    if score >= 0.85:
+        return "critical"
+    if score >= 0.7:
+        return "high"
+    if score >= 0.3:
+        return "medium"
+    return "low"
+
+
+def _top_risk_factors(ordered_dict, top_n=3):
+    importances = getattr(model, "feature_importances_", None)
+    if importances is None:
+        return []
+    factors = []
+    for idx, feature in enumerate(FEATURES):
+        feature_meta = FEATURE_SCHEMA["features"].get(feature, {})
+        max_val = float(feature_meta.get("max", 1.0) or 1.0)
+        normalized = min(1.0, abs(float(ordered_dict.get(feature, 0.0))) / max(1.0, max_val))
+        contribution = float(importances[idx]) * normalized
+        if contribution <= 0:
+            continue
+        factors.append({
+            "feature": feature,
+            "group": feature_meta.get("group", "unknown"),
+            "contribution": round(contribution, 4),
+        })
+    factors.sort(key=lambda item: item["contribution"], reverse=True)
+    return factors[:top_n]
+
+
+def predict_single(payload_or_features):
+    ordered_dict, missing_features, unknown_features = vectorize_features(payload_or_features, FEATURE_SCHEMA)
+    if unknown_features:
+        logger.info(
+            "unknown_features_ignored",
+            extra={"unknown_features": unknown_features[:20]},
+        )
+    frame = pd.DataFrame([ordered_dict], columns=FEATURES)
+    raw_score = float(model.predict_proba(frame)[0][1])
+    calibrated_score = float(CALIBRATOR.calibrate(raw_score))
+    top_risk_factors = _top_risk_factors(ordered_dict)
+    confidence = max(0.3, 1.0 - (len(missing_features) / max(1, len(FEATURES))))
+    return {
+        "raw_score": round(raw_score, 4),
+        "calibrated_score": round(calibrated_score, 4),
+        "risk_level": _risk_level(calibrated_score),
+        "risk_class": 1 if calibrated_score >= 0.5 else 0,
+        "top_risk_factors": top_risk_factors,
+        "ordered_features": ordered_dict,
+        "missing_features": missing_features,
+        "unknown_features": unknown_features,
+        "confidence": round(confidence, 3),
     }
-    for key, (lower, upper) in FEATURE_BOUNDS.items():
-        raw = features.get(key, 0)
-        try:
-            numeric = float(raw)
-        except Exception:
-            numeric = 0.0
-        if numeric < lower:
-            numeric = lower
-        if numeric > upper:
-            numeric = upper
-        features[key] = numeric
-    return features
-
-
-def predict_single(features_dict):
-    ordered = {feat: features_dict.get(feat, 0) for feat in FEATURES}
-    frame = pd.DataFrame([ordered], columns=FEATURES)
-    risk_prob = float(model.predict_proba(frame)[0][1])
-    return round(risk_prob, 3)
 
 
 def kafka_worker():
@@ -122,12 +126,17 @@ def kafka_worker():
                     predictions = []
                     for record in records:
                         features = record.get("features", {})
-                        risk_prob = predict_single(features)
+                        prediction = predict_single(features)
                         predictions.append({
                             "recordId": record.get("recordId"),
-                            "predicted_its_score": risk_prob,
-                            "risk_class": 1 if risk_prob >= 0.5 else 0,
+                            "predicted_its_score": prediction["calibrated_score"],
+                            "risk_class": prediction["risk_class"],
                             "message": "Prediction from trained Random Forest model",
+                            "rf_raw_score": prediction["raw_score"],
+                            "rf_calibrated_score": prediction["calibrated_score"],
+                            "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                            "missing_features": prediction["missing_features"],
+                            "top_risk_factors": prediction["top_risk_factors"],
                         })
 
                     response["payload"] = {
@@ -138,14 +147,17 @@ def kafka_worker():
                     }
                 else:
                     # Single tracking payload
-                    features = extract_features_from_payload(body)
-                    risk_prob = predict_single(features)
+                    prediction = predict_single(body)
                     response["payload"] = {
-                        "itsScore": risk_prob,
-                        "riskLevel": "critical" if risk_prob >= 0.85 else ("high" if risk_prob >= 0.7 else ("medium" if risk_prob >= 0.3 else "low")),
-                        "confidence": 0.9,
-                        "riskFactors": [],
+                        "itsScore": prediction["calibrated_score"],
+                        "riskLevel": prediction["risk_level"],
+                        "confidence": prediction["confidence"],
+                        "riskFactors": prediction["top_risk_factors"],
                         "modelVersion": MODEL_VERSION,
+                        "rf_raw_score": prediction["raw_score"],
+                        "rf_calibrated_score": prediction["calibrated_score"],
+                        "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                        "missing_features": prediction["missing_features"],
                     }
 
                 producer.send(reply_to, value=json.dumps(response))
@@ -182,16 +194,18 @@ def predict():
     predictions = []
     for record in records:
         features = record.get('features', {})
-        ordered = {feat: features.get(feat, 0) for feat in FEATURES}
-        frame = pd.DataFrame([ordered], columns=FEATURES)
-        risk_prob = float(model.predict_proba(frame)[0][1])  
-        risk_class = int(model.predict(frame)[0])            
+        prediction = predict_single(features)
 
         predictions.append({
             'recordId': record.get('recordId'),
-            'predicted_its_score': round(risk_prob, 3),
-            'risk_class': risk_class,
-            'message': 'Prediction from trained Random Forest model'
+            'predicted_its_score': prediction["calibrated_score"],
+            'risk_class': prediction["risk_class"],
+            'message': 'Prediction from trained Random Forest model',
+            'rf_raw_score': prediction["raw_score"],
+            'rf_calibrated_score': prediction["calibrated_score"],
+            'feature_schema_version': FEATURE_SCHEMA_VERSION,
+            'missing_features': prediction["missing_features"],
+            'top_risk_factors': prediction["top_risk_factors"],
         })
     
     logger.info(f"Successfully processed {len(predictions)} predictions")
@@ -200,6 +214,7 @@ def predict():
         'batchId': batch_id,
         'predictions': predictions,
         'modelVersion': MODEL_VERSION,
+        'feature_schema_version': FEATURE_SCHEMA_VERSION,
         'message': f'Processed {len(records)} records'
     })
 
@@ -207,6 +222,8 @@ def predict():
 def model_info():
     return jsonify({
         'modelVersion': MODEL_VERSION,
+        'feature_schema_version': FEATURE_SCHEMA_VERSION,
+        'calibrator_version': CALIBRATOR.version,
         'description': 'Random Forest-based insider threat detection model',
         'features': FEATURES
     })

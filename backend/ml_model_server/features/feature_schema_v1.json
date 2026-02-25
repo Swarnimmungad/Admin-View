@@ -1,0 +1,80 @@
+{
+  "feature_schema_version": "v1",
+  "ordered_features": [
+    "typing_speed",
+    "mouse_speed",
+    "usb_data_volume",
+    "file_access_frequency",
+    "session_duration",
+    "copy_paste_count",
+    "presence_status",
+    "suspicious_devices",
+    "anomaly_score"
+  ],
+  "features": {
+    "typing_speed": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 220.0,
+      "group": "behavior"
+    },
+    "mouse_speed": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1600.0,
+      "group": "behavior"
+    },
+    "usb_data_volume": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 10000.0,
+      "group": "external_device"
+    },
+    "file_access_frequency": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 500.0,
+      "group": "filesystem"
+    },
+    "session_duration": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1440.0,
+      "group": "session"
+    },
+    "copy_paste_count": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2000.0,
+      "group": "behavior"
+    },
+    "presence_status": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "group": "camera"
+    },
+    "suspicious_devices": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 50.0,
+      "group": "external_device"
+    },
+    "anomaly_score": {
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "group": "visual"
+    }
+  }
+}
+
