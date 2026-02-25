@@ -12,7 +12,7 @@ import pandas as pd
 from baseline import BaselineTracker
 from calibration import get_calibrator
 from feature_pipeline import load_feature_schema, vectorize_features
-from model_registry import SupervisedModelManager, load_anomaly_model, write_manifest
+from model_registry import ModelSelectionPolicy, SupervisedModelManager, load_anomaly_model, write_manifest
 from scoring import combine_scores, load_scoring_weights, rules_score
 
 
@@ -29,7 +29,12 @@ FEATURE_SCHEMA_VERSION = FEATURE_SCHEMA["feature_schema_version"]
 MODEL_VERSION = os.getenv("ML_MODEL_VERSION", "rf_v2")
 CALIBRATOR = get_calibrator()
 WEIGHTS = load_scoring_weights()
-SUPERVISED_MODELS = SupervisedModelManager()
+MODEL_POLICY = ModelSelectionPolicy()
+SUPERVISED_MODELS = SupervisedModelManager(
+    feature_schema_version=FEATURE_SCHEMA_VERSION,
+    feature_names=FEATURES,
+    policy=MODEL_POLICY,
+)
 ANOMALY_MODEL = load_anomaly_model()
 BASELINE_TRACKER = BaselineTracker(
     max_points=int(os.getenv("ML_BASELINE_MAX_POINTS", "5000")),
@@ -52,6 +57,10 @@ PROCESS_METRICS = {
     "missing_feature_total": 0,
     "unknown_feature_total": 0,
     "score_histogram": defaultdict(int),
+    "catboost_requests": 0,
+    "rf_requests": 0,
+    "fallback_events": 0,
+    "scoring_errors": 0,
 }
 FEATURE_STATS = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": None, "max": None})
 LAST_DRIFT_LOG_AT = None
@@ -71,11 +80,17 @@ write_manifest(
     model_version=MODEL_VERSION,
     feature_schema_version=FEATURE_SCHEMA_VERSION,
     extra={
-        "supervised_model_active": SUPERVISED_MODELS.model_name,
+        "supervised_model_active": SUPERVISED_MODELS.health_snapshot().get("primary_model"),
         "calibrator_version": CALIBRATOR.version,
         "weights": WEIGHTS,
+        "model_policy": MODEL_POLICY.as_dict(),
     },
 )
+
+if SUPERVISED_MODELS.should_fail_fast():
+    _msg = "Primary model enforcement is enabled but CatBoost is unavailable and fallback is disabled."
+    logger.error(_msg)
+    raise SystemExit(_msg)
 
 
 def _risk_level(score: float):
@@ -125,11 +140,18 @@ def _update_feature_stats(ordered_features):
 
 
 def _predict_supervised(frame: pd.DataFrame):
-    if SUPERVISED_MODELS.model_name == "rf":
-        PROCESS_METRICS["fallback_to_rf_total"] += 1
-    proba = float(SUPERVISED_MODELS.predict_proba(frame)[0][1])
+    result = SUPERVISED_MODELS.predict_supervised(frame)
+    proba = float(result["score"])
     calibrated = float(CALIBRATOR.calibrate(proba))
-    return proba, calibrated
+    model_used = result["model_used"]
+    if model_used == "catboost":
+        PROCESS_METRICS["catboost_requests"] += 1
+    if model_used == "rf":
+        PROCESS_METRICS["rf_requests"] += 1
+    if result.get("fallback_used"):
+        PROCESS_METRICS["fallback_to_rf_total"] += 1
+        PROCESS_METRICS["fallback_events"] += 1
+    return proba, calibrated, result
 
 
 def _predict_anomaly(frame: pd.DataFrame):
@@ -144,9 +166,18 @@ def _predict_anomaly(frame: pd.DataFrame):
         return 0.0
 
 
-def _top_risk_factors(ordered_dict, top_n=4):
-    importances = SUPERVISED_MODELS.feature_importances()
+def _top_risk_factors(ordered_dict, model_used, top_n=4):
+    importances = SUPERVISED_MODELS.feature_importances(model_used=model_used)
     if importances is None:
+        return []
+    try:
+        if hasattr(importances, "tolist"):
+            importances = importances.tolist()
+    except Exception:
+        pass
+    if not isinstance(importances, (list, tuple)):
+        return []
+    if len(importances) < len(FEATURES):
         return []
     factors = []
     for idx, feature in enumerate(FEATURES):
@@ -190,7 +221,13 @@ def predict_single(payload_or_features):
         _json_log("unknown_features_ignored", unknown_features=unknown_features[:30])
 
     frame = pd.DataFrame([ordered_dict], columns=FEATURES)
-    raw_score, supervised_score = _predict_supervised(frame)
+    request_id = payload_or_features.get("requestId") or payload_or_features.get("correlationId") or f"req-{datetime.utcnow().timestamp()}"
+    try:
+        raw_score, supervised_score, supervised_meta = _predict_supervised(frame)
+    except Exception as exc:
+        PROCESS_METRICS["scoring_errors"] += 1
+        _json_log("supervised_scoring_error", request_id=request_id, error=str(exc))
+        raise
     anomaly_score = _predict_anomaly(frame)
     rules = rules_score(ordered_dict)
 
@@ -214,19 +251,25 @@ def predict_single(payload_or_features):
     PROCESS_METRICS["score_histogram"][_bin(final_score)] += 1
     _update_feature_stats(ordered_dict)
 
-    top_risk_factors = _top_risk_factors(ordered_dict)
+    model_used = supervised_meta.get("model_used", "rf")
+    top_risk_factors = _top_risk_factors(ordered_dict, model_used=model_used)
     coverage = 1.0 - (len(missing_features) / max(1, len(FEATURES)))
     confidence = max(0.2, min(0.99, (0.65 * coverage) + (0.35 * (1.0 - baseline_dev))))
 
     _json_log(
         "score_computed",
+        request_id=request_id,
         employee_id=employee_id,
-        supervised_model=SUPERVISED_MODELS.model_name,
+        model_used=model_used,
+        fallback_used=supervised_meta.get("fallback_used", False),
+        primary_available=supervised_meta.get("primary_available"),
+        rf_available=supervised_meta.get("rf_available"),
         rf_raw_score=round(raw_score, 4),
         rf_calibrated_score=round(supervised_score, 4),
         final_score=round(final_score, 4),
         components=combined["components"],
         missing_features_count=len(missing_features),
+        warnings=supervised_meta.get("warnings", []),
     )
 
     return {
@@ -240,7 +283,11 @@ def predict_single(payload_or_features):
         "missing_features": missing_features,
         "unknown_features": unknown_features,
         "confidence": round(confidence, 3),
-        "supervised_model": SUPERVISED_MODELS.model_name,
+        "supervised_model": model_used,
+        "model_used": model_used,
+        "model_version": supervised_meta.get("model_version", MODEL_VERSION),
+        "fallback_used": supervised_meta.get("fallback_used", False),
+        "warnings": supervised_meta.get("warnings", []),
         "components": combined["components"],
         "baseline_detail": baseline_detail,
     }
@@ -253,7 +300,11 @@ def _single_payload_response(prediction):
         "confidence": prediction["confidence"],
         "riskFactors": prediction["top_risk_factors"],
         "modelVersion": MODEL_VERSION,
+        "model_used": prediction["model_used"],
+        "model_version": prediction["model_version"],
         "supervised_model": prediction["supervised_model"],
+        "fallback_used": prediction["fallback_used"],
+        "warnings": prediction["warnings"],
         "rf_raw_score": prediction["raw_score"],
         "rf_calibrated_score": prediction["calibrated_score"],
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
@@ -316,8 +367,11 @@ def kafka_worker():
                         "message": f"Processed {len(records)} records",
                     }
                 else:
-                    prediction = predict_single(body)
-                    response["payload"] = _single_payload_response(prediction)
+                    try:
+                        prediction = predict_single(body)
+                        response["payload"] = _single_payload_response(prediction)
+                    except RuntimeError as exc:
+                        response["payload"] = {"error": str(exc), "status": 503}
 
                 producer.send(reply_to, value=json.dumps(response))
                 producer.flush()
@@ -329,12 +383,21 @@ def kafka_worker():
 
 @app.route("/health", methods=["GET"])
 def health_check():
+    health = SUPERVISED_MODELS.health_snapshot()
+    status = "healthy" if not health.get("degraded") else "degraded"
     return jsonify(
         {
-            "status": "healthy",
+            "status": status,
             "service": "AdminView ML Model",
             "version": MODEL_VERSION,
-            "supervised_model_active": SUPERVISED_MODELS.model_name,
+            "supervised_model_active": health.get("primary_model"),
+            "catboost_loaded": health.get("catboost_loaded"),
+            "rf_loaded": health.get("rf_loaded"),
+            "primary_model": health.get("primary_model"),
+            "fallback_model": health.get("fallback_model"),
+            "enforce_primary": health.get("enforce_primary"),
+            "allow_fallback": health.get("allow_fallback"),
+            "degraded": health.get("degraded"),
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
             "timestamp": datetime.utcnow().isoformat() + "Z",
         }
@@ -354,6 +417,10 @@ def metrics():
         ),
         "score_histogram": dict(PROCESS_METRICS["score_histogram"]),
         "last_drift_log_at": LAST_DRIFT_LOG_AT,
+        "catboost_requests": PROCESS_METRICS["catboost_requests"],
+        "rf_requests": PROCESS_METRICS["rf_requests"],
+        "fallback_events": PROCESS_METRICS["fallback_events"],
+        "scoring_errors": PROCESS_METRICS["scoring_errors"],
     }
     return jsonify(snapshot)
 
@@ -372,7 +439,10 @@ def predict():
 
     predictions = []
     for record in records:
-        prediction = predict_single(record.get("features", {}))
+        try:
+            prediction = predict_single(record.get("features", {}))
+        except RuntimeError as exc:
+            return jsonify({"error": str(exc)}), 503
         predictions.append(
             {
                 "recordId": record.get("recordId"),
@@ -380,6 +450,10 @@ def predict():
                 "risk_class": prediction["risk_class"],
                 "message": "Prediction from Admin View ML model",
                 "supervised_model": prediction["supervised_model"],
+                "model_used": prediction["model_used"],
+                "model_version": prediction["model_version"],
+                "fallback_used": prediction["fallback_used"],
+                "warnings": prediction["warnings"],
                 "rf_raw_score": prediction["raw_score"],
                 "rf_calibrated_score": prediction["calibrated_score"],
                 "feature_schema_version": FEATURE_SCHEMA_VERSION,
@@ -404,7 +478,10 @@ def predict():
 def predict_single_endpoint():
     PROCESS_METRICS["requests_total"] += 1
     payload = request.get_json() or {}
-    prediction = predict_single(payload)
+    try:
+        prediction = predict_single(payload)
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
     return jsonify(_single_payload_response(prediction))
 
 
@@ -415,7 +492,8 @@ def model_info():
             "modelVersion": MODEL_VERSION,
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
             "calibrator_version": CALIBRATOR.version,
-            "supervised_model_active": SUPERVISED_MODELS.model_name,
+            "supervised_model_active": SUPERVISED_MODELS.health_snapshot().get("primary_model"),
+            "model_policy": MODEL_POLICY.as_dict(),
             "description": "CatBoost/RF insider threat model with calibrated ensemble scoring",
             "features": FEATURES,
             "weights": WEIGHTS,
