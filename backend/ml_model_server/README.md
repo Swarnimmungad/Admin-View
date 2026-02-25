@@ -1,6 +1,8 @@
 # Admin View ML Model Server
 
-This service provides insider-threat scoring for Admin View and keeps backward compatibility with the current API contracts.
+This service provides insider-threat scoring for Admin View and keeps backward compatibility with current API contracts.
+
+`its_score` / `itsScore` are always probabilities in **[0.0, 1.0]**.
 
 ## Schema Versioning
 
@@ -12,6 +14,7 @@ This service provides insider-threat scoring for Admin View and keeps backward c
 - Inference always maps payloads through this schema and returns:
   - `feature_schema_version` (optional)
   - `missing_features` (optional)
+  - `unknown_features_count` (optional)
 
 ## Inference Mapping
 
@@ -28,14 +31,16 @@ The server:
 
 ## Calibrated Scoring
 
-- Base supervised model: Random Forest (`insider_threat_rf_model.pkl`)
-- Calibration layer:
-  - preferred: `artifacts/rf_calibrator.pkl` (if present)
-  - fallback: Platt params in `artifacts/calibration_params_v1.json`
-- Response includes:
-  - `rf_raw_score`
-  - `rf_calibrated_score`
-- `itsScore` uses the calibrated value.
+- Per-model calibration support:
+  - RF calibrator artifact: `artifacts/rf_calibrator.pkl` (optional)
+  - CatBoost calibrator artifact: `artifacts/catboost_calibrator.pkl` (optional)
+  - fallback params:
+    - `artifacts/calibration_params_v1.json` (RF legacy)
+    - `artifacts/rf_calibration_params_v1.json` (optional)
+    - `artifacts/catboost_calibration_params_v1.json` (optional)
+- Response optional debug fields:
+  - `rf_raw_score`, `rf_calibrated_score`
+  - `catboost_raw_score`, `catboost_calibrated_score`
 
 ## Multi-Model Supervised Layer (Phase 3)
 
@@ -51,6 +56,7 @@ The server:
 - `MODEL_FALLBACK=rf` (default)
 - `MODEL_ENFORCE_PRIMARY=true` (default)
 - `MODEL_ALLOW_FALLBACK=true` (default)
+- `SCORING_SHADOW_MODE=true` (default)
 
 Behavior:
 - If primary is ready, it is always used.
@@ -65,12 +71,29 @@ Behavior:
   - robust z-score with MAD across 7/14/30-day windows
 - Anomaly model: IsolationForest (artifact: `artifacts/isolation_forest.pkl`)
 - Ensemble:
-  - `final = sigmoid(w1*supervised + w2*anomaly + w3*rules + w4*baseline_dev)`
+  - `final = sigmoid(w1*logit(supervised_cal) + w2*f_anomaly + w3*f_baseline + w4*f_rules)`
   - weights loaded from `config/scoring_weights.json`
 - Optional response breakdown:
   - `components: { supervised, anomaly, baseline, rules }`
-- Guardrail:
-  - if no suspicious triggers and low baseline deviation, score is capped to low-risk band.
+- Guardrails:
+  - no suspicious triggers + low baseline + low anomaly => low risk cap (default `<= 0.25`)
+  - high missing-feature ratio => confidence down + score ceiling
+
+## Score Stability & Model Switching
+
+- `score_version` tracks scoring logic generation (ex: `v2_catboost_ensemble`)
+- Shadow mode (optional):
+  - computes both RF and CatBoost scores in parallel
+  - `its_score` still comes from selected primary policy
+- Temporal smoothing:
+  - EMA per employee window to prevent single-event spikes
+- Distribution alignment:
+  - rolling global score stats detect abrupt drift
+  - extra smoothing applied when drift threshold exceeded
+- Optional response fields:
+  - `shadow_scores`
+  - `smoothed_score`
+  - `risk_band`
 
 ## Explainability Output
 
@@ -92,7 +115,7 @@ No raw sensitive content is returned.
   - `GET /metrics` (request counters, missing-feature rate, score histogram, fallback count)
 - Structured JSON logs emitted for:
   - schema mismatch/unknown features
-  - score computation
+  - score computation (`raw_vs_calibrated_difference`, `shadow_score_gap`, `smoothing_applied`)
   - fallback usage
 
 `/health` now includes model readiness details:
@@ -135,4 +158,15 @@ python train_advanced_models.py
 ```bash
 cd backend/ml_model_server
 pytest tests -q
+```
+
+## Rollback Strategy
+
+RF-only mode without code changes:
+
+```bash
+MODEL_PRIMARY=rf
+MODEL_FALLBACK=rf
+MODEL_ENFORCE_PRIMARY=true
+MODEL_ALLOW_FALLBACK=true
 ```
