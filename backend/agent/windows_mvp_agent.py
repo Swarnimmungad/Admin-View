@@ -38,6 +38,8 @@ except Exception as exc:  # pragma: no cover
 
 API_BASE = os.getenv("EMPLOYEE_API_BASE", "http://localhost:5000/api")
 EMPLOYEE_TOKEN = os.getenv("EMPLOYEE_TOKEN", "")
+EMPLOYEE_EMAIL = os.getenv("EMPLOYEE_EMAIL", "")
+EMPLOYEE_PASSWORD = os.getenv("EMPLOYEE_PASSWORD", "")
 DEVICE_ID = os.getenv("DEVICE_ID", "win-agent-dev")
 MONITORING_POLL_SEC = int(os.getenv("AGENT_MONITORING_POLL_SEC", "10"))
 CONSENT_POLL_SEC = int(os.getenv("AGENT_CONSENT_POLL_SEC", "60"))
@@ -81,6 +83,42 @@ class TelemetryEvent:
         }
 
 
+class AuthClient:
+    def __init__(self) -> None:
+        self.token = EMPLOYEE_TOKEN
+        self.email = EMPLOYEE_EMAIL
+        self.password = EMPLOYEE_PASSWORD
+
+    def get_token(self) -> str:
+        return self.token or ""
+
+    def login_if_needed(self) -> bool:
+        if self.token:
+            return True
+        if not self.email or not self.password:
+            return False
+        try:
+            response = requests.post(
+                f"{API_BASE}/auth/employee/login",
+                headers={"Content-Type": "application/json"},
+                data=json.dumps({"email": self.email, "password": self.password}),
+                timeout=8,
+            )
+            if response.status_code != 200:
+                return False
+            payload = response.json()
+            token = payload.get("token")
+            if not token:
+                return False
+            self.token = token
+            return True
+        except Exception:
+            return False
+
+    def invalidate(self) -> None:
+        self.token = ""
+
+
 class ConfigLoader:
     @staticmethod
     def load() -> Dict[str, Any]:
@@ -91,7 +129,8 @@ class ConfigLoader:
                 "auto_encrypt_new_files": True,
                 "lock_on_monitoring_inactive": True,
             }
-        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        raw = CONFIG_FILE.read_text(encoding="utf-8-sig")
+        return json.loads(raw)
 
 
 class EncryptionEngine:
@@ -164,14 +203,15 @@ class EncryptionEngine:
 
 
 class TelemetryClient:
-    def __init__(self) -> None:
+    def __init__(self, auth: AuthClient) -> None:
+        self.auth = auth
         self.pending = queue.Queue()
         self.spool_lock = threading.Lock()
         self._load_spool()
 
     def headers(self) -> Dict[str, str]:
         return {
-            "Authorization": f"Bearer {EMPLOYEE_TOKEN}",
+            "Authorization": f"Bearer {self.auth.get_token()}",
             "X-Device-Id": DEVICE_ID,
             "Content-Type": "application/json",
         }
@@ -194,12 +234,19 @@ class TelemetryClient:
         }
 
         try:
+            if not self.auth.login_if_needed():
+                self._spool(events)
+                return
             resp = requests.post(
                 f"{API_BASE}/agent/telemetry",
                 headers=self.headers(),
                 data=json.dumps(payload),
                 timeout=8,
             )
+            if resp.status_code in (401, 403):
+                self.auth.invalidate()
+                self._spool(events)
+                return
             if resp.status_code >= 300:
                 self._spool(events)
         except Exception:
@@ -225,9 +272,10 @@ class TelemetryClient:
 
 
 class PolicyEngine:
-    def __init__(self, encryption: EncryptionEngine, telemetry: TelemetryClient) -> None:
+    def __init__(self, encryption: EncryptionEngine, telemetry: TelemetryClient, auth: AuthClient) -> None:
         self.encryption = encryption
         self.telemetry = telemetry
+        self.auth = auth
         self.session_id = ""
         self.monitoring_active = False
         self.consent_active = False
@@ -236,17 +284,24 @@ class PolicyEngine:
 
     def _auth_headers(self) -> Dict[str, str]:
         return {
-            "Authorization": f"Bearer {EMPLOYEE_TOKEN}",
+            "Authorization": f"Bearer {self.auth.get_token()}",
             "X-Device-Id": DEVICE_ID,
         }
 
     def poll_monitoring_status(self) -> None:
         try:
+            if not self.auth.login_if_needed():
+                self._lockdown("auth_unavailable")
+                return
             resp = requests.get(
                 f"{API_BASE}/monitoring/status",
                 headers=self._auth_headers(),
                 timeout=5,
             )
+            if resp.status_code in (401, 403):
+                self.auth.invalidate()
+                self._lockdown("auth_rejected")
+                return
             if resp.status_code != 200:
                 self._lockdown("monitoring_status_unavailable")
                 return
@@ -265,11 +320,18 @@ class PolicyEngine:
 
     def _unlock(self) -> None:
         try:
+            if not self.auth.login_if_needed():
+                self._lockdown("auth_unavailable")
+                return
             resp = requests.get(
                 f"{API_BASE}/security/decryption-key",
                 headers=self._auth_headers(),
                 timeout=5,
             )
+            if resp.status_code in (401, 403):
+                self.auth.invalidate()
+                self._lockdown("auth_rejected")
+                return
             if resp.status_code != 200:
                 self._lockdown("decryption_key_denied")
                 return
@@ -371,9 +433,10 @@ class ProtectedDirectoryWatcher:
 class DesktopSecurityAgent:
     def __init__(self) -> None:
         cfg = ConfigLoader.load()
+        self.auth = AuthClient()
         self.encryption = EncryptionEngine(cfg.get("protected_paths", [r"C:\\AdminViewProtected\\"]))
-        self.telemetry = TelemetryClient()
-        self.policy = PolicyEngine(self.encryption, self.telemetry)
+        self.telemetry = TelemetryClient(self.auth)
+        self.policy = PolicyEngine(self.encryption, self.telemetry, self.auth)
         self.proc_monitor = ProcessMonitor(self.telemetry)
         self.watcher = ProtectedDirectoryWatcher(self.encryption, self.telemetry)
         self.running = False
@@ -412,8 +475,10 @@ class DesktopSecurityAgent:
 
 
 if __name__ == "__main__":
-    if not EMPLOYEE_TOKEN:
-        raise RuntimeError("EMPLOYEE_TOKEN is required to run desktop agent")
+    if not EMPLOYEE_TOKEN and (not EMPLOYEE_EMAIL or not EMPLOYEE_PASSWORD):
+        raise RuntimeError(
+            "Provide EMPLOYEE_TOKEN or EMPLOYEE_EMAIL + EMPLOYEE_PASSWORD to run desktop agent"
+        )
 
     print("Starting Admin View Desktop Security Agent...")
     agent = DesktopSecurityAgent()

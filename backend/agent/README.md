@@ -10,9 +10,21 @@ This agent adds a privacy-first desktop security layer:
 
 ```powershell
 $env:EMPLOYEE_API_BASE='http://localhost:5000/api'
-$env:EMPLOYEE_TOKEN='<employee-jwt>'
 $env:DEVICE_ID='win-agent-01'
 python backend/agent/windows_mvp_agent.py
+```
+
+Use either auth mode:
+
+1) Direct token mode:
+```powershell
+$env:EMPLOYEE_TOKEN='<employee-jwt>'
+```
+
+2) Auto-login mode (token fetched automatically by agent):
+```powershell
+$env:EMPLOYEE_EMAIL='employee@example.com'
+$env:EMPLOYEE_PASSWORD='your-password'
 ```
 
 ## Config
