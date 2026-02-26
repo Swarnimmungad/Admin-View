@@ -2,11 +2,14 @@ import { Router } from "express";
 import employee from "../middleware/auth.js";
 import ConsentService from "../services/ConsentService.js";
 import AuditService from "../services/AuditService.js";
+import SecurityKeyService from "../services/SecurityKeyService.js";
+import SecurityKeyAudit from "../models/SecurityKeyAudit.js";
 
 const router = Router();
 const { employeeAuth } = employee;
 const consentService = new ConsentService();
 const auditService = new AuditService();
+const securityKeyService = new SecurityKeyService();
 
 router.get("/status", employeeAuth, async (req, res) => {
   try {
@@ -119,6 +122,17 @@ router.post("/disable", employeeAuth, async (req, res) => {
       targetType: "CONSENT",
       targetId: consent._id.toString(),
       metadata: { policyVersion: consent.consentRequiredPolicyVersion },
+    });
+    securityKeyService.revokeAllForEmployee(req.employee?.employeeId);
+    await SecurityKeyAudit.create({
+      employeeId: req.employee?.employeeId,
+      deviceId,
+      action: "REVOKED",
+      reason: "consent_disabled",
+      metadata: {
+        policyVersion: consent.consentRequiredPolicyVersion,
+        revokedAt: new Date().toISOString(),
+      },
     });
     res.json({ success: true, consent });
   } catch (error) {
