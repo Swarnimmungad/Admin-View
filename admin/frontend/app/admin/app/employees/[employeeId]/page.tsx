@@ -127,6 +127,63 @@ export default function EmployeeDetailPage() {
       ? chartData[chartData.length - 1]?.itsScore
       : employee?.itsScore?.current || 0
 
+  const behaviorSummary = React.useMemo(() => {
+    const clipboardBreakdown: Record<string, number> = { pii: 0, credential: 0, code: 0, normal: 0 }
+    const filetypeCounts: Record<string, number> = {}
+    const sensitiveDirectoryHits: Record<string, number> = {}
+    const timeline: Array<{
+      time: string
+      title: string
+      detail: string
+      risk: 'low' | 'medium' | 'high' | 'critical'
+    }> = []
+
+    trackingData.slice(0, 50).forEach((item: any) => {
+      const behavior = item?.behavior || {}
+      const clipboard = behavior?.clipboardMetadata
+      if (clipboard?.classification) {
+        const key = String(clipboard.classification).toLowerCase()
+        clipboardBreakdown[key] = (clipboardBreakdown[key] || 0) + 1
+      }
+      const events = Array.isArray(behavior?.recentFileEvents) ? behavior.recentFileEvents : []
+      events.forEach((evt: any) => {
+        const filetype = evt?.filetype || 'unknown'
+        filetypeCounts[filetype] = (filetypeCounts[filetype] || 0) + 1
+        const dirClass = evt?.directory_class || evt?.directoryClass || 'Unknown'
+        if (['Downloads', 'Desktop', 'ExternalDrive'].includes(dirClass)) {
+          sensitiveDirectoryHits[dirClass] = (sensitiveDirectoryHits[dirClass] || 0) + 1
+        }
+      })
+      if (behavior?.activeWindowTitle) {
+        timeline.push({
+          time: item?.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '-',
+          title: 'App Switch',
+          detail: String(behavior.activeWindowTitle).slice(0, 80),
+          risk: (item?.riskLevel || 'low') as 'low' | 'medium' | 'high' | 'critical',
+        })
+      }
+      if (events.length) {
+        const latest = events[events.length - 1]
+        timeline.push({
+          time: latest?.timestamp ? new Date(latest.timestamp).toLocaleTimeString() : '-',
+          title: 'File Activity',
+          detail: `${latest?.action || 'open'} ${latest?.filetype || 'unknown'}`,
+          risk: (item?.riskLevel || 'low') as 'low' | 'medium' | 'high' | 'critical',
+        })
+      }
+    })
+
+    return {
+      clipboardTotal: Object.values(clipboardBreakdown).reduce((a, b) => a + b, 0),
+      clipboardBreakdown,
+      filetypeCounts: Object.entries(filetypeCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6),
+      sensitiveDirectoryHits,
+      timeline: timeline.slice(-12).reverse(),
+    }
+  }, [trackingData])
+
   const handleRequestEvidence = async (reasonText: string) => {
     if (!selectedEvidenceId) return
     const res = await adminApi.requestEvidenceAccess(selectedEvidenceId, {
@@ -250,6 +307,75 @@ export default function EmployeeDetailPage() {
             </div>
           </GlassCard>
         </div>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Clipboard Risk Indicators</h2>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Total Events</p>
+              <p className="text-xl font-semibold text-foreground">{behaviorSummary.clipboardTotal}</p>
+            </div>
+            {['pii', 'credential', 'code', 'normal'].map((key) => (
+              <div key={key} className="rounded-lg border border-border/30 bg-card/40 p-3">
+                <p className="text-muted-foreground capitalize">{key}</p>
+                <p className="text-xl font-semibold text-foreground">{behaviorSummary.clipboardBreakdown[key] || 0}</p>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Recent File Access Indicators</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-lg border border-border/30 bg-card/40 p-4">
+              <p className="text-sm text-muted-foreground mb-2">Top File Types</p>
+              <div className="space-y-2 text-sm">
+                {behaviorSummary.filetypeCounts.map(([type, count]) => (
+                  <div key={type} className="flex items-center justify-between">
+                    <span className="text-foreground">{type}</span>
+                    <span className="text-muted-foreground">{count}</span>
+                  </div>
+                ))}
+                {!behaviorSummary.filetypeCounts.length ? (
+                  <p className="text-muted-foreground">No file activity captured.</p>
+                ) : null}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border/30 bg-card/40 p-4">
+              <p className="text-sm text-muted-foreground mb-2">Sensitive Directory Hits</p>
+              <div className="space-y-2 text-sm">
+                {Object.entries(behaviorSummary.sensitiveDirectoryHits).map(([dir, count]) => (
+                  <div key={dir} className="flex items-center justify-between">
+                    <span className="text-foreground">{dir}</span>
+                    <span className="text-muted-foreground">{count}</span>
+                  </div>
+                ))}
+                {!Object.keys(behaviorSummary.sensitiveDirectoryHits).length ? (
+                  <p className="text-muted-foreground">No sensitive directory indicators.</p>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </GlassCard>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Activity Timeline</h2>
+          <div className="space-y-3">
+            {behaviorSummary.timeline.map((event, idx) => (
+              <div key={`${event.time}-${idx}`} className="rounded-lg border border-border/20 bg-card/30 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-foreground">{event.title}</p>
+                  <SeverityBadge severity={event.risk as any} />
+                </div>
+                <p className="text-xs text-muted-foreground">{event.time}</p>
+                <p className="text-sm text-foreground mt-1">{event.detail}</p>
+              </div>
+            ))}
+            {!behaviorSummary.timeline.length ? (
+              <p className="text-sm text-muted-foreground">Timeline will populate as new activity arrives.</p>
+            ) : null}
+          </div>
+        </GlassCard>
 
         <GlassCard className="p-6">
           <h2 className="text-lg font-semibold text-foreground mb-4">Full Tracking Parameters</h2>
