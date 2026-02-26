@@ -4,6 +4,7 @@ import employee from "../middleware/auth.js";
 import { secureLogin } from "../services/agentAuthService.js";
 import ConsentService from "../services/ConsentService.js";
 import AgentTelemetry from "../models/AgentTelemetry.js";
+import Employee from "../models/Employee.js";
 
 const router = express.Router();
 const { employeeAuth } = employee;
@@ -91,9 +92,49 @@ const verifyAgentSignature = (req, res, next) => {
   return next();
 };
 
+const resolveAgentIdentity = async (req, res, next) => {
+  const authHeader = req.header("Authorization");
+  if (authHeader) {
+    return employeeAuth(req, res, next);
+  }
+
+  const secret = process.env.AGENT_SHARED_SECRET || "";
+  if (!secret) {
+    return res.status(401).json({
+      success: false,
+      code: "AUTH_REQUIRED",
+      message: "Agent JWT required when AGENT_SHARED_SECRET is not configured",
+    });
+  }
+
+  const employeeId = req.body?.employeeId || req.body?.userId;
+  if (!employeeId) {
+    return res.status(400).json({
+      success: false,
+      code: "EMPLOYEE_ID_REQUIRED",
+    });
+  }
+
+  const employeeRecord = await Employee.findOne({ employeeId }).lean();
+  if (!employeeRecord) {
+    return res.status(404).json({
+      success: false,
+      code: "EMPLOYEE_NOT_FOUND",
+    });
+  }
+
+  req.employee = {
+    employeeId: employeeRecord.employeeId,
+    orgId: employeeRecord.orgId || "default",
+    department: employeeRecord.department || "",
+    deviceId: employeeRecord.deviceId || req.body?.deviceId || "",
+  };
+  return next();
+};
+
 router.post("/secure-login", secureLogin);
 
-router.post("/telemetry", employeeAuth, verifyAgentSignature, async (req, res) => {
+router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req, res) => {
   try {
     const deviceId =
       req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId;
