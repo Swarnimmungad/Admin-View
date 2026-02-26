@@ -43,6 +43,7 @@ venv/
 catboost_info/
 
 *.log
+backend/agent/telemetry_spool.jsonl
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
