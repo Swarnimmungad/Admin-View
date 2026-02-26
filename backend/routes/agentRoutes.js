@@ -1,14 +1,22 @@
 import express from "express";
 import crypto from "crypto";
+import pkg from "jsonwebtoken";
 import employee from "../middleware/auth.js";
 import { secureLogin } from "../services/agentAuthService.js";
 import ConsentService from "../services/ConsentService.js";
 import AgentTelemetry from "../models/AgentTelemetry.js";
 import Employee from "../models/Employee.js";
+import Session from "../models/Session.js";
+import { getVisibleParameters } from "../services/visibleParamsService.js";
 
 const router = express.Router();
 const { employeeAuth } = employee;
+const { sign, verify } = pkg;
 const consentService = new ConsentService();
+const AGENT_TOKEN_TTL_SEC = Number(process.env.AGENT_TOKEN_TTL_SEC || 900);
+const AGENT_REFRESH_TTL_SEC = Number(process.env.AGENT_REFRESH_TTL_SEC || 86400);
+const AGENT_JWT_SECRET = process.env.JWT_SECRET;
+const AGENT_TOKEN_ISSUER = "adminview-agent-bootstrap";
 
 const piiRegex = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const credentialRegex =
@@ -64,6 +72,39 @@ const sanitizePayload = (payload = {}) => {
   return next;
 };
 
+const nowEpoch = () => Math.floor(Date.now() / 1000);
+
+const buildAgentClaims = (employeeRecord, deviceId = "") => ({
+  id: employeeRecord._id.toString(),
+  employeeId: employeeRecord.employeeId,
+  orgId: employeeRecord.orgId || "default",
+  department: employeeRecord.department || "",
+  role: "employee",
+  tokenUse: "agent_access",
+  deviceId: deviceId || employeeRecord.deviceId || "",
+});
+
+const signAgentToken = (claims, ttlSec) =>
+  sign(claims, AGENT_JWT_SECRET, {
+    expiresIn: `${Math.max(60, ttlSec)}s`,
+    issuer: AGENT_TOKEN_ISSUER,
+  });
+
+const signRefreshToken = (claims, ttlSec) =>
+  sign({ ...claims, tokenUse: "agent_refresh" }, AGENT_JWT_SECRET, {
+    expiresIn: `${Math.max(300, ttlSec)}s`,
+    issuer: AGENT_TOKEN_ISSUER,
+  });
+
+const parseBearerToken = (req) => {
+  const raw = req.header("Authorization") || "";
+  if (!raw.startsWith("Bearer ")) return "";
+  return raw.slice("Bearer ".length).trim();
+};
+
+const decodeRefreshToken = (token) =>
+  verify(token, AGENT_JWT_SECRET, { issuer: AGENT_TOKEN_ISSUER });
+
 const verifyAgentSignature = (req, res, next) => {
   const secret = process.env.AGENT_SHARED_SECRET || "";
   if (!secret) return next();
@@ -90,6 +131,49 @@ const verifyAgentSignature = (req, res, next) => {
   }
 
   return next();
+};
+
+const buildPolicy = async ({ employee, deviceId }) => {
+  const consent = await consentService.getConsent({
+    orgId: employee?.orgId || "default",
+    userId: employee?.employeeId,
+    deviceId,
+  });
+  const visible = await getVisibleParameters(employee?.employeeId, employee?.role);
+  const session = await Session.findOne({
+    employeeId: employee?.employeeId,
+    status: "active",
+  })
+    .sort({ startTime: -1 })
+    .select("sessionId status lastHeartbeat")
+    .lean();
+
+  const heartbeatMs = session?.lastHeartbeat
+    ? Date.now() - new Date(session.lastHeartbeat).getTime()
+    : Number.POSITIVE_INFINITY;
+  const trackingActive = session?.status === "active" && heartbeatMs <= 15000;
+  const sessionActive = session?.status === "active";
+
+  return {
+    consentEnabled: Boolean(consent?.consentEnabled),
+    scopes: consent?.scopes || { screenshots: false, webcam: false },
+    session_active: Boolean(sessionActive),
+    tracking_active: Boolean(trackingActive),
+    sessionId: session?.sessionId || "",
+    require_camera: Boolean(consent?.scopes?.webcam),
+    allowed_signals: (visible || [])
+      .filter((item) => item?.enabled !== false)
+      .map((item) => item.key)
+      .filter(Boolean),
+    visible_parameters: (visible || [])
+      .filter((item) => item?.enabled !== false)
+      .map((item) => ({
+        key: item.key,
+        label: item.label || item.key,
+        group: item.group || "behavior",
+      })),
+    timestamp: new Date().toISOString(),
+  };
 };
 
 const resolveAgentIdentity = async (req, res, next) => {
@@ -134,6 +218,106 @@ const resolveAgentIdentity = async (req, res, next) => {
 
 router.post("/secure-login", secureLogin);
 
+router.post("/bootstrap", employeeAuth, async (req, res) => {
+  try {
+    const deviceId =
+      req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId || "";
+
+    const claims = buildAgentClaims(req.employee, deviceId);
+    const policy = await buildPolicy({ employee: req.employee, deviceId });
+    if (!policy?.consentEnabled) {
+      return res.status(403).json({
+        success: false,
+        code: "CONSENT_REQUIRED",
+        message: "Consent must be enabled before agent bootstrap",
+      });
+    }
+
+    const agent_token = signAgentToken(claims, AGENT_TOKEN_TTL_SEC);
+    const agent_refresh_token = signRefreshToken(claims, AGENT_REFRESH_TTL_SEC);
+
+    return res.json({
+      success: true,
+      agent_token,
+      agent_refresh_token,
+      expires_in_sec: AGENT_TOKEN_TTL_SEC,
+      issued_at_epoch: nowEpoch(),
+      employeeId: req.employee.employeeId,
+      device_policy: policy,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      code: "AGENT_BOOTSTRAP_FAILED",
+      message: "Agent bootstrap failed",
+    });
+  }
+});
+
+router.post("/refresh", async (req, res) => {
+  try {
+    const refreshToken = req.body?.agent_refresh_token || parseBearerToken(req);
+    if (!refreshToken) {
+      return res.status(400).json({
+        success: false,
+        code: "REFRESH_TOKEN_REQUIRED",
+      });
+    }
+
+    const decoded = decodeRefreshToken(refreshToken);
+    if (decoded?.tokenUse !== "agent_refresh") {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_REFRESH_TOKEN",
+      });
+    }
+
+    const employeeRecord = await Employee.findById(decoded.id).lean();
+    if (!employeeRecord || employeeRecord.isActive === false) {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_EMPLOYEE",
+      });
+    }
+
+    const claims = buildAgentClaims(employeeRecord, decoded.deviceId || "");
+    const agent_token = signAgentToken(claims, AGENT_TOKEN_TTL_SEC);
+
+    return res.json({
+      success: true,
+      agent_token,
+      expires_in_sec: AGENT_TOKEN_TTL_SEC,
+      employeeId: employeeRecord.employeeId,
+    });
+  } catch {
+    return res.status(401).json({
+      success: false,
+      code: "REFRESH_FAILED",
+      message: "Refresh token invalid or expired",
+    });
+  }
+});
+
+router.get("/policy", employeeAuth, async (req, res) => {
+  try {
+    const deviceId =
+      req.header("X-Device-Id") || req.query?.deviceId || req.employee?.deviceId || "";
+    const policy = await buildPolicy({ employee: req.employee, deviceId });
+    return res.json({
+      success: true,
+      employeeId: req.employee.employeeId,
+      deviceId,
+      ...policy,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      code: "AGENT_POLICY_FAILED",
+      message: "Failed to resolve agent policy",
+    });
+  }
+});
+
 router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req, res) => {
   try {
     const deviceId =
@@ -144,12 +328,30 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
       userId: req.employee?.employeeId,
       deviceId,
     });
+    const session = await Session.findOne({
+      employeeId: req.employee.employeeId,
+      status: "active",
+    })
+      .sort({ startTime: -1 })
+      .select("sessionId status lastHeartbeat")
+      .lean();
+    const heartbeatMs = session?.lastHeartbeat
+      ? Date.now() - new Date(session.lastHeartbeat).getTime()
+      : Number.POSITIVE_INFINITY;
+    const trackingActive = session?.status === "active" && heartbeatMs <= 15000;
 
     if (!consent?.consentEnabled) {
       return res.status(403).json({
         success: false,
         code: "CONSENT_REVOKED",
         message: "Consent revoked",
+      });
+    }
+    if (!trackingActive) {
+      return res.status(403).json({
+        success: false,
+        code: "MONITORING_INACTIVE",
+        message: "Monitoring inactive",
       });
     }
 
@@ -213,6 +415,8 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
           employeeId: req.employee.employeeId,
           sessionId: req.body?.sessionId || "",
           events: docs,
+          capabilities: req.body?.capabilities || {},
+          aggregates: req.body?.aggregates || {},
           timestamp: new Date().toISOString(),
         },
         process.env.AGENT_TELEMETRY_TOPIC || "employee.security.events"
