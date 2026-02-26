@@ -1,4 +1,9 @@
 import { logger } from "../utils/logger.js";
+import AgentTelemetry from "../models/AgentTelemetry.js";
+import Session from "../models/Session.js";
+
+const GEMINI_MODEL =
+  process.env.GEMINI_MODEL || "gemini-1.5-flash";
 
 class InngestWorkflowService {
   constructor() {
@@ -58,6 +63,12 @@ class InngestWorkflowService {
     this.handlers.set("risk.score.updated", async (payload) => {
       const score = Number(payload?.itsScore || 0);
       if (!Number.isFinite(score) || score < this.riskThreshold) return;
+      await this.emit("behavior.summary.requested", {
+        orgId: payload?.orgId || "default",
+        employeeId: payload?.employeeId,
+        sessionId: payload?.sessionId,
+        requestedAt: new Date().toISOString(),
+      });
       if (global.adminKafkaService) {
         await global.adminKafkaService.publishActivity({
           type: "workflow_risk_escalation",
@@ -100,19 +111,118 @@ class InngestWorkflowService {
     });
 
     this.handlers.set("behavior.summary.requested", async (payload) => {
+      const employeeId = payload?.employeeId;
+      if (!employeeId) return;
+      const since = new Date(Date.now() - 30 * 60 * 1000);
+      const events = await AgentTelemetry.find({
+        employeeId,
+        timestamp: { $gte: since },
+      })
+        .sort({ timestamp: -1 })
+        .limit(200)
+        .lean();
+
+      const safeSignals = events.map((evt) => ({
+        eventType: evt.eventType,
+        ts: evt.timestamp,
+        payload: {
+          risk_level: evt?.payload?.risk_level || null,
+          app_name: evt?.payload?.process_name || evt?.payload?.to || null,
+          directory_class: evt?.payload?.directory_class || null,
+          path_hash: evt?.payload?.path_hash || null,
+          clipboard: evt?.payload?.clipboard
+            ? {
+                classification: evt.payload.clipboard.classification,
+                hash: evt.payload.clipboard.hash,
+                length: evt.payload.clipboard.length,
+              }
+            : null,
+          camera: evt?.payload?.face_count !== undefined
+            ? {
+                face_count: evt.payload.face_count,
+                phone_detected: evt.payload.phone_detected,
+                head_pose: evt.payload.head_pose,
+                eye_gaze_direction: evt.payload.eye_gaze_direction,
+              }
+            : null,
+        },
+      }));
+
+      const summary = await this.generateGeminiSummary(safeSignals);
+      await Session.updateOne(
+        { employeeId, status: "active" },
+        {
+          $push: {
+            notes: {
+              timestamp: new Date(),
+              type: "reminder",
+              note: `Investigation Note: ${summary.summary}`,
+            },
+          },
+        }
+      );
+
       if (!global.adminKafkaService) return;
       await global.adminKafkaService.publishActivity({
         type: "ai_behavior_summary_requested",
         payload: {
           orgId: payload?.orgId || "default",
+          employeeId,
+          sessionId: payload?.sessionId || "",
           window: "last_30m",
-          note:
-            "Generate admin investigation narrative from sanitized signals only (no raw clipboard content or file paths).",
           requestedAt: payload?.requestedAt || new Date().toISOString(),
+          summary,
         },
         timestamp: new Date().toISOString(),
       });
     });
+  }
+
+  async generateGeminiSummary(signals = []) {
+    const fallback = {
+      summary:
+        "Activity path shows sanitized behavior telemetry with no raw sensitive content.",
+      topReasons: [],
+      timelineNarrative: "",
+      recommendedAction: "Review timeline and confirm policy compliance.",
+    };
+    const apiKey = process.env.GEMINI_API_KEY || "";
+    if (!apiKey) return fallback;
+
+    const prompt = [
+      "You are generating a privacy-safe insider risk investigation note.",
+      "Input contains only sanitized metadata: no raw clipboard, no raw paths, no raw titles.",
+      "Return strict JSON with keys: summary, topReasons(array), timelineNarrative, recommendedAction.",
+      `Signals: ${JSON.stringify(signals).slice(0, 12000)}`,
+    ].join("\n");
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      GEMINI_MODEL
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 500 },
+        }),
+      });
+      const payload = await resp.json();
+      const text =
+        payload?.candidates?.[0]?.content?.parts?.[0]?.text ||
+        JSON.stringify(fallback);
+      const parsed = JSON.parse(text);
+      return {
+        summary: parsed?.summary || fallback.summary,
+        topReasons: Array.isArray(parsed?.topReasons) ? parsed.topReasons.slice(0, 5) : [],
+        timelineNarrative: parsed?.timelineNarrative || "",
+        recommendedAction: parsed?.recommendedAction || fallback.recommendedAction,
+      };
+    } catch {
+      return fallback;
+    }
   }
 
   async emit(name, data = {}) {
