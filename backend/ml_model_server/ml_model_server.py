@@ -494,8 +494,23 @@ def kafka_worker():
                     predictions = []
                     models_used = []
                     fallback_any = False
+                    skipped_missing_employee = 0
                     for record in records:
-                        pred = predict_single(record.get("features", {}))
+                        record_features = dict(record.get("features", {}) or {})
+                        for key in ("employeeId", "employee_id", "userId", "department", "dept", "role"):
+                            if record.get(key) is not None and record_features.get(key) is None:
+                                record_features[key] = record.get(key)
+
+                        employee_hint = (
+                            record_features.get("employeeId")
+                            or record_features.get("employee_id")
+                            or record_features.get("userId")
+                        )
+                        if not employee_hint:
+                            skipped_missing_employee += 1
+                            continue
+
+                        pred = predict_single(record_features)
                         models_used.append(pred["model_used"])
                         fallback_any = fallback_any or bool(pred["fallback_used"])
                         predictions.append(
@@ -519,21 +534,32 @@ def kafka_worker():
                                 "components": pred["components"],
                             }
                         )
+                    if skipped_missing_employee > 0:
+                        _json_log(
+                            "kafka_event_skipped_missing_employee_id",
+                            event_id=event_id,
+                            skipped=skipped_missing_employee,
+                        )
                     response["payload"] = {
                         "batchId": batch_id,
                         "predictions": predictions,
                         "modelVersion": MODEL_VERSION,
-                        "message": f"Processed {len(records)} records",
+                        "message": f"Processed {len(predictions)} records",
                     }
                     elapsed_ms = round((time.perf_counter() - started_at) * 1000, 2)
-                    model_used = models_used[0] if len(set(models_used)) == 1 else "mixed"
+                    if not models_used:
+                        model_used = "none"
+                    elif len(set(models_used)) == 1:
+                        model_used = models_used[0]
+                    else:
+                        model_used = "mixed"
                     _json_log(
                         "kafka_event_scored",
                         event_id=event_id,
                         model_used=model_used,
                         inference_time_ms=elapsed_ms,
                         fallback_used=fallback_any,
-                        records=len(records),
+                        records=len(predictions),
                     )
                 else:
                     pred = predict_single(body)

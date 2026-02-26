@@ -540,9 +540,20 @@ class ModelService {
     const modelVersionField =
       process.env.ML_RESPONSE_MODEL_VERSION_FIELD || "modelVersion";
     const expectedModelVersion =
-      process.env.ML_EXPECTED_MODEL_VERSION || "";
+      process.env.ML_EXPECTED_MODEL_VERSION ||
+      process.env.ML_MODEL_VERSION ||
+      "v2_catboost_ensemble";
+    const allowedModelVersions = new Set(
+      (process.env.ML_ALLOWED_MODEL_VERSIONS || "")
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean)
+    );
     const enforceModelVersion =
       (process.env.ML_ENFORCE_MODEL_VERSION || "false").toLowerCase() ===
+      "true";
+    const warnOnModelVersionMismatch =
+      (process.env.ML_WARN_MODEL_VERSION_MISMATCH || "false").toLowerCase() ===
       "true";
 
     const getByPath = (obj, path) =>
@@ -594,23 +605,27 @@ class ModelService {
           payload.predictions[0]?.scoreVersion
         : undefined);
 
-    if (
-      expectedModelVersion &&
-      modelVersion &&
-      modelVersion !== expectedModelVersion
-    ) {
+    const modelVersionMatches =
+      !expectedModelVersion ||
+      !modelVersion ||
+      modelVersion === expectedModelVersion ||
+      allowedModelVersions.has(modelVersion);
+
+    if (!modelVersionMatches) {
       const message = `ML modelVersion mismatch (expected=${expectedModelVersion}, got=${modelVersion})`;
       if (enforceModelVersion) {
         throw new Error(`Invalid ML response: ${message}`);
       }
-      console.warn(
-        JSON.stringify({
-          level: "warn",
-          message: "ml_model_version_mismatch_non_blocking",
-          expectedModelVersion,
-          modelVersion,
-        })
-      );
+      if (warnOnModelVersionMismatch) {
+        console.warn(
+          JSON.stringify({
+            level: "warn",
+            message: "ml_model_version_mismatch_non_blocking",
+            expectedModelVersion,
+            modelVersion,
+          })
+        );
+      }
     }
 
     return true;
