@@ -1,0 +1,10 @@
+﻿{
+  "protected_paths": [
+    "C:\\AdminViewProtected\\",
+    "/Users/Shared/AdminViewProtected/",
+    "/opt/adminview/protected/"
+  ],
+  "encryption_algorithm": "AES-256-GCM",
+  "auto_encrypt_new_files": true,
+  "lock_on_monitoring_inactive": true
+}

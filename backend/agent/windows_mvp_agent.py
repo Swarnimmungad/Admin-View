@@ -1,85 +1,173 @@
-﻿"""Windows MVP Desktop Agent (privacy-first scaffold).
+﻿"""Admin View Desktop Security Agent (Windows MVP, privacy-first).
 
-This agent is an optional companion process. It captures only sanitized metadata:
-- active app/process
-- redacted window title
-- clipboard metadata (hash/length/classification)
-- best-effort file access indicators from watched directories
+Capabilities:
+- AES-256-GCM encryption for files inside protected directories.
+- Decryption key lock/unlock based on monitoring status + consent.
+- Terminal/process/critical activity metadata telemetry (no command capture).
+- Graceful degrade when backend/Kafka unavailable (local spool queue).
 
-No raw keystrokes. No biometric identity. No raw clipboard text by default.
+This module is additive and does not modify existing web/backend structure.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import queue
 import re
+import secrets
+import shutil
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List, Optional
 
 import requests
+
+try:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+except Exception as exc:  # pragma: no cover
+    raise RuntimeError(
+        "cryptography package is required for AES-256-GCM. Install: pip install cryptography"
+    ) from exc
+
 
 API_BASE = os.getenv("EMPLOYEE_API_BASE", "http://localhost:5000/api")
 EMPLOYEE_TOKEN = os.getenv("EMPLOYEE_TOKEN", "")
 DEVICE_ID = os.getenv("DEVICE_ID", "win-agent-dev")
-POLL_SECONDS = int(os.getenv("AGENT_CONSENT_POLL_SEC", "60"))
+MONITORING_POLL_SEC = int(os.getenv("AGENT_MONITORING_POLL_SEC", "10"))
+CONSENT_POLL_SEC = int(os.getenv("AGENT_CONSENT_POLL_SEC", "60"))
 BATCH_SECONDS = int(os.getenv("AGENT_BATCH_SEC", "5"))
-WATCH_DIRS = [
-    Path.home() / "Desktop",
-    Path.home() / "Downloads",
-    Path.home() / "Documents",
-]
+SPOOL_FILE = Path(os.getenv("AGENT_SPOOL_FILE", "backend/agent/telemetry_spool.jsonl"))
+CONFIG_FILE = Path(os.getenv("AGENT_SECURITY_CONFIG", "backend/agent/security_config.json"))
+
+
+TERMINAL_NAMES = {
+    "cmd.exe",
+    "powershell.exe",
+    "wsl.exe",
+    "terminal.app",
+    "iterm",
+    "bash",
+    "zsh",
+    "gnome-terminal",
+    "konsole",
+}
+
+SCREEN_RECORDERS = {"obs64.exe", "obs.exe", "screenrec.exe", "camtasia.exe", "bandicam.exe"}
+COMPRESSION_TOOLS = {"7z.exe", "winrar.exe", "rar.exe", "zip.exe"}
+
 
 PII_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
-CRED_RE = re.compile(r"\b(password|passwd|pwd|secret|token|api[_-]?key)\b", re.IGNORECASE)
-CODE_RE = re.compile(r"(function\s+\w+|class\s+\w+|const\s+\w+\s*=|import\s+.+from)", re.IGNORECASE)
+TOKEN_RE = re.compile(r"[A-Za-z0-9-_]{20,}")
+NUMBER_RE = re.compile(r"\b\d{6,}\b")
 
 
 @dataclass
 class TelemetryEvent:
-    eventType: str
+    event_type: str
     payload: Dict[str, Any]
-    source: str = "desktop-agent"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def as_dict(self) -> Dict[str, Any]:
         return {
-            "eventType": self.eventType,
+            "eventType": self.event_type,
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "source": self.source,
+            "source": "desktop-agent",
             "payload": self.payload,
         }
 
 
-def sha256(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8", errors="ignore")).hexdigest()
+class ConfigLoader:
+    @staticmethod
+    def load() -> Dict[str, Any]:
+        if not CONFIG_FILE.exists():
+            return {
+                "protected_paths": [r"C:\\AdminViewProtected\\"],
+                "encryption_algorithm": "AES-256-GCM",
+                "auto_encrypt_new_files": True,
+                "lock_on_monitoring_inactive": True,
+            }
+        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
 
 
-def classify_text(value: str) -> str:
-    if CRED_RE.search(value):
-        return "credential"
-    if PII_RE.search(value):
-        return "pii"
-    if CODE_RE.search(value):
-        return "code"
-    return "normal"
+class EncryptionEngine:
+    def __init__(self, protected_paths: Iterable[str]) -> None:
+        self.protected_paths = [Path(path) for path in protected_paths]
+        self.session_key: Optional[bytes] = None
+        self.session_key_id: str = ""
+        self.meta_store: Dict[str, Dict[str, Any]] = {}
+
+    def is_protected(self, file_path: Path) -> bool:
+        normalized = file_path.resolve()
+        for protected in self.protected_paths:
+            try:
+                if normalized.is_relative_to(protected.resolve()):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def set_session_key(self, key_b64: str, key_id: str = "") -> None:
+        raw = base64.b64decode(key_b64)
+        if len(raw) < 32:
+            raise ValueError("Invalid session key length")
+        self.session_key = raw[:32]
+        self.session_key_id = key_id
+
+    def revoke_session_key(self) -> None:
+        self.session_key = None
+        self.session_key_id = ""
+
+    def encrypt_file(self, file_path: Path) -> Optional[Path]:
+        if not self.session_key or not file_path.exists() or file_path.suffix == ".avenc":
+            return None
+        plaintext = file_path.read_bytes()
+        nonce = secrets.token_bytes(12)
+        aad = str(file_path.name).encode("utf-8", errors="ignore")
+        ciphertext = AESGCM(self.session_key).encrypt(nonce, plaintext, aad)
+        out_path = file_path.with_suffix(file_path.suffix + ".avenc")
+        out_path.write_bytes(nonce + ciphertext)
+        file_path.unlink(missing_ok=True)
+
+        path_hash = hashlib.sha256(str(file_path).encode("utf-8", errors="ignore")).hexdigest()
+        self.meta_store[path_hash] = {
+            "file_path_hash": path_hash,
+            "encrypted_key_id": self.session_key_id,
+            "last_access_timestamp": datetime.now(timezone.utc).isoformat(),
+            "file_extension": file_path.suffix.lower() or "unknown",
+            "size_bucket": self._size_bucket(len(plaintext)),
+        }
+        return out_path
+
+    def decrypt_to_memory(self, file_path: Path) -> Optional[bytes]:
+        if not self.session_key or not file_path.exists() or file_path.suffix != ".avenc":
+            return None
+        data = file_path.read_bytes()
+        nonce, ciphertext = data[:12], data[12:]
+        aad = str(file_path.stem).encode("utf-8", errors="ignore")
+        return AESGCM(self.session_key).decrypt(nonce, ciphertext, aad)
+
+    @staticmethod
+    def _size_bucket(size_bytes: int) -> str:
+        mb = size_bytes / (1024 * 1024)
+        if mb < 1:
+            return "<1MB"
+        if mb < 10:
+            return "1-10MB"
+        if mb < 100:
+            return "10-100MB"
+        return "100MB+"
 
 
-def redact_preview(value: str) -> str:
-    return re.sub(r"[A-Za-z0-9]", "*", value[:20])
-
-
-class DesktopAgent:
+class TelemetryClient:
     def __init__(self) -> None:
-        self.running = False
-        self.consent_enabled = False
-        self.events: "queue.Queue[TelemetryEvent]" = queue.Queue()
-        self.last_sent = time.time()
+        self.pending = queue.Queue()
+        self.spool_lock = threading.Lock()
+        self._load_spool()
 
     def headers(self) -> Dict[str, str]:
         return {
@@ -88,124 +176,249 @@ class DesktopAgent:
             "Content-Type": "application/json",
         }
 
-    def check_consent(self) -> bool:
-        if not EMPLOYEE_TOKEN:
-            return False
-        try:
-            response = requests.get(
-                f"{API_BASE}/consent/status",
-                headers=self.headers(),
-                params={"deviceId": DEVICE_ID},
-                timeout=5,
-            )
-            if response.status_code != 200:
-                return False
-            data = response.json()
-            return bool(data.get("consentEnabled") or data.get("consent"))
-        except Exception:
-            return False
+    def enqueue(self, event: TelemetryEvent) -> None:
+        self.pending.put(event.as_dict())
 
-    def add_clipboard_text(self, text: str) -> None:
-        text = text or ""
-        if not text:
-            return
-        self.events.put(
-            TelemetryEvent(
-                eventType="clipboard_update",
-                payload={
-                    "clipboard": {
-                        "hash": sha256(text),
-                        "length": len(text),
-                        "classification": classify_text(text),
-                        "redacted_preview": redact_preview(text),
-                    }
-                },
-            )
-        )
-
-    def add_window_focus(self, process_name: str, title: str) -> None:
-        safe_title = PII_RE.sub("[email]", title or "")
-        safe_title = re.sub(r"\b\d{6,}\b", "[number]", safe_title)
-        self.events.put(
-            TelemetryEvent(
-                eventType="window_focus",
-                payload={"process": process_name, "windowTitle": safe_title},
-            )
-        )
-
-    def add_file_event(self, path: Path, action: str = "open") -> None:
-        if not path:
-            return
-        directory_class = "WorkRepo"
-        lower_parent = str(path.parent).lower()
-        if "downloads" in lower_parent:
-            directory_class = "Downloads"
-        elif "desktop" in lower_parent:
-            directory_class = "Desktop"
-        self.events.put(
-            TelemetryEvent(
-                eventType="file_open",
-                payload={
-                    "action": action,
-                    "file": {
-                        "extension": path.suffix.lower() or "unknown",
-                        "basename": path.name[:48],
-                        "path_hash": sha256(str(path)),
-                        "directory_class": directory_class,
-                    },
-                },
-            )
-        )
-
-    def flush(self) -> None:
-        if not self.consent_enabled:
-            while not self.events.empty():
-                _ = self.events.get_nowait()
+    def flush(self, session_id: str) -> None:
+        if self.pending.empty():
             return
 
-        items: List[Dict[str, Any]] = []
-        while not self.events.empty() and len(items) < 100:
-            items.append(self.events.get_nowait().to_dict())
+        events: List[Dict[str, Any]] = []
+        while not self.pending.empty() and len(events) < 100:
+            events.append(self.pending.get_nowait())
 
-        if not items:
-            return
+        payload = {
+            "sessionId": session_id,
+            "deviceId": DEVICE_ID,
+            "events": events,
+        }
 
-        payload = {"deviceId": DEVICE_ID, "events": items}
         try:
             resp = requests.post(
                 f"{API_BASE}/agent/telemetry",
                 headers=self.headers(),
                 data=json.dumps(payload),
-                timeout=10,
+                timeout=8,
             )
-            if resp.status_code in (401, 403):
-                self.consent_enabled = False
+            if resp.status_code >= 300:
+                self._spool(events)
         except Exception:
-            # Graceful degrade in local dev.
-            pass
+            self._spool(events)
+
+    def _spool(self, events: List[Dict[str, Any]]) -> None:
+        with self.spool_lock:
+            SPOOL_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with SPOOL_FILE.open("a", encoding="utf-8") as fp:
+                for event in events:
+                    fp.write(json.dumps(event) + "\n")
+
+    def _load_spool(self) -> None:
+        if not SPOOL_FILE.exists():
+            return
+        lines = SPOOL_FILE.read_text(encoding="utf-8").splitlines()
+        for line in lines[-500:]:
+            try:
+                self.pending.put(json.loads(line))
+            except Exception:
+                continue
+        SPOOL_FILE.unlink(missing_ok=True)
+
+
+class PolicyEngine:
+    def __init__(self, encryption: EncryptionEngine, telemetry: TelemetryClient) -> None:
+        self.encryption = encryption
+        self.telemetry = telemetry
+        self.session_id = ""
+        self.monitoring_active = False
+        self.consent_active = False
+        self.session_active = False
+        self.last_policy_state = "LOCKED"
+
+    def _auth_headers(self) -> Dict[str, str]:
+        return {
+            "Authorization": f"Bearer {EMPLOYEE_TOKEN}",
+            "X-Device-Id": DEVICE_ID,
+        }
+
+    def poll_monitoring_status(self) -> None:
+        try:
+            resp = requests.get(
+                f"{API_BASE}/monitoring/status",
+                headers=self._auth_headers(),
+                timeout=5,
+            )
+            if resp.status_code != 200:
+                self._lockdown("monitoring_status_unavailable")
+                return
+            data = resp.json()
+            self.session_active = bool(data.get("session_active"))
+            self.consent_active = bool(data.get("consent"))
+            self.monitoring_active = bool(data.get("tracking_active"))
+            self.session_id = data.get("sessionId") or self.session_id
+
+            if self.session_active and self.consent_active and self.monitoring_active:
+                self._unlock()
+            else:
+                self._lockdown("monitoring_inactive")
+        except Exception:
+            self._lockdown("monitoring_poll_error")
+
+    def _unlock(self) -> None:
+        try:
+            resp = requests.get(
+                f"{API_BASE}/security/decryption-key",
+                headers=self._auth_headers(),
+                timeout=5,
+            )
+            if resp.status_code != 200:
+                self._lockdown("decryption_key_denied")
+                return
+            data = resp.json()
+            self.encryption.set_session_key(data["session_key"], key_id=data.get("key_id", ""))
+            if self.last_policy_state != "UNLOCKED":
+                self.telemetry.enqueue(
+                    TelemetryEvent(
+                        "security_lock_state_changed",
+                        {
+                            "state": "UNLOCKED",
+                            "policy": data.get("policy", "monitoring_active"),
+                        },
+                    )
+                )
+            self.last_policy_state = "UNLOCKED"
+        except Exception:
+            self._lockdown("decryption_key_error")
+
+    def _lockdown(self, reason: str) -> None:
+        self.encryption.revoke_session_key()
+        if self.last_policy_state != "LOCKED":
+            self.telemetry.enqueue(
+                TelemetryEvent(
+                    "security_lock_state_changed",
+                    {
+                        "state": "LOCKED",
+                        "reason": reason,
+                    },
+                )
+            )
+        self.last_policy_state = "LOCKED"
+
+
+class ProcessMonitor:
+    def __init__(self, telemetry: TelemetryClient) -> None:
+        self.telemetry = telemetry
+
+    def emit_process_event(self, process_name: str, event_type: str = "process_start") -> None:
+        name = (process_name or "").lower()
+        payload = {
+            "process_name": process_name,
+            "risk_level": "low",
+            "event": event_type,
+        }
+        if name in TERMINAL_NAMES:
+            payload["risk_level"] = "high"
+            self.telemetry.enqueue(TelemetryEvent("terminal_detected", payload))
+            return
+        if name in SCREEN_RECORDERS:
+            payload["risk_level"] = "high"
+            self.telemetry.enqueue(TelemetryEvent("screen_recording_detected", payload))
+            return
+        if name in COMPRESSION_TOOLS:
+            payload["risk_level"] = "medium"
+            self.telemetry.enqueue(TelemetryEvent("compression_tool_detected", payload))
+            return
+        self.telemetry.enqueue(TelemetryEvent("process_activity", payload))
+
+    def emit_usb_event(self, action: str) -> None:
+        self.telemetry.enqueue(
+            TelemetryEvent(
+                "usb_activity",
+                {
+                    "action": action,
+                    "risk_level": "medium",
+                },
+            )
+        )
+
+
+class ProtectedDirectoryWatcher:
+    def __init__(self, encryption: EncryptionEngine, telemetry: TelemetryClient) -> None:
+        self.encryption = encryption
+        self.telemetry = telemetry
+
+    def scan_and_encrypt(self) -> None:
+        for protected in self.encryption.protected_paths:
+            if not protected.exists():
+                protected.mkdir(parents=True, exist_ok=True)
+            for file_path in protected.rglob("*"):
+                if not file_path.is_file() or file_path.suffix == ".avenc":
+                    continue
+                out_path = self.encryption.encrypt_file(file_path)
+                if out_path:
+                    self.telemetry.enqueue(
+                        TelemetryEvent(
+                            "file_encrypted",
+                            {
+                                "path_hash": hashlib.sha256(str(file_path).encode("utf-8", errors="ignore")).hexdigest(),
+                                "filetype": file_path.suffix.lower() or "unknown",
+                                "encrypted_name": out_path.name,
+                                "risk_level": "medium",
+                            },
+                        )
+                    )
+
+
+class DesktopSecurityAgent:
+    def __init__(self) -> None:
+        cfg = ConfigLoader.load()
+        self.encryption = EncryptionEngine(cfg.get("protected_paths", [r"C:\\AdminViewProtected\\"]))
+        self.telemetry = TelemetryClient()
+        self.policy = PolicyEngine(self.encryption, self.telemetry)
+        self.proc_monitor = ProcessMonitor(self.telemetry)
+        self.watcher = ProtectedDirectoryWatcher(self.encryption, self.telemetry)
+        self.running = False
 
     def run(self) -> None:
         self.running = True
-        next_consent_check = 0.0
+        next_monitoring_poll = 0.0
+        next_encrypt_scan = 0.0
+        next_process_heartbeat = 0.0
+
         while self.running:
             now = time.time()
-            if now >= next_consent_check:
-                self.consent_enabled = self.check_consent()
-                next_consent_check = now + POLL_SECONDS
-            if now - self.last_sent >= BATCH_SECONDS:
-                self.flush()
-                self.last_sent = now
+
+            if now >= next_monitoring_poll:
+                self.policy.poll_monitoring_status()
+                next_monitoring_poll = now + MONITORING_POLL_SEC
+
+            if now >= next_encrypt_scan:
+                if self.policy.last_policy_state == "UNLOCKED":
+                    self.watcher.scan_and_encrypt()
+                next_encrypt_scan = now + 3
+
+            if now >= next_process_heartbeat:
+                # TODO: Replace with real process hooks (psutil + OS-specific events).
+                # Metadata-only simulation heartbeat event.
+                self.proc_monitor.emit_process_event("explorer.exe", event_type="heartbeat")
+                next_process_heartbeat = now + 10
+
+            self.telemetry.flush(self.policy.session_id)
             time.sleep(0.2)
+
+    def stop(self) -> None:
+        self.running = False
+        self.policy._lockdown("agent_shutdown")
+        self.telemetry.flush(self.policy.session_id)
 
 
 if __name__ == "__main__":
-    # TODO: integrate Win32 listeners:
-    # - clipboard listener (WM_CLIPBOARDUPDATE)
-    # - active window polling (pywin32)
-    # - filesystem watcher for Desktop/Downloads/Documents
-    agent = DesktopAgent()
-    print("Starting Admin View Windows MVP Agent...")
+    if not EMPLOYEE_TOKEN:
+        raise RuntimeError("EMPLOYEE_TOKEN is required to run desktop agent")
+
+    print("Starting Admin View Desktop Security Agent...")
+    agent = DesktopSecurityAgent()
     try:
         agent.run()
     except KeyboardInterrupt:
-        pass
+        agent.stop()
+        print("Agent stopped")
