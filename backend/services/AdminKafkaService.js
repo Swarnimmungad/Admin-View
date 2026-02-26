@@ -28,10 +28,10 @@ class AdminKafkaService {
     await this.producer.connect();
   }
 
-  async publishActivity(event) {
+  async publishActivity(event, topicOverride = "") {
     await this.ensureProducer();
     await this.producer.send({
-      topic: this.topic,
+      topic: topicOverride || this.topic,
       messages: [
         {
           value: JSON.stringify(event),
