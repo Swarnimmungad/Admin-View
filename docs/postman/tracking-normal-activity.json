@@ -1,0 +1,38 @@
+﻿{
+  "sessionId": "session_EMP-2025-001_123456",
+  "behavior": {
+    "typingSpeed": 45,
+    "mouseSpeed": 280,
+    "keystrokes": 110,
+    "clickCount": 42,
+    "scrollCount": 18,
+    "copyPasteActivity": 4,
+    "activeWindowTitle": "Admin View (\/employee\/dashboard)",
+    "appsUsed": 2,
+    "focusScore": 71,
+    "clipboardMetadata": {
+      "hash": "8f0c0b4b5dcf1bcabcc420c11bb1e6d1f8f7392f4e0d18c2c68f1ab7f13f1a26",
+      "length": 24,
+      "entropy": 4.1,
+      "classification": "code",
+      "redacted_preview": "********************",
+      "eventType": "paste"
+    },
+    "recentFileEvents": [
+      {
+        "action": "upload",
+        "filetype": ".pdf",
+        "size_bucket": "1-10MB",
+        "timestamp": "2026-02-26T12:00:00.000Z"
+      }
+    ]
+  },
+  "keystrokeDynamics": { "typingSpeed": 45 },
+  "mouseMovement": { "speed": 280 },
+  "sessionData": { "duration": 2.4, "activeTime": 2.3, "idleTime": 0.1 },
+  "systemUsage": {
+    "copyPasteActivity": 4,
+    "applicationPatterns": [{ "name": "Admin View", "timeSpent": 2.4, "category": "Browser" }]
+  },
+  "visualMonitoring": { "activeWindow": "Admin View Employee Dashboard" }
+}

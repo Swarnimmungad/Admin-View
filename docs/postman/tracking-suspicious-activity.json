@@ -1,0 +1,44 @@
+﻿{
+  "sessionId": "session_EMP-2025-001_123456",
+  "behavior": {
+    "typingSpeed": 95,
+    "mouseSpeed": 780,
+    "keystrokes": 260,
+    "clickCount": 120,
+    "scrollCount": 95,
+    "copyPasteActivity": 33,
+    "activeWindowTitle": "Terminal-like window detected",
+    "appsUsed": 7,
+    "focusScore": 38,
+    "clipboardMetadata": {
+      "hash": "b6a4b4cdad0f29d7950fcfdb8305584a6e67d8ef4ac8d489ca1ca6c1cc9fd7f7",
+      "length": 178,
+      "entropy": 5.8,
+      "classification": "credential",
+      "redacted_preview": "********************",
+      "eventType": "paste"
+    },
+    "recentFileEvents": [
+      {
+        "action": "download",
+        "filetype": ".zip",
+        "size_bucket": "100MB+",
+        "timestamp": "2026-02-26T12:00:00.000Z"
+      },
+      {
+        "action": "upload",
+        "filetype": ".csv",
+        "size_bucket": "10-100MB",
+        "timestamp": "2026-02-26T12:02:00.000Z"
+      }
+    ]
+  },
+  "keystrokeDynamics": { "typingSpeed": 95 },
+  "mouseMovement": { "speed": 780 },
+  "sessionData": { "duration": 6.2, "activeTime": 5.9, "idleTime": 0.3 },
+  "systemUsage": {
+    "copyPasteActivity": 33,
+    "applicationPatterns": [{ "name": "Admin View", "timeSpent": 6.2, "category": "Browser" }]
+  },
+  "visualMonitoring": { "activeWindow": "Terminal Window" }
+}

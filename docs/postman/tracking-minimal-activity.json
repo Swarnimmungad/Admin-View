@@ -1,0 +1,22 @@
+﻿{
+  "sessionId": "session_EMP-2025-001_123456",
+  "behavior": {
+    "typingSpeed": 6,
+    "mouseSpeed": 42,
+    "keystrokes": 10,
+    "clickCount": 3,
+    "scrollCount": 2,
+    "copyPasteActivity": 0,
+    "activeWindowTitle": "Admin View (\/employee\/dashboard)",
+    "appsUsed": 1,
+    "focusScore": 28
+  },
+  "keystrokeDynamics": { "typingSpeed": 6 },
+  "mouseMovement": { "speed": 42 },
+  "sessionData": { "duration": 0.6, "activeTime": 0.5, "idleTime": 0.1 },
+  "systemUsage": {
+    "copyPasteActivity": 0,
+    "applicationPatterns": [{ "name": "Admin View", "timeSpent": 0.6, "category": "Browser" }]
+  },
+  "visualMonitoring": { "activeWindow": "Admin View Employee Dashboard" }
+}
