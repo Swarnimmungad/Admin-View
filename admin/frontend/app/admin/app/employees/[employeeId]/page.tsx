@@ -33,6 +33,8 @@ export default function EmployeeDetailPage() {
   const [alerts, setAlerts] = React.useState<any[]>([])
   const [cases, setCases] = React.useState<any[]>([])
   const [screenshots, setScreenshots] = React.useState<any[]>([])
+  const [securityEvents, setSecurityEvents] = React.useState<any[]>([])
+  const [securitySummary, setSecuritySummary] = React.useState<any | null>(null)
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
@@ -55,13 +57,14 @@ export default function EmployeeDetailPage() {
     }
 
     try {
-      const [employeeRes, trackingRes, sessionsRes, alertsRes, screenshotsRes, casesRes] = await Promise.all([
+      const [employeeRes, trackingRes, sessionsRes, alertsRes, screenshotsRes, casesRes, securityRes] = await Promise.all([
         adminApi.employeeDetail(employeeId),
         adminApi.employeeTrackingData(employeeId, { limit: 100, timeRange: '7d' }),
         adminApi.employeeSessions(employeeId, { limit: 20, timeRange: '7d' }),
         adminApi.employeeAlerts(employeeId, { limit: 20 }),
         adminApi.employeeScreenshots(employeeId, { limit: 12 }),
         adminApi.cases({ userId: employeeId, limit: 20 }),
+        adminApi.employeeSecurityEvents(employeeId, { limit: 100 }),
       ])
       setEmployee(employeeRes.employee || null)
       setTrackingData(trackingRes.data || [])
@@ -69,6 +72,8 @@ export default function EmployeeDetailPage() {
       setAlerts(alertsRes.alerts || [])
       setScreenshots(screenshotsRes.screenshots || [])
       setCases(casesRes.items || [])
+      setSecurityEvents(securityRes.events || [])
+      setSecuritySummary(securityRes.summary || null)
     } catch (err) {
       if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load employee details')
@@ -183,6 +188,17 @@ export default function EmployeeDetailPage() {
       timeline: timeline.slice(-12).reverse(),
     }
   }, [trackingData])
+
+  const securityTimeline = React.useMemo(
+    () =>
+      (securityEvents || []).map((event: any) => ({
+        time: event?.ts ? new Date(event.ts).toLocaleString() : '-',
+        type: event?.event_type || 'security_event',
+        process: event?.process?.name || event?.app_name || '-',
+        severity: event?.severity || 'low',
+      })),
+    [securityEvents]
+  )
 
   const handleRequestEvidence = async (reasonText: string) => {
     if (!selectedEvidenceId) return
@@ -307,6 +323,101 @@ export default function EmployeeDetailPage() {
             </div>
           </GlassCard>
         </div>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Security Lockdown Status</h2>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Monitoring Status</p>
+              <p className="text-xl font-semibold text-foreground">
+                {(employee?.status || '').toLowerCase() === 'active' ? 'Active' : 'Inactive'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Encryption Lock State</p>
+              <p className="text-xl font-semibold text-foreground">{securitySummary?.policyState || 'UNKNOWN'}</p>
+            </div>
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Agent Heartbeat Events</p>
+              <p className="text-xl font-semibold text-foreground">{securitySummary?.total ?? 0}</p>
+            </div>
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Last Unlock</p>
+              <p className="text-sm font-semibold text-foreground">
+                {securitySummary?.lastUnlockTimestamp
+                  ? new Date(securitySummary.lastUnlockTimestamp).toLocaleString()
+                  : 'Never'}
+              </p>
+            </div>
+          </div>
+        </GlassCard>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Protected File Access Status</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Files Encrypted</p>
+              <p className="text-xl font-semibold text-foreground">{securitySummary?.encryptedFiles ?? 0}</p>
+            </div>
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Blocked Access Attempts</p>
+              <p className="text-xl font-semibold text-foreground">{securitySummary?.blockedAttempts ?? 0}</p>
+            </div>
+            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
+              <p className="text-muted-foreground">Policy State</p>
+              <p className="text-xl font-semibold text-foreground">{securitySummary?.policyState || 'UNKNOWN'}</p>
+            </div>
+          </div>
+        </GlassCard>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Terminal Activity Timeline</h2>
+          <div className="space-y-2">
+            {securityTimeline
+              .filter((event) => event.type === 'terminal_detected')
+              .slice(0, 12)
+              .map((event, idx) => (
+                <div key={`${event.time}-${idx}`} className="rounded-lg border border-border/20 bg-card/30 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-foreground">{event.process}</p>
+                    <SeverityBadge severity={event.severity as any} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">{event.time}</p>
+                </div>
+              ))}
+            {!securityTimeline.filter((event) => event.type === 'terminal_detected').length ? (
+              <p className="text-sm text-muted-foreground">No terminal events detected.</p>
+            ) : null}
+          </div>
+        </GlassCard>
+
+        <GlassCard className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">Critical System Activities Monitor</h2>
+          <div className="space-y-2">
+            {securityTimeline
+              .filter((event) =>
+                ['usb_activity', 'screen_recording_detected', 'compression_tool_detected', 'process_activity'].includes(
+                  event.type
+                )
+              )
+              .slice(0, 16)
+              .map((event, idx) => (
+                <div key={`${event.type}-${idx}`} className="rounded-lg border border-border/20 bg-card/30 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-foreground">{event.type}</p>
+                    <SeverityBadge severity={event.severity as any} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">{event.time}</p>
+                  <p className="text-sm text-foreground">{event.process}</p>
+                </div>
+              ))}
+            {!securityTimeline.filter((event) =>
+              ['usb_activity', 'screen_recording_detected', 'compression_tool_detected', 'process_activity'].includes(
+                event.type
+              )
+            ).length ? <p className="text-sm text-muted-foreground">No critical activity events detected.</p> : null}
+          </div>
+        </GlassCard>
 
         <GlassCard className="p-6">
           <h2 className="text-lg font-semibold text-foreground mb-4">Clipboard Risk Indicators</h2>

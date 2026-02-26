@@ -412,6 +412,69 @@ router.get("/:employeeId/sessions", adminAuthMiddleware, async (req, res) => {
   }
 });
 
+// Get employee security events (desktop agent + security telemetry)
+router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const { limit = 50 } = req.query;
+    const limitNum = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+
+    const events = await Event.find({
+      user_id: employeeId,
+      event_type: {
+        $in: [
+          "agent_telemetry",
+          "terminal_detected",
+          "usb_activity",
+          "screen_recording_detected",
+          "compression_tool_detected",
+          "security_lock_state_changed",
+          "process_activity",
+        ],
+      },
+    })
+      .sort({ ts: -1 })
+      .limit(limitNum)
+      .lean();
+
+    const summary = {
+      total: events.length,
+      encryptedFiles:
+        events.filter((e) => e.event_type === "file_encrypted").length,
+      blockedAttempts:
+        events.filter(
+          (e) =>
+            e.event_type === "security_lock_state_changed" &&
+            String(e?.rule_signals?.[0]?.details?.state || e?.window_title || "").includes(
+              "LOCKED"
+            )
+        ).length,
+      terminalEvents: events.filter((e) => e.event_type === "terminal_detected").length,
+      usbEvents: events.filter((e) => e.event_type === "usb_activity").length,
+      policyState:
+        events.find((e) => e.event_type === "security_lock_state_changed")
+          ?.rule_signals?.[0]?.details?.state || "UNKNOWN",
+      lastUnlockTimestamp:
+        events.find(
+          (e) =>
+            e.event_type === "security_lock_state_changed" &&
+            e?.rule_signals?.[0]?.details?.state === "UNLOCKED"
+        )?.ts || null,
+    };
+
+    res.json({
+      success: true,
+      events,
+      summary,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch employee security events",
+    });
+  }
+});
+
 // Update employee settings
 router.put("/:employeeId/settings", adminAuthMiddleware, async (req, res) => {
   try {

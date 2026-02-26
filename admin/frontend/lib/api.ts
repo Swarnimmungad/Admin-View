@@ -267,6 +267,28 @@ export const adminApi = {
       }`
     )
   },
+
+  employeeSecurityEvents(employeeId: string, params: { limit?: number } = {}) {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    return adminRequest<{
+      success: boolean
+      events: Array<any>
+      summary: {
+        total: number
+        encryptedFiles: number
+        blockedAttempts: number
+        terminalEvents: number
+        usbEvents: number
+        policyState: string
+        lastUnlockTimestamp?: string | null
+      }
+    }>(
+      `/employees/${encodeURIComponent(employeeId)}/security-events${
+        query.toString() ? `?${query.toString()}` : ''
+      }`
+    )
+  },
 }
 
 

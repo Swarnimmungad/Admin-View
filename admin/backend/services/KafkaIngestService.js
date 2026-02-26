@@ -15,6 +15,8 @@ class KafkaIngestService {
       .map((b) => b.trim())
       .filter(Boolean);
     this.topic = process.env.ADMIN_KAFKA_TOPIC || "admin-activity-events";
+    this.securityTopic =
+      process.env.AGENT_TELEMETRY_TOPIC || "employee.security.events";
     this.groupId = process.env.ADMIN_KAFKA_GROUP_ID || "admin-activity-consumer";
     this.kafka = null;
     this.consumer = null;
@@ -41,6 +43,12 @@ class KafkaIngestService {
     this.consumer = this.kafka.consumer({ groupId: this.groupId });
     await this.consumer.connect();
     await this.consumer.subscribe({ topic: this.topic, fromBeginning: false });
+    if (this.securityTopic !== this.topic) {
+      await this.consumer.subscribe({
+        topic: this.securityTopic,
+        fromBeginning: false,
+      });
+    }
 
     await this.consumer.run({
       eachMessage: async ({ message }) => {
@@ -116,6 +124,71 @@ class KafkaIngestService {
               resourceType: "evidence",
               resourceId: artifact.artifactId,
             });
+          }
+
+          if (payload?.type === "agent_telemetry" && Array.isArray(payload?.events)) {
+            for (const eventItem of payload.events) {
+              const processName =
+                eventItem?.payload?.process_name ||
+                eventItem?.payload?.process ||
+                "";
+              const isTerminal = /cmd\.exe|powershell\.exe|wsl\.exe|bash|zsh|gnome-terminal|konsole|iterm|terminal/i.test(
+                processName
+              );
+              await Event.create({
+                event_id:
+                  eventItem?.event_id ||
+                  `${payload.employeeId || "emp"}:${Date.now()}:${Math.random()
+                    .toString(36)
+                    .slice(2, 7)}`,
+                org_id: payload.orgId || "default",
+                user_id: payload.employeeId || "unknown",
+                device_id: payload.deviceId || "unknown",
+                ts: eventItem?.timestamp ? new Date(eventItem.timestamp) : new Date(),
+                event_type: eventItem?.eventType || "agent_telemetry",
+                severity: isTerminal ? "high" : eventItem?.payload?.risk_level || "medium",
+                app_name:
+                  eventItem?.payload?.app_name ||
+                  eventItem?.payload?.windowTitle ||
+                  "desktop-agent",
+                window_title: eventItem?.payload?.windowTitle || "",
+                process: {
+                  name: processName,
+                },
+                file_action: {
+                  op: eventItem?.payload?.file?.action || eventItem?.payload?.action || "",
+                  ext:
+                    eventItem?.payload?.file?.extension ||
+                    eventItem?.payload?.filetype ||
+                    "",
+                  path_hash:
+                    eventItem?.payload?.file?.path_hash || eventItem?.payload?.path_hash || "",
+                },
+                rule_signals: [
+                  ...(isTerminal
+                    ? [
+                        {
+                          code: "TERMINAL_DETECTED",
+                          severity: "high",
+                          details: { source: "agent", processName },
+                        },
+                      ]
+                    : []),
+                  ...(eventItem?.eventType === "security_lock_state_changed"
+                    ? [
+                        {
+                          code: "SECURITY_LOCK_STATE",
+                          severity: "medium",
+                          details: {
+                            state: eventItem?.payload?.state || "UNKNOWN",
+                            reason: eventItem?.payload?.reason || "",
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              });
+            }
           }
         } catch (error) {
           // ignore ingest errors
