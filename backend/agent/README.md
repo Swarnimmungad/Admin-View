@@ -48,3 +48,10 @@ See `backend/agent/security_config.json`:
 - Win32 clipboard listener (`WM_CLIPBOARDUPDATE`)
 - System process watcher (`psutil`/ETW)
 - Filesystem watcher for Desktop/Downloads/Documents
+
+## Auto token handoff from web login/register
+
+When the agent is running, it exposes local bootstrap endpoint:
+- `POST http://127.0.0.1:47821/bootstrap` with `{ "token": "<employee-jwt>" }`
+
+Employee web app now calls this automatically after successful login/register.

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.server
 import json
 import os
 import queue
@@ -21,6 +22,7 @@ import secrets
 import shutil
 import threading
 import time
+import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,6 +119,9 @@ class AuthClient:
 
     def invalidate(self) -> None:
         self.token = ""
+
+    def set_token(self, token: str) -> None:
+        self.token = token or ""
 
 
 class ConfigLoader:
@@ -440,9 +445,12 @@ class DesktopSecurityAgent:
         self.proc_monitor = ProcessMonitor(self.telemetry)
         self.watcher = ProtectedDirectoryWatcher(self.encryption, self.telemetry)
         self.running = False
+        self._bootstrap_server: Optional[http.server.HTTPServer] = None
+        self._bootstrap_thread: Optional[threading.Thread] = None
 
     def run(self) -> None:
         self.running = True
+        self.start_bootstrap_listener()
         next_monitoring_poll = 0.0
         next_encrypt_scan = 0.0
         next_process_heartbeat = 0.0
@@ -470,8 +478,67 @@ class DesktopSecurityAgent:
 
     def stop(self) -> None:
         self.running = False
+        if self._bootstrap_server:
+            self._bootstrap_server.shutdown()
+            self._bootstrap_server.server_close()
+            self._bootstrap_server = None
         self.policy._lockdown("agent_shutdown")
         self.telemetry.flush(self.policy.session_id)
+
+    def start_bootstrap_listener(self) -> None:
+        port = int(os.getenv("AGENT_BRIDGE_PORT", "47821"))
+        auth = self.auth
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _cors(self) -> None:
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+            def do_OPTIONS(self) -> None:
+                self.send_response(204)
+                self._cors()
+                self.end_headers()
+
+            def do_POST(self) -> None:  # noqa: N802
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path != "/bootstrap":
+                    self.send_response(404)
+                    self._cors()
+                    self.end_headers()
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    body = self.rfile.read(length) if length > 0 else b"{}"
+                    payload = json.loads(body.decode("utf-8", errors="ignore"))
+                    token = payload.get("token", "")
+                    if not token:
+                        self.send_response(400)
+                        self._cors()
+                        self.end_headers()
+                        self.wfile.write(b'{\"success\":false,\"message\":\"token required\"}')
+                        return
+                    auth.set_token(token)
+                    self.send_response(200)
+                    self._cors()
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(b'{\"success\":true}')
+                except Exception:
+                    self.send_response(500)
+                    self._cors()
+                    self.end_headers()
+
+            def log_message(self, _format: str, *_args: Any) -> None:
+                return
+
+        self._bootstrap_server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self._bootstrap_thread = threading.Thread(
+            target=self._bootstrap_server.serve_forever,
+            daemon=True,
+            name="agent-bridge-server",
+        )
+        self._bootstrap_thread.start()
 
 
 if __name__ == "__main__":
