@@ -83,6 +83,21 @@ class InngestWorkflowService {
         timestamp: new Date().toISOString(),
       });
     });
+
+    this.handlers.set("behavior.summary.requested", async (payload) => {
+      if (!global.adminKafkaService) return;
+      await global.adminKafkaService.publishActivity({
+        type: "ai_behavior_summary_requested",
+        payload: {
+          orgId: payload?.orgId || "default",
+          window: "last_30m",
+          note:
+            "Generate admin investigation narrative from sanitized signals only (no raw clipboard content or file paths).",
+          requestedAt: payload?.requestedAt || new Date().toISOString(),
+        },
+        timestamp: new Date().toISOString(),
+      });
+    });
   }
 
   async emit(name, data = {}) {

@@ -179,6 +179,18 @@ schedule("30 3 * * *", async () => {
   }
 });
 
+// 30-minute behavioral summary request for downstream AI narration
+schedule("*/30 * * * *", async () => {
+  try {
+    await global.workflowService?.emit("behavior.summary.requested", {
+      orgId: "default",
+      requestedAt: new Date().toISOString(),
+    });
+  } catch {
+    // non-fatal
+  }
+});
+
 // Socket.IO for real-time employee updates
 io.on("connection", (socket) => {
 
