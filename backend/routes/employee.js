@@ -1,6 +1,5 @@
 import { Router } from "express";
 import employee from "../middleware/auth.js";
-import { consentGuard } from "../middleware/consentGuard.js";
 
 import validation from "../middleware/validation.js";
 import EmployeeVisibleParameters from "../models/EmployeeVisibleParameters.js";
@@ -13,7 +12,7 @@ const { validateQueryParams, validateEmployeePreferences } = validation;
 const router = Router();
 
 // Get employee dashboard data (SAFE PARAMETERS ONLY)
-router.get("/dashboard", employeeAuth, consentGuard, async (req, res) => {
+router.get("/dashboard", employeeAuth, async (req, res) => {
   try {
 
     // Get latest safe parameters for this employee
@@ -135,7 +134,7 @@ router.get("/dashboard", employeeAuth, consentGuard, async (req, res) => {
 });
 
 // Visible parameter definitions + latest values for dynamic employee dashboard rendering
-router.get("/visible-parameters", employeeAuth, consentGuard, async (req, res) => {
+router.get("/visible-parameters", employeeAuth, async (req, res) => {
   try {
     const latestParams = await EmployeeVisibleParameters.findOne({
       employeeId: req.employee.employeeId,
@@ -177,6 +176,14 @@ router.get("/visible-parameters", employeeAuth, consentGuard, async (req, res) =
       avgFlightTimeMs: behavior.avgFlightTimeMs ?? null,
       typingRhythmScore: behavior.typingRhythmScore ?? null,
       focusScore: behavior.focusScore ?? null,
+      activeMs: behavior.activeMs ?? null,
+      idleMs: behavior.idleMs ?? null,
+      blurCount: behavior.blurCount ?? null,
+      focusCount: behavior.focusCount ?? null,
+      fileUploadCount: behavior.fileUploadCount ?? null,
+      downloadCount: behavior.downloadCount ?? null,
+      clipboardMetadata: behavior.clipboardMetadata ?? null,
+      recentFileEvents: behavior.recentFileEvents ?? null,
     };
 
     const items = visible.map((v) => ({

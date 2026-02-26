@@ -33,7 +33,9 @@ router.get("/status", employeeAuth, async (req, res) => {
       policyVersion: config?.consent?.policyVersion,
       consentRequired: config?.consent?.consent_required_for_login !== false,
       consentEnabled: !!consent?.consentEnabled,
+      consent: !!consent?.consentEnabled,
       scopes: consent?.scopes || { screenshots: false, webcam: false },
+      timestamp: new Date().toISOString(),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: "Consent status failed" });

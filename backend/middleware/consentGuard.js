@@ -68,7 +68,7 @@ export const consentGuard = async (req, res, next) => {
       }
       return res.status(403).json({
         success: false,
-        code: "CONSENT_REQUIRED",
+        code: "CONSENT_REVOKED",
         message: "Consent is required",
         policyVersion: config?.consent?.policyVersion,
       });

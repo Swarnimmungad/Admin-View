@@ -15,6 +15,14 @@ export const DEFAULT_VISIBLE_PARAMETERS = [
   { key: "avgFlightTimeMs", label: "Avg Flight Time", group: "behavior", unit: "ms" },
   { key: "typingRhythmScore", label: "Typing Rhythm", group: "behavior", unit: "ms" },
   { key: "focusScore", label: "Focus Score", group: "behavior", unit: "%" },
+  { key: "activeMs", label: "Active Time", group: "session", unit: "ms" },
+  { key: "idleMs", label: "Idle Time", group: "session", unit: "ms" },
+  { key: "blurCount", label: "Blur Events", group: "behavior", unit: "count" },
+  { key: "focusCount", label: "Focus Events", group: "behavior", unit: "count" },
+  { key: "fileUploadCount", label: "File Uploads", group: "file", unit: "count" },
+  { key: "downloadCount", label: "Downloads", group: "file", unit: "count" },
+  { key: "clipboardMetadata", label: "Clipboard Risk", group: "system", unit: "" },
+  { key: "recentFileEvents", label: "Recent File Events", group: "file", unit: "" },
 ];
 
 export async function getVisibleParameters(employeeId, role) {
@@ -60,4 +68,3 @@ export function filterBehaviorMetrics(incomingMetrics = {}, visibleKeys = []) {
   });
   return filtered;
 }
-

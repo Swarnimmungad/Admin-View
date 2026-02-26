@@ -107,6 +107,44 @@ router.post(
       const bool = (value, fallback = false) =>
         typeof value === "boolean" ? value : fallback;
       const arr = (value) => (Array.isArray(value) ? value : []);
+      const sanitizeClipboardMetadata = (value) => {
+        if (!value || typeof value !== "object") return null;
+        const hash = typeof value.hash === "string" ? value.hash.slice(0, 128) : "";
+        const length = num(value.length, 0);
+        const entropy = num(value.entropy, 0);
+        const classification =
+          typeof value.classification === "string"
+            ? value.classification.slice(0, 32)
+            : "normal";
+        const redactedPreview =
+          typeof value.redacted_preview === "string"
+            ? value.redacted_preview.slice(0, 64)
+            : "";
+        return {
+          hash,
+          length,
+          entropy,
+          classification,
+          redacted_preview: redactedPreview,
+          eventType:
+            typeof value.eventType === "string" ? value.eventType.slice(0, 16) : "paste",
+        };
+      };
+      const sanitizeRecentFiles = (value) =>
+        arr(value)
+          .slice(-20)
+          .map((item) => ({
+            action: typeof item?.action === "string" ? item.action.slice(0, 16) : "open",
+            filetype:
+              typeof item?.filetype === "string"
+                ? item.filetype.slice(0, 24)
+                : "unknown",
+            size_bucket:
+              typeof item?.size_bucket === "string"
+                ? item.size_bucket.slice(0, 24)
+                : "unknown",
+            timestamp: item?.timestamp ? new Date(item.timestamp) : new Date(),
+          }));
       const visibleKeys = await getVisibleParameterKeys(
         req.employee.employeeId,
         req.employee.role
@@ -153,6 +191,16 @@ router.post(
         avgFlightTimeMs: incomingBehavior.avgFlightTimeMs,
         typingRhythmScore: incomingBehavior.typingRhythmScore,
         focusScore: incomingBehavior.focusScore,
+        activeMs: incomingBehavior.activeMs,
+        idleMs: incomingBehavior.idleMs,
+        blurCount: incomingBehavior.blurCount,
+        focusCount: incomingBehavior.focusCount,
+        fileUploadCount: incomingBehavior.fileUploadCount,
+        downloadCount: incomingBehavior.downloadCount,
+        clipboardMetadata: sanitizeClipboardMetadata(
+          incomingBehavior.clipboardMetadata
+        ),
+        recentFileEvents: sanitizeRecentFiles(incomingBehavior.recentFileEvents),
       };
       const filteredBehavior = filterBehaviorMetrics(derivedBehavior, visibleKeys);
       Object.keys(derivedBehavior).forEach((key) => {
