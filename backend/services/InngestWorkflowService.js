@@ -40,6 +40,21 @@ class InngestWorkflowService {
       }
     });
 
+    this.handlers.set("policy.violation.detected", async (payload) => {
+      await this.emit("terminal.policy.violation", {
+        employeeId: payload?.employeeId,
+        sessionId: payload?.sessionId,
+        activeWindowTitle: payload?.violationType || "policy_violation",
+      });
+      if (global.adminKafkaService) {
+        await global.adminKafkaService.publishActivity({
+          type: "security_policy_violation",
+          payload,
+          timestamp: new Date().toISOString(),
+        });
+      }
+    });
+
     this.handlers.set("risk.score.updated", async (payload) => {
       const score = Number(payload?.itsScore || 0);
       if (!Number.isFinite(score) || score < this.riskThreshold) return;

@@ -20,6 +20,7 @@ import authRoutes from "./routes/auth.js";
 import employeeRoutes from "./routes/employee.js";
 import trackingRoutes from "./routes/tracking.js";
 import agentRoutes from "./routes/agentRoutes.js";
+import securityRoutes from "./routes/security.js";
 import internalSessionRoutes from "./routes/internalSession.js";
 import consentRoutes from "./routes/consent.js";
 import artifactRoutes from "./routes/artifacts.js";
@@ -217,6 +218,7 @@ app.use("/api/consent", consentRoutes);
 app.use("/api/artifacts", artifactRoutes);
 app.use("/api/analysis", artifactRoutes);
 app.use("/api/automation", automationRoutes);
+app.use("/api", securityRoutes);
 
 app.get("/health", (req, res) => {
   res.status(200).json({

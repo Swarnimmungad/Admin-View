@@ -174,6 +174,38 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
 
     await AgentTelemetry.insertMany(docs, { ordered: false });
 
+    const terminalEvents = docs.filter((doc) =>
+      ["terminal_detected", "process_activity"].includes(doc.eventType)
+    );
+    const criticalEvents = docs.filter((doc) =>
+      ["usb_activity", "screen_recording_detected", "compression_tool_detected"].includes(
+        doc.eventType
+      )
+    );
+
+    if (global.workflowService) {
+      if (terminalEvents.length > 0) {
+        await global.workflowService.emit("policy.violation.detected", {
+          orgId: req.employee?.orgId || "default",
+          employeeId: req.employee.employeeId,
+          sessionId: req.body?.sessionId || "",
+          source: "desktop-agent",
+          violationType: "terminal_detected",
+          count: terminalEvents.length,
+          timestamp: new Date().toISOString(),
+        });
+      }
+      if (criticalEvents.length > 0) {
+        await global.workflowService.emit("behavior.metrics.ingested", {
+          orgId: req.employee?.orgId || "default",
+          employeeId: req.employee.employeeId,
+          sessionId: req.body?.sessionId || "",
+          source: "desktop-agent",
+          criticalEvents: criticalEvents.map((event) => event.eventType),
+        });
+      }
+    }
+
     try {
       await global.adminKafkaService.publishActivity(
         {
@@ -183,7 +215,7 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
           events: docs,
           timestamp: new Date().toISOString(),
         },
-        process.env.AGENT_TELEMETRY_TOPIC || "employee.behavior.telemetry"
+        process.env.AGENT_TELEMETRY_TOPIC || "employee.security.events"
       );
     } catch (error) {
       console.warn(

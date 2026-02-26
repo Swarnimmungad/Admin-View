@@ -33,7 +33,14 @@
 }
 ```
 
-Expected: backend sanitizes clipboard text to metadata and publishes to topic `employee.behavior.telemetry`.
+Expected: backend sanitizes clipboard text to metadata and publishes to topic `employee.security.events`.
+
+5. `GET http://localhost:5000/api/monitoring/status` with employee JWT:
+   - Returns `{ session_active, consent, tracking_active }`.
+
+6. `GET http://localhost:5000/api/security/decryption-key` with employee JWT:
+   - Returns temporary `session_key` only if consent + active session + fresh heartbeat are valid.
+   - Returns `403 MONITORING_INACTIVE` otherwise.
 
 ## EmployeeVisibleParameter gating behavior
 - Employee frontend fetches `GET /api/employee/visible-parameters`.
@@ -45,3 +52,4 @@ Expected: backend sanitizes clipboard text to metadata and publishes to topic `e
 - Clipboard content is not persisted by default; only metadata/hashes are sent.
 - In-app file events are metadata-only.
 - Agent payload is sanitized server-side before storage.
+- Protected file paths are hashed (`path_hash`) and terminal events are metadata-only.
