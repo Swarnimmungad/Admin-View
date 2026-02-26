@@ -31,6 +31,16 @@ from typing import Any, Dict, Iterable, List, Optional
 import requests
 
 try:
+    import psutil  # type: ignore
+except Exception:  # pragma: no cover
+    psutil = None
+
+try:
+    import cv2  # type: ignore
+except Exception:  # pragma: no cover
+    cv2 = None
+
+try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 except Exception as exc:  # pragma: no cover
     raise RuntimeError(
@@ -40,14 +50,16 @@ except Exception as exc:  # pragma: no cover
 
 API_BASE = os.getenv("EMPLOYEE_API_BASE", "http://localhost:5000/api")
 EMPLOYEE_TOKEN = os.getenv("EMPLOYEE_TOKEN", "")
-EMPLOYEE_EMAIL = os.getenv("EMPLOYEE_EMAIL", "")
-EMPLOYEE_PASSWORD = os.getenv("EMPLOYEE_PASSWORD", "")
 DEVICE_ID = os.getenv("DEVICE_ID", "win-agent-dev")
 MONITORING_POLL_SEC = int(os.getenv("AGENT_MONITORING_POLL_SEC", "10"))
 CONSENT_POLL_SEC = int(os.getenv("AGENT_CONSENT_POLL_SEC", "60"))
 BATCH_SECONDS = int(os.getenv("AGENT_BATCH_SEC", "5"))
 SPOOL_FILE = Path(os.getenv("AGENT_SPOOL_FILE", "backend/agent/telemetry_spool.jsonl"))
 CONFIG_FILE = Path(os.getenv("AGENT_SECURITY_CONFIG", "backend/agent/security_config.json"))
+TOKEN_CACHE_FILE = Path(os.getenv("AGENT_TOKEN_CACHE_FILE", "backend/agent/agent_token_cache.json"))
+CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
+CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
+CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
 
 
 TERMINAL_NAMES = {
@@ -88,40 +100,99 @@ class TelemetryEvent:
 class AuthClient:
     def __init__(self) -> None:
         self.token = EMPLOYEE_TOKEN
-        self.email = EMPLOYEE_EMAIL
-        self.password = EMPLOYEE_PASSWORD
+        self.refresh_token = ""
+        self.token_expires_at = 0
+        self.waiting_for_token = not bool(self.token)
+        self._load_cache()
 
     def get_token(self) -> str:
         return self.token or ""
 
     def login_if_needed(self) -> bool:
-        if self.token:
+        now = int(time.time())
+        if self.token and self.token_expires_at - 30 > now:
             return True
-        if not self.email or not self.password:
-            return False
+        if self.refresh_token:
+            return self.refresh()
+        self.waiting_for_token = True
+        return False
+
+    def refresh(self) -> bool:
         try:
             response = requests.post(
-                f"{API_BASE}/auth/employee/login",
+                f"{API_BASE}/agent/refresh",
                 headers={"Content-Type": "application/json"},
-                data=json.dumps({"email": self.email, "password": self.password}),
+                data=json.dumps({"agent_refresh_token": self.refresh_token}),
                 timeout=8,
             )
             if response.status_code != 200:
                 return False
             payload = response.json()
-            token = payload.get("token")
+            token = payload.get("agent_token")
             if not token:
                 return False
             self.token = token
+            self.token_expires_at = int(time.time()) + int(payload.get("expires_in_sec", 900))
+            self.waiting_for_token = False
+            self._persist_cache()
             return True
         except Exception:
             return False
 
     def invalidate(self) -> None:
         self.token = ""
+        self.token_expires_at = 0
+        self.waiting_for_token = True
 
-    def set_token(self, token: str) -> None:
+    def set_token(
+        self,
+        token: str,
+        refresh_token: str = "",
+        expires_in_sec: int = 900,
+    ) -> None:
         self.token = token or ""
+        if refresh_token:
+            self.refresh_token = refresh_token
+        self.token_expires_at = int(time.time()) + max(60, int(expires_in_sec or 900))
+        self.waiting_for_token = not bool(self.token)
+        self._persist_cache()
+
+    def status(self) -> Dict[str, Any]:
+        return {
+            "has_token": bool(self.token),
+            "has_refresh_token": bool(self.refresh_token),
+            "token_expires_at": self.token_expires_at,
+            "waiting_for_token": self.waiting_for_token,
+        }
+
+    def _persist_cache(self) -> None:
+        if not self.token:
+            return
+        TOKEN_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        TOKEN_CACHE_FILE.write_text(
+            json.dumps(
+                {
+                    "token": self.token,
+                    "refresh_token": self.refresh_token,
+                    "token_expires_at": self.token_expires_at,
+                    "device_id": DEVICE_ID,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def _load_cache(self) -> None:
+        if not TOKEN_CACHE_FILE.exists():
+            return
+        try:
+            payload = json.loads(TOKEN_CACHE_FILE.read_text(encoding="utf-8"))
+            self.token = payload.get("token", "") or self.token
+            self.refresh_token = payload.get("refresh_token", "")
+            self.token_expires_at = int(payload.get("token_expires_at", 0) or 0)
+            self.waiting_for_token = not bool(self.token)
+        except Exception:
+            return
 
 
 class ConfigLoader:
@@ -224,7 +295,7 @@ class TelemetryClient:
     def enqueue(self, event: TelemetryEvent) -> None:
         self.pending.put(event.as_dict())
 
-    def flush(self, session_id: str) -> None:
+    def flush(self, session_id: str, capabilities: Optional[Dict[str, Any]] = None) -> None:
         if self.pending.empty():
             return
 
@@ -232,10 +303,19 @@ class TelemetryClient:
         while not self.pending.empty() and len(events) < 100:
             events.append(self.pending.get_nowait())
 
+        aggregates = {
+            "app_switches": sum(1 for evt in events if evt.get("eventType") == "app_switch"),
+            "terminal_opens": sum(1 for evt in events if evt.get("eventType") == "terminal_detected"),
+            "usb_events": sum(1 for evt in events if evt.get("eventType") == "usb_activity"),
+            "file_hits": sum(1 for evt in events if evt.get("eventType") in ("file_encrypted", "file_indicator")),
+            "camera_risk_events": sum(1 for evt in events if evt.get("eventType") == "camera_risk"),
+        }
         payload = {
             "sessionId": session_id,
             "deviceId": DEVICE_ID,
             "events": events,
+            "capabilities": capabilities or {},
+            "aggregates": aggregates,
         }
 
         try:
@@ -299,7 +379,7 @@ class PolicyEngine:
                 self._lockdown("auth_unavailable")
                 return
             resp = requests.get(
-                f"{API_BASE}/monitoring/status",
+                f"{API_BASE}/agent/policy",
                 headers=self._auth_headers(),
                 timeout=5,
             )
@@ -311,9 +391,9 @@ class PolicyEngine:
                 self._lockdown("monitoring_status_unavailable")
                 return
             data = resp.json()
-            self.session_active = bool(data.get("session_active"))
-            self.consent_active = bool(data.get("consent"))
-            self.monitoring_active = bool(data.get("tracking_active"))
+            self.session_active = bool(data.get("session_active", False))
+            self.consent_active = bool(data.get("consentEnabled", data.get("consent")))
+            self.monitoring_active = bool(data.get("tracking_active", False))
             self.session_id = data.get("sessionId") or self.session_id
 
             if self.session_active and self.consent_active and self.monitoring_active:
@@ -374,6 +454,9 @@ class PolicyEngine:
 class ProcessMonitor:
     def __init__(self, telemetry: TelemetryClient) -> None:
         self.telemetry = telemetry
+        self.previous_processes: set[str] = set()
+        self.last_foreground = ""
+        self.app_switch_count = 0
 
     def emit_process_event(self, process_name: str, event_type: str = "process_start") -> None:
         name = (process_name or "").lower()
@@ -407,6 +490,56 @@ class ProcessMonitor:
             )
         )
 
+    def poll_processes(self) -> None:
+        if psutil is None:
+            self.emit_process_event("explorer.exe", event_type="heartbeat")
+            return
+
+        current = set()
+        try:
+            for proc in psutil.process_iter(["name"]):
+                name = (proc.info.get("name") or "").strip()
+                if not name:
+                    continue
+                lower = name.lower()
+                current.add(lower)
+                if lower not in self.previous_processes:
+                    self.emit_process_event(name, event_type="process_start")
+            for proc_name in sorted(self.previous_processes - current):
+                self.emit_process_event(proc_name, event_type="process_stop")
+            self.previous_processes = current
+        except Exception:
+            return
+
+    def poll_foreground_app(self) -> None:
+        if psutil is None:
+            return
+        try:
+            candidates = [
+                proc.info.get("name", "")
+                for proc in psutil.process_iter(["name", "cpu_percent"])
+                if (proc.info.get("cpu_percent") or 0) > 0
+            ]
+            if not candidates:
+                return
+            active = str(candidates[0]).lower()
+            if active and active != self.last_foreground:
+                self.app_switch_count += 1
+                self.telemetry.enqueue(
+                    TelemetryEvent(
+                        "app_switch",
+                        {
+                            "from": self.last_foreground or "unknown",
+                            "to": active,
+                            "app_switch_count": self.app_switch_count,
+                            "risk_level": "low",
+                        },
+                    )
+                )
+                self.last_foreground = active
+        except Exception:
+            return
+
 
 class ProtectedDirectoryWatcher:
     def __init__(self, encryption: EncryptionEngine, telemetry: TelemetryClient) -> None:
@@ -435,6 +568,103 @@ class ProtectedDirectoryWatcher:
                     )
 
 
+class CameraRiskMonitor:
+    def __init__(self, telemetry: TelemetryClient) -> None:
+        self.telemetry = telemetry
+        self.enabled = False
+        self.permission_denied = False
+        self.capture = None
+        self.face_cascade = None
+        if cv2 is not None:
+            try:
+                cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+                self.face_cascade = cv2.CascadeClassifier(cascade_path)
+            except Exception:
+                self.face_cascade = None
+
+    def start(self) -> None:
+        if not CAMERA_ENABLED_DEFAULT or cv2 is None or self.enabled:
+            return
+        try:
+            self.capture = cv2.VideoCapture(0)
+            self.enabled = bool(self.capture and self.capture.isOpened())
+            self.permission_denied = not self.enabled
+        except Exception:
+            self.enabled = False
+            self.permission_denied = True
+
+    def stop(self) -> None:
+        self.enabled = False
+        if self.capture is not None:
+            try:
+                self.capture.release()
+            except Exception:
+                pass
+        self.capture = None
+
+    def capabilities(self) -> Dict[str, Any]:
+        return {
+            "camera_available": cv2 is not None,
+            "camera_enabled": self.enabled,
+            "camera_permission_denied": self.permission_denied,
+            "phone_detection_mode": "heuristic",
+            "biometric_identity": False,
+        }
+
+    def poll(self) -> None:
+        if not self.enabled or self.capture is None or cv2 is None:
+            return
+        ok, frame = self.capture.read()
+        if not ok or frame is None:
+            return
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = []
+        if self.face_cascade is not None:
+            faces = self.face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4)
+        face_count = len(faces) if faces is not None else 0
+        head_pose = {"yaw": 0.0, "pitch": 0.0, "roll": 0.0}
+        eye_gaze = "center"
+        phone_detected = False
+        phone_confidence = 0.0
+        if face_count > 0:
+            h, w = gray.shape
+            x, y, fw, fh = faces[0]
+            center_x = x + (fw / 2)
+            center_y = y + (fh / 2)
+            yaw = ((center_x / max(1, w)) - 0.5) * 60.0
+            pitch = ((center_y / max(1, h)) - 0.5) * 40.0
+            head_pose = {"yaw": round(yaw, 2), "pitch": round(pitch, 2), "roll": 0.0}
+            if yaw < -8:
+                eye_gaze = "left"
+            elif yaw > 8:
+                eye_gaze = "right"
+            else:
+                eye_gaze = "center"
+            # Heuristic-only phone-like object signal: dark rectangle area near lower frame.
+            roi = gray[int(h * 0.55) : h, int(w * 0.2) : int(w * 0.8)]
+            if roi.size > 0:
+                edges = cv2.Canny(roi, 50, 150)
+                rect_density = float(edges.mean()) / 255.0
+                phone_confidence = max(0.0, min(1.0, rect_density * 1.4))
+                phone_detected = phone_confidence > 0.35
+
+        motion_level = float(cv2.Laplacian(gray, cv2.CV_64F).var()) / 1000.0
+        self.telemetry.enqueue(
+            TelemetryEvent(
+                "camera_risk",
+                {
+                    "face_count": int(face_count),
+                    "phone_detected": bool(phone_detected),
+                    "phone_confidence": round(phone_confidence, 3),
+                    "head_pose": head_pose,
+                    "eye_gaze_direction": eye_gaze,
+                    "motion_level": round(max(0.0, motion_level), 4),
+                    "risk_level": "medium" if phone_detected else "low",
+                },
+            )
+        )
+
+
 class DesktopSecurityAgent:
     def __init__(self) -> None:
         cfg = ConfigLoader.load()
@@ -444,7 +674,9 @@ class DesktopSecurityAgent:
         self.policy = PolicyEngine(self.encryption, self.telemetry, self.auth)
         self.proc_monitor = ProcessMonitor(self.telemetry)
         self.watcher = ProtectedDirectoryWatcher(self.encryption, self.telemetry)
+        self.camera = CameraRiskMonitor(self.telemetry)
         self.running = False
+        self.capture_active = False
         self._bootstrap_server: Optional[http.server.HTTPServer] = None
         self._bootstrap_thread: Optional[threading.Thread] = None
 
@@ -454,12 +686,17 @@ class DesktopSecurityAgent:
         next_monitoring_poll = 0.0
         next_encrypt_scan = 0.0
         next_process_heartbeat = 0.0
+        next_camera_poll = 0.0
 
         while self.running:
             now = time.time()
 
             if now >= next_monitoring_poll:
                 self.policy.poll_monitoring_status()
+                if self.policy.consent_active and self.capture_active:
+                    self.camera.start()
+                else:
+                    self.camera.stop()
                 next_monitoring_poll = now + MONITORING_POLL_SEC
 
             if now >= next_encrypt_scan:
@@ -468,31 +705,54 @@ class DesktopSecurityAgent:
                 next_encrypt_scan = now + 3
 
             if now >= next_process_heartbeat:
-                # TODO: Replace with real process hooks (psutil + OS-specific events).
-                # Metadata-only simulation heartbeat event.
-                self.proc_monitor.emit_process_event("explorer.exe", event_type="heartbeat")
+                self.proc_monitor.poll_processes()
+                self.proc_monitor.poll_foreground_app()
                 next_process_heartbeat = now + 10
 
-            self.telemetry.flush(self.policy.session_id)
+            if now >= next_camera_poll:
+                if self.capture_active and self.policy.consent_active:
+                    self.camera.poll()
+                next_camera_poll = now + max(0.3, 1.0 / max(0.5, CAMERA_FPS))
+
+            self.telemetry.flush(
+                self.policy.session_id,
+                capabilities={
+                    "process_monitoring": psutil is not None,
+                    "foreground_app": psutil is not None,
+                    "usb_detection": False,
+                    **self.camera.capabilities(),
+                },
+            )
             time.sleep(0.2)
 
     def stop(self) -> None:
         self.running = False
+        self.capture_active = False
+        self.camera.stop()
         if self._bootstrap_server:
             self._bootstrap_server.shutdown()
             self._bootstrap_server.server_close()
             self._bootstrap_server = None
         self.policy._lockdown("agent_shutdown")
-        self.telemetry.flush(self.policy.session_id)
+        self.telemetry.flush(
+            self.policy.session_id,
+            capabilities={
+                "process_monitoring": psutil is not None,
+                "foreground_app": psutil is not None,
+                "usb_detection": False,
+                **self.camera.capabilities(),
+            },
+        )
 
     def start_bootstrap_listener(self) -> None:
-        port = int(os.getenv("AGENT_BRIDGE_PORT", "47821"))
+        port = CONTROL_PORT
         auth = self.auth
+        agent = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def _cors(self) -> None:
                 self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
             def do_OPTIONS(self) -> None:
@@ -500,30 +760,68 @@ class DesktopSecurityAgent:
                 self._cors()
                 self.end_headers()
 
+            def do_GET(self) -> None:  # noqa: N802
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path != "/status":
+                    self.send_response(404)
+                    self._cors()
+                    self.end_headers()
+                    return
+                body = json.dumps(
+                    {
+                        "success": True,
+                        "running": agent.running,
+                        "capture_active": agent.capture_active,
+                        "camera": agent.camera.capabilities(),
+                        "auth": auth.status(),
+                        "session_id": agent.policy.session_id,
+                        "lock_state": agent.policy.last_policy_state,
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
             def do_POST(self) -> None:  # noqa: N802
                 parsed = urllib.parse.urlparse(self.path)
-                if parsed.path != "/bootstrap":
+                if parsed.path not in ("/bootstrap", "/start", "/stop"):
                     self.send_response(404)
                     self._cors()
                     self.end_headers()
                     return
                 try:
+                    if parsed.path == "/stop":
+                        agent.capture_active = False
+                        agent.camera.stop()
+                        auth.invalidate()
+                        self.send_response(200)
+                        self._cors()
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        self.wfile.write(b'{"success":true,"state":"stopped"}')
+                        return
+
                     length = int(self.headers.get("Content-Length", "0"))
                     body = self.rfile.read(length) if length > 0 else b"{}"
                     payload = json.loads(body.decode("utf-8", errors="ignore"))
-                    token = payload.get("token", "")
+                    token = payload.get("agent_token") or payload.get("token", "")
+                    refresh_token = payload.get("agent_refresh_token", "")
+                    expires_in_sec = int(payload.get("expires_in_sec") or 900)
                     if not token:
                         self.send_response(400)
                         self._cors()
                         self.end_headers()
                         self.wfile.write(b'{\"success\":false,\"message\":\"token required\"}')
                         return
-                    auth.set_token(token)
+                    auth.set_token(token, refresh_token=refresh_token, expires_in_sec=expires_in_sec)
+                    agent.capture_active = True
                     self.send_response(200)
                     self._cors()
                     self.send_header("Content-Type", "application/json")
                     self.end_headers()
-                    self.wfile.write(b'{\"success\":true}')
+                    self.wfile.write(b'{\"success\":true,\"state\":\"started\"}')
                 except Exception:
                     self.send_response(500)
                     self._cors()
@@ -542,11 +840,6 @@ class DesktopSecurityAgent:
 
 
 if __name__ == "__main__":
-    if not EMPLOYEE_TOKEN and (not EMPLOYEE_EMAIL or not EMPLOYEE_PASSWORD):
-        raise RuntimeError(
-            "Provide EMPLOYEE_TOKEN or EMPLOYEE_EMAIL + EMPLOYEE_PASSWORD to run desktop agent"
-        )
-
     print("Starting Admin View Desktop Security Agent...")
     agent = DesktopSecurityAgent()
     try:
