@@ -673,6 +673,7 @@ class CameraRiskMonitor:
             "biometric_identity": False,
             "last_camera_error": self.last_error,
             "camera_status_reason": reason,
+            "camera_status_detail": self.last_error or reason,
         }
 
     def poll(self) -> None:
