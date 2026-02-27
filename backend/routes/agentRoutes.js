@@ -318,6 +318,37 @@ router.get("/policy", employeeAuth, async (req, res) => {
   }
 });
 
+router.post("/heartbeat", resolveAgentIdentity, async (req, res) => {
+  try {
+    const deviceId =
+      req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId || "";
+    const consent = await consentService.getConsent({
+      orgId: req.employee?.orgId || "default",
+      userId: req.employee?.employeeId,
+      deviceId,
+    });
+    if (!consent?.consentEnabled) {
+      return res.status(403).json({
+        success: false,
+        code: "CONSENT_REVOKED",
+        message: "Consent revoked",
+      });
+    }
+    return res.json({
+      success: true,
+      employeeId: req.employee?.employeeId,
+      deviceId,
+      ts: new Date().toISOString(),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      code: "AGENT_HEARTBEAT_ERROR",
+      message: "Agent heartbeat failed",
+    });
+  }
+});
+
 router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req, res) => {
   try {
     const deviceId =

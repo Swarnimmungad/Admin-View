@@ -217,6 +217,7 @@ app.use("/api/internal/session", internalSessionRoutes);
 app.use("/api/consent", consentRoutes);
 app.use("/api/artifacts", artifactRoutes);
 app.use("/api/analysis", artifactRoutes);
+app.use("/api/screencap", artifactRoutes);
 app.use("/api/automation", automationRoutes);
 app.use("/api", securityRoutes);
 

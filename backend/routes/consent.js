@@ -140,4 +140,52 @@ router.post("/disable", employeeAuth, async (req, res) => {
   }
 });
 
+router.post("/update", employeeAuth, async (req, res) => {
+  try {
+    const { deviceId, scopes } = req.body;
+    if (!deviceId) {
+      return res.status(400).json({
+        success: false,
+        message: "Device ID required",
+      });
+    }
+    const existing = await consentService.getConsent({
+      orgId: req.employee?.orgId || "default",
+      userId: req.employee?.employeeId,
+      deviceId,
+    });
+    if (!existing?.consentEnabled) {
+      return res.status(403).json({
+        success: false,
+        code: "CONSENT_REQUIRED",
+        message: "Enable consent before updating scopes",
+      });
+    }
+    const config = global.configStore?.get({
+      orgId: req.employee?.orgId,
+      groupId: req.employee?.department,
+      userId: req.employee?.employeeId,
+    });
+    const nextScopes = {
+      screenshots: Boolean(scopes?.screenshots),
+      webcam: Boolean(scopes?.webcam),
+    };
+    const consent = await consentService.upsertConsent({
+      orgId: req.employee?.orgId || "default",
+      userId: req.employee?.employeeId,
+      deviceId,
+      policyVersion: config?.consent?.policyVersion,
+      scopes: nextScopes,
+      enabled: true,
+      updatedBy: "employee",
+    });
+    return res.json({ success: true, consent });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Consent scope update failed",
+    });
+  }
+});
+
 export default router;

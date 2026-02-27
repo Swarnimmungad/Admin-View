@@ -68,7 +68,11 @@ const enqueueFrame = async (req, res) => {
     userId: req.employee?.employeeId,
     deviceId,
   });
-  if (!consent?.consentEnabled || !consent?.scopes?.screenshots) {
+  const screenshotsAllowed = Boolean(consent?.scopes?.screenshots);
+  const webcamAllowed = Boolean(consent?.scopes?.webcam);
+  const scopeAllowed =
+    normalizedCaptureType === "webcam" ? webcamAllowed : screenshotsAllowed;
+  if (!consent?.consentEnabled || !scopeAllowed) {
     fs.unlinkSync(req.file.path);
     return res.status(403).json({ success: false, code: "CONSENT_REQUIRED" });
   }
