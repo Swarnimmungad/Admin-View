@@ -59,6 +59,28 @@ Uninstall:
 powershell -ExecutionPolicy Bypass -File backend/agent/uninstall_autostart_windows.ps1
 ```
 
+## Autostart (macOS)
+Install:
+```bash
+bash backend/agent/install_autostart_macos.sh
+```
+
+Uninstall:
+```bash
+bash backend/agent/uninstall_autostart_macos.sh
+```
+
+## Autostart (Linux)
+Install:
+```bash
+bash backend/agent/install_autostart_linux.sh
+```
+
+Uninstall:
+```bash
+bash backend/agent/uninstall_autostart_linux.sh
+```
+
 ## Privacy guarantees
 - No keystroke content
 - No terminal command capture
