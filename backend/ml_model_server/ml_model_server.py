@@ -22,6 +22,12 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 logging.getLogger("kafka").setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
+LOG_LEVEL = os.getenv("LOG_LEVEL", "info").strip().lower()
+NOISY_EVENTS = {
+    "score_computed",
+    "kafka_event_scored",
+    "unknown_features_ignored",
+}
 
 app = Flask(__name__)
 
@@ -118,6 +124,8 @@ def _risk_level(score: float):
 
 
 def _json_log(event: str, **kwargs):
+    if LOG_LEVEL != "debug" and event in NOISY_EVENTS:
+        return
     payload = {"ts": datetime.utcnow().isoformat() + "Z", "event": event, **kwargs}
     logger.info(json.dumps(payload, default=str))
 
