@@ -340,6 +340,26 @@ class TelemetryClient:
         except Exception:
             self._spool(events)
 
+    def heartbeat(self, session_id: str) -> None:
+        try:
+            if not self.auth.login_if_needed():
+                return
+            payload = {
+                "sessionId": session_id,
+                "deviceId": DEVICE_ID,
+                "ts": datetime.now(timezone.utc).isoformat(),
+            }
+            resp = requests.post(
+                f"{API_BASE}/agent/heartbeat",
+                headers=self.headers(),
+                data=json.dumps(payload),
+                timeout=5,
+            )
+            if resp.status_code in (401, 403):
+                self.auth.invalidate()
+        except Exception:
+            return
+
     def _spool(self, events: List[Dict[str, Any]]) -> None:
         with self.spool_lock:
             SPOOL_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -367,6 +387,8 @@ class PolicyEngine:
         self.session_id = ""
         self.monitoring_active = False
         self.consent_active = False
+        self.camera_allowed = False
+        self.screen_allowed = False
         self.session_active = False
         self.last_policy_state = "LOCKED"
 
@@ -397,6 +419,9 @@ class PolicyEngine:
             self.session_active = bool(data.get("session_active", False))
             self.consent_active = bool(data.get("consentEnabled", data.get("consent")))
             self.monitoring_active = bool(data.get("tracking_active", False))
+            scopes = data.get("scopes") or {}
+            self.camera_allowed = bool(scopes.get("webcam", data.get("require_camera", False)))
+            self.screen_allowed = bool(scopes.get("screenshots", True))
             self.session_id = data.get("sessionId") or self.session_id
 
             if self.session_active and self.consent_active and self.monitoring_active:
@@ -576,6 +601,8 @@ class CameraRiskMonitor:
         self.telemetry = telemetry
         self.enabled = False
         self.permission_denied = False
+        self.camera_in_use = False
+        self.last_error = ""
         self.capture = None
         self.face_cascade = None
         if cv2 is not None:
@@ -588,13 +615,34 @@ class CameraRiskMonitor:
     def start(self) -> None:
         if not CAMERA_ENABLED_DEFAULT or cv2 is None or self.enabled:
             return
-        try:
-            self.capture = cv2.VideoCapture(0)
-            self.enabled = bool(self.capture and self.capture.isOpened())
-            self.permission_denied = not self.enabled
-        except Exception:
-            self.enabled = False
+        self.permission_denied = False
+        self.camera_in_use = False
+        self.last_error = ""
+        opened = False
+        attempts = [(0, None), (1, None)]
+        if os.name == "nt":
+            attempts.extend([(0, cv2.CAP_DSHOW), (1, cv2.CAP_DSHOW)])
+        for index, backend in attempts:
+            cap = None
+            try:
+                cap = cv2.VideoCapture(index) if backend is None else cv2.VideoCapture(index, backend)
+                if cap and cap.isOpened():
+                    self.capture = cap
+                    opened = True
+                    break
+                if cap is not None:
+                    cap.release()
+            except Exception as exc:
+                self.last_error = str(exc)
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
+        self.enabled = opened
+        if not opened:
             self.permission_denied = True
+            self.camera_in_use = True
 
     def stop(self) -> None:
         self.enabled = False
@@ -610,8 +658,10 @@ class CameraRiskMonitor:
             "camera_available": cv2 is not None,
             "camera_enabled": self.enabled,
             "camera_permission_denied": self.permission_denied,
+            "camera_in_use": self.camera_in_use,
             "phone_detection_mode": "heuristic",
             "biometric_identity": False,
+            "last_camera_error": self.last_error,
         }
 
     def poll(self) -> None:
@@ -689,6 +739,7 @@ class DesktopSecurityAgent:
         next_monitoring_poll = 0.0
         next_encrypt_scan = 0.0
         next_process_heartbeat = 0.0
+        next_agent_heartbeat = 0.0
         next_camera_poll = 0.0
 
         while self.running:
@@ -699,7 +750,7 @@ class DesktopSecurityAgent:
 
             if now >= next_monitoring_poll:
                 self.policy.poll_monitoring_status()
-                if self.policy.consent_active and self.capture_active:
+                if self.policy.consent_active and self.policy.camera_allowed and self.capture_active:
                     self.camera.start()
                 else:
                     self.camera.stop()
@@ -715,8 +766,13 @@ class DesktopSecurityAgent:
                 self.proc_monitor.poll_foreground_app()
                 next_process_heartbeat = now + 10
 
+            if now >= next_agent_heartbeat:
+                if self.capture_active:
+                    self.telemetry.heartbeat(self.policy.session_id)
+                next_agent_heartbeat = now + 10
+
             if now >= next_camera_poll:
-                if self.capture_active and self.policy.consent_active:
+                if self.capture_active and self.policy.consent_active and self.policy.camera_allowed:
                     self.camera.poll()
                 next_camera_poll = now + max(0.3, 1.0 / max(0.5, CAMERA_FPS))
 
@@ -778,6 +834,9 @@ class DesktopSecurityAgent:
                         "success": True,
                         "running": agent.running,
                         "capture_active": agent.capture_active,
+                        "consent_active": agent.policy.consent_active,
+                        "camera_allowed": agent.policy.camera_allowed,
+                        "screen_allowed": agent.policy.screen_allowed,
                         "camera": agent.camera.capabilities(),
                         "auth": auth.status(),
                         "session_id": agent.policy.session_id,
@@ -823,6 +882,8 @@ class DesktopSecurityAgent:
                         return
                     auth.set_token(token, refresh_token=refresh_token, expires_in_sec=expires_in_sec)
                     agent.capture_active = True
+                    if agent.policy.consent_active and agent.policy.camera_allowed:
+                        agent.camera.start()
                     self.send_response(200)
                     self._cors()
                     self.send_header("Content-Type", "application/json")
