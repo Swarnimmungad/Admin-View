@@ -108,9 +108,11 @@ class AuthClient:
     def get_token(self) -> str:
         return self.token or ""
 
+    def has_valid_token(self) -> bool:
+        return bool(self.token) and (self.token_expires_at - 30 > int(time.time()))
+
     def login_if_needed(self) -> bool:
-        now = int(time.time())
-        if self.token and self.token_expires_at - 30 > now:
+        if self.has_valid_token():
             return True
         if self.refresh_token:
             return self.refresh()
@@ -160,6 +162,7 @@ class AuthClient:
     def status(self) -> Dict[str, Any]:
         return {
             "has_token": bool(self.token),
+            "has_valid_token": self.has_valid_token(),
             "has_refresh_token": bool(self.refresh_token),
             "token_expires_at": self.token_expires_at,
             "waiting_for_token": self.waiting_for_token,
@@ -676,7 +679,7 @@ class DesktopSecurityAgent:
         self.watcher = ProtectedDirectoryWatcher(self.encryption, self.telemetry)
         self.camera = CameraRiskMonitor(self.telemetry)
         self.running = False
-        self.capture_active = False
+        self.capture_active = self.auth.has_valid_token()
         self._bootstrap_server: Optional[http.server.HTTPServer] = None
         self._bootstrap_thread: Optional[threading.Thread] = None
 
@@ -690,6 +693,9 @@ class DesktopSecurityAgent:
 
         while self.running:
             now = time.time()
+
+            if not self.capture_active and self.auth.has_valid_token():
+                self.capture_active = True
 
             if now >= next_monitoring_poll:
                 self.policy.poll_monitoring_status()
