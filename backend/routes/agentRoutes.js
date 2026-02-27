@@ -5,6 +5,7 @@ import employee from "../middleware/auth.js";
 import { secureLogin } from "../services/agentAuthService.js";
 import ConsentService from "../services/ConsentService.js";
 import AgentTelemetry from "../models/AgentTelemetry.js";
+import AgentBootstrapToken from "../models/AgentBootstrapToken.js";
 import Employee from "../models/Employee.js";
 import Session from "../models/Session.js";
 import { getVisibleParameters } from "../services/visibleParamsService.js";
@@ -15,8 +16,13 @@ const { sign, verify } = pkg;
 const consentService = new ConsentService();
 const AGENT_TOKEN_TTL_SEC = Number(process.env.AGENT_TOKEN_TTL_SEC || 900);
 const AGENT_REFRESH_TTL_SEC = Number(process.env.AGENT_REFRESH_TTL_SEC || 86400);
+const AGENT_BOOTSTRAP_WINDOW_SEC = Number(process.env.AGENT_BOOTSTRAP_WINDOW_SEC || 60);
+const AGENT_BOOTSTRAP_MAX_NEW_TOKENS = Number(
+  process.env.AGENT_BOOTSTRAP_MAX_NEW_TOKENS || 10
+);
 const AGENT_JWT_SECRET = process.env.JWT_SECRET;
 const AGENT_TOKEN_ISSUER = "adminview-agent-bootstrap";
+const bootstrapRateMap = new Map();
 
 const piiRegex = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const credentialRegex =
@@ -25,6 +31,23 @@ const codeRegex = /(function\s+\w+|class\s+\w+|const\s+\w+\s*=|import\s+.+from)/
 
 const sha256 = (value = "") =>
   crypto.createHash("sha256").update(String(value)).digest("hex");
+
+const rateLimitBootstrap = (key) => {
+  const now = Date.now();
+  const windowMs = AGENT_BOOTSTRAP_WINDOW_SEC * 1000;
+  const current = bootstrapRateMap.get(key);
+  if (!current || now - current.windowStart > windowMs) {
+    bootstrapRateMap.set(key, { count: 1, windowStart: now });
+    return { limited: false, retryAfterSec: 0 };
+  }
+  current.count += 1;
+  bootstrapRateMap.set(key, current);
+  if (current.count <= AGENT_BOOTSTRAP_MAX_NEW_TOKENS) {
+    return { limited: false, retryAfterSec: 0 };
+  }
+  const retryAfterSec = Math.max(1, Math.ceil((current.windowStart + windowMs - now) / 1000));
+  return { limited: true, retryAfterSec };
+};
 
 const redactPreview = (text = "") => {
   if (!text) return "";
@@ -222,6 +245,8 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
   try {
     const deviceId =
       req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId || "";
+    const employeeId = req.employee.employeeId;
+    const cacheKey = `${employeeId}:${deviceId}`;
 
     const claims = buildAgentClaims(req.employee, deviceId);
     const policy = await buildPolicy({ employee: req.employee, deviceId });
@@ -233,8 +258,76 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
       });
     }
 
+    const now = new Date();
+    const cached = await AgentBootstrapToken.findOne({
+      employeeId,
+      deviceId,
+      expiresAt: { $gt: now },
+    })
+      .sort({ expiresAt: -1 })
+      .lean();
+    if (cached?.agentToken) {
+      const ttlSec = Math.max(1, Math.floor((new Date(cached.expiresAt).getTime() - Date.now()) / 1000));
+      console.info(
+        JSON.stringify({
+          level: "info",
+          service: "employee-backend",
+          event: "agent_bootstrap_cache_hit",
+          employeeId,
+          deviceId,
+        })
+      );
+      return res.json({
+        success: true,
+        agent_token: cached.agentToken,
+        agent_refresh_token: "",
+        expires_in_sec: ttlSec,
+        issued_at_epoch: nowEpoch(),
+        employeeId,
+        deviceId,
+        issued_from_cache: true,
+        device_policy: policy,
+      });
+    }
+
+    const rate = rateLimitBootstrap(cacheKey);
+    if (rate.limited) {
+      res.setHeader("Retry-After", String(rate.retryAfterSec));
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          service: "employee-backend",
+          event: "agent_bootstrap_rate_limited",
+          key: cacheKey,
+          retryAfterSec: rate.retryAfterSec,
+        })
+      );
+      return res.status(429).json({
+        success: false,
+        code: "RATE_LIMITED",
+        message: "Too many bootstrap attempts",
+      });
+    }
+
     const agent_token = signAgentToken(claims, AGENT_TOKEN_TTL_SEC);
     const agent_refresh_token = signRefreshToken(claims, AGENT_REFRESH_TTL_SEC);
+    const expiresAt = new Date(Date.now() + AGENT_TOKEN_TTL_SEC * 1000);
+    await AgentBootstrapToken.create({
+      employeeId,
+      deviceId,
+      agentToken: agent_token,
+      tokenHash: sha256(agent_token),
+      expiresAt,
+    });
+    console.info(
+      JSON.stringify({
+        level: "info",
+        service: "employee-backend",
+        event: "agent_bootstrap_token_issued",
+        employeeId,
+        deviceId,
+      })
+    );
 
     return res.json({
       success: true,
@@ -242,7 +335,9 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
       agent_refresh_token,
       expires_in_sec: AGENT_TOKEN_TTL_SEC,
       issued_at_epoch: nowEpoch(),
-      employeeId: req.employee.employeeId,
+      employeeId,
+      deviceId,
+      issued_from_cache: false,
       device_policy: policy,
     });
   } catch (error) {
