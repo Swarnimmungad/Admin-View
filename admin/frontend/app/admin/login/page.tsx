@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Lock, Mail, AlertCircle } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { MAIN_WEBSITE_URL } from '@/lib/urls'
+import { SecurityLogo } from '@/components/security-logo'
 
 export default function LoginPage() {
   const router = useNavigate()
@@ -59,7 +60,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/20 mb-4">
-            <span className="text-2xl font-bold text-primary">AV</span>
+            <SecurityLogo className="w-10 h-10" />
           </div>
           <h1 className="text-3xl font-bold text-foreground">Admin View</h1>
           <p className="text-muted-foreground mt-2">

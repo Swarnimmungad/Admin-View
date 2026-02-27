@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { MAIN_WEBSITE_URL } from '@/lib/urls'
+import { SecurityLogo } from '@/components/security-logo'
 
 interface AppShellProps {
   children: React.ReactNode
@@ -70,9 +71,7 @@ export function AppShell({ children }: AppShellProps) {
         )}
       >
         <div className="p-4 flex items-center justify-center border-b border-border/40">
-          <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center text-primary font-bold text-lg">
-            AV
-          </div>
+          <SecurityLogo className="w-10 h-10" />
         </div>
 
         <nav className="flex-1 p-4 space-y-2">
