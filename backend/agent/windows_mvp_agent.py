@@ -654,6 +654,16 @@ class CameraRiskMonitor:
         self.capture = None
 
     def capabilities(self) -> Dict[str, Any]:
+        if self.enabled:
+            reason = "camera_active"
+        elif self.permission_denied:
+            reason = "permission_denied_or_unavailable"
+        elif self.camera_in_use:
+            reason = "camera_busy"
+        elif self.last_error:
+            reason = self.last_error
+        else:
+            reason = "camera_inactive"
         return {
             "camera_available": cv2 is not None,
             "camera_enabled": self.enabled,
@@ -662,6 +672,7 @@ class CameraRiskMonitor:
             "phone_detection_mode": "heuristic",
             "biometric_identity": False,
             "last_camera_error": self.last_error,
+            "camera_status_reason": reason,
         }
 
     def poll(self) -> None:
@@ -730,6 +741,7 @@ class DesktopSecurityAgent:
         self.camera = CameraRiskMonitor(self.telemetry)
         self.running = False
         self.capture_active = self.auth.has_valid_token()
+        self.last_start_ts = ""
         self._bootstrap_server: Optional[http.server.HTTPServer] = None
         self._bootstrap_thread: Optional[threading.Thread] = None
 
@@ -841,6 +853,7 @@ class DesktopSecurityAgent:
                         "auth": auth.status(),
                         "session_id": agent.policy.session_id,
                         "lock_state": agent.policy.last_policy_state,
+                        "last_start_ts": agent.last_start_ts,
                     }
                 ).encode("utf-8")
                 self.send_response(200)
@@ -880,8 +893,17 @@ class DesktopSecurityAgent:
                         self.end_headers()
                         self.wfile.write(b'{\"success\":false,\"message\":\"token required\"}')
                         return
+                    if auth.get_token() == token and agent.capture_active:
+                        self.send_response(200)
+                        self._cors()
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        self.wfile.write(b'{\"success\":true,\"state\":\"started\",\"duplicate\":true}')
+                        return
                     auth.set_token(token, refresh_token=refresh_token, expires_in_sec=expires_in_sec)
                     agent.capture_active = True
+                    agent.last_start_ts = datetime.now(timezone.utc).isoformat()
+                    agent.policy.poll_monitoring_status()
                     if agent.policy.consent_active and agent.policy.camera_allowed:
                         agent.camera.start()
                     self.send_response(200)
