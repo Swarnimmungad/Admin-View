@@ -20,6 +20,7 @@ import queue
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import urllib.parse
@@ -81,6 +82,28 @@ COMPRESSION_TOOLS = {"7z.exe", "winrar.exe", "rar.exe", "zip.exe"}
 PII_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
 TOKEN_RE = re.compile(r"[A-Za-z0-9-_]{20,}")
 NUMBER_RE = re.compile(r"\b\d{6,}\b")
+
+
+def _resolve_protected_paths(configured_paths: Iterable[str]) -> List[str]:
+    paths = [str(path) for path in configured_paths if str(path).strip()]
+    if os.name == "nt":
+        win_paths = [
+            path
+            for path in paths
+            if (":" in path and "\\" in path) or path.startswith("\\\\")
+        ]
+        if win_paths:
+            return win_paths
+        return [r"C:\AdminViewProtected"]
+    if sys.platform == "darwin":
+        mac_paths = [path for path in paths if path.startswith("/Users/")]
+        if mac_paths:
+            return mac_paths
+        return ["/Users/Shared/AdminViewProtected/"]
+    linux_paths = [path for path in paths if path.startswith("/")]
+    if linux_paths:
+        return linux_paths
+    return ["/opt/adminview/protected/"]
 
 
 @dataclass
@@ -604,24 +627,50 @@ class ProtectedDirectoryWatcher:
 
     def scan_and_encrypt(self) -> None:
         for protected in self.encryption.protected_paths:
-            if not protected.exists():
-                protected.mkdir(parents=True, exist_ok=True)
-            for file_path in protected.rglob("*"):
-                if not file_path.is_file() or file_path.suffix == ".avenc":
-                    continue
-                out_path = self.encryption.encrypt_file(file_path)
-                if out_path:
-                    self.telemetry.enqueue(
-                        TelemetryEvent(
-                            "file_encrypted",
-                            {
-                                "path_hash": hashlib.sha256(str(file_path).encode("utf-8", errors="ignore")).hexdigest(),
-                                "filetype": file_path.suffix.lower() or "unknown",
-                                "encrypted_name": out_path.name,
-                                "risk_level": "medium",
-                            },
-                        )
+            try:
+                if not protected.exists():
+                    protected.mkdir(parents=True, exist_ok=True)
+            except (PermissionError, FileNotFoundError):
+                self.telemetry.enqueue(
+                    TelemetryEvent(
+                        "file_monitor_path_unavailable",
+                        {
+                            "path": str(protected),
+                            "reason": "permission_denied_or_missing_parent",
+                            "risk_level": "low",
+                        },
                     )
+                )
+                continue
+
+            try:
+                for file_path in protected.rglob("*"):
+                    if not file_path.is_file() or file_path.suffix == ".avenc":
+                        continue
+                    out_path = self.encryption.encrypt_file(file_path)
+                    if out_path:
+                        self.telemetry.enqueue(
+                            TelemetryEvent(
+                                "file_encrypted",
+                                {
+                                    "path_hash": hashlib.sha256(str(file_path).encode("utf-8", errors="ignore")).hexdigest(),
+                                    "filetype": file_path.suffix.lower() or "unknown",
+                                    "encrypted_name": out_path.name,
+                                    "risk_level": "medium",
+                                },
+                            )
+                        )
+            except PermissionError:
+                self.telemetry.enqueue(
+                    TelemetryEvent(
+                        "file_monitor_path_unavailable",
+                        {
+                            "path": str(protected),
+                            "reason": "permission_denied_during_scan",
+                            "risk_level": "low",
+                        },
+                    )
+                )
 
 
 class CameraRiskMonitor:
@@ -761,8 +810,11 @@ class CameraRiskMonitor:
 class DesktopSecurityAgent:
     def __init__(self) -> None:
         cfg = ConfigLoader.load()
+        protected_paths = _resolve_protected_paths(
+            cfg.get("protected_paths", [r"C:\\AdminViewProtected\\"])
+        )
         self.auth = AuthClient()
-        self.encryption = EncryptionEngine(cfg.get("protected_paths", [r"C:\\AdminViewProtected\\"]))
+        self.encryption = EncryptionEngine(protected_paths)
         self.telemetry = TelemetryClient(self.auth)
         self.policy = PolicyEngine(self.encryption, self.telemetry, self.auth)
         self.proc_monitor = ProcessMonitor(self.telemetry)
