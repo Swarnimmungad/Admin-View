@@ -102,7 +102,9 @@ class AuthClient:
         self.token = EMPLOYEE_TOKEN
         self.refresh_token = ""
         self.token_expires_at = 0
+        self.device_id = DEVICE_ID
         self.waiting_for_token = not bool(self.token)
+        self.last_token_error = ""
         self._load_cache()
 
     def get_token(self) -> str:
@@ -111,12 +113,20 @@ class AuthClient:
     def has_valid_token(self) -> bool:
         return bool(self.token) and (self.token_expires_at - 30 > int(time.time()))
 
+    def get_device_id(self) -> str:
+        return self.device_id or DEVICE_ID
+
+    def set_device_id(self, device_id: str) -> None:
+        if device_id:
+            self.device_id = device_id
+
     def login_if_needed(self) -> bool:
         if self.has_valid_token():
             return True
         if self.refresh_token:
             return self.refresh()
         self.waiting_for_token = True
+        self.last_token_error = "token_missing"
         return False
 
     def refresh(self) -> bool:
@@ -128,35 +138,44 @@ class AuthClient:
                 timeout=8,
             )
             if response.status_code != 200:
+                self.last_token_error = f"refresh_http_{response.status_code}"
                 return False
             payload = response.json()
             token = payload.get("agent_token")
             if not token:
+                self.last_token_error = "refresh_token_missing"
                 return False
             self.token = token
             self.token_expires_at = int(time.time()) + int(payload.get("expires_in_sec", 900))
             self.waiting_for_token = False
+            self.last_token_error = ""
             self._persist_cache()
             return True
-        except Exception:
+        except Exception as exc:
+            self.last_token_error = f"refresh_error:{exc}"
             return False
 
     def invalidate(self) -> None:
         self.token = ""
         self.token_expires_at = 0
         self.waiting_for_token = True
+        self.last_token_error = "token_invalidated"
 
     def set_token(
         self,
         token: str,
         refresh_token: str = "",
         expires_in_sec: int = 900,
+        device_id: str = "",
     ) -> None:
         self.token = token or ""
         if refresh_token:
             self.refresh_token = refresh_token
+        if device_id:
+            self.device_id = device_id
         self.token_expires_at = int(time.time()) + max(60, int(expires_in_sec or 900))
         self.waiting_for_token = not bool(self.token)
+        self.last_token_error = ""
         self._persist_cache()
 
     def status(self) -> Dict[str, Any]:
@@ -166,6 +185,8 @@ class AuthClient:
             "has_refresh_token": bool(self.refresh_token),
             "token_expires_at": self.token_expires_at,
             "waiting_for_token": self.waiting_for_token,
+            "last_token_error": self.last_token_error,
+            "device_id": self.get_device_id(),
         }
 
     def _persist_cache(self) -> None:
@@ -178,7 +199,7 @@ class AuthClient:
                     "token": self.token,
                     "refresh_token": self.refresh_token,
                     "token_expires_at": self.token_expires_at,
-                    "device_id": DEVICE_ID,
+                    "device_id": self.get_device_id(),
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 }
             ),
@@ -193,6 +214,7 @@ class AuthClient:
             self.token = payload.get("token", "") or self.token
             self.refresh_token = payload.get("refresh_token", "")
             self.token_expires_at = int(payload.get("token_expires_at", 0) or 0)
+            self.device_id = payload.get("device_id", self.device_id)
             self.waiting_for_token = not bool(self.token)
         except Exception:
             return
@@ -291,7 +313,7 @@ class TelemetryClient:
     def headers(self) -> Dict[str, str]:
         return {
             "Authorization": f"Bearer {self.auth.get_token()}",
-            "X-Device-Id": DEVICE_ID,
+            "X-Device-Id": self.auth.get_device_id(),
             "Content-Type": "application/json",
         }
 
@@ -315,7 +337,7 @@ class TelemetryClient:
         }
         payload = {
             "sessionId": session_id,
-            "deviceId": DEVICE_ID,
+            "deviceId": self.auth.get_device_id(),
             "events": events,
             "capabilities": capabilities or {},
             "aggregates": aggregates,
@@ -346,7 +368,7 @@ class TelemetryClient:
                 return
             payload = {
                 "sessionId": session_id,
-                "deviceId": DEVICE_ID,
+                "deviceId": self.auth.get_device_id(),
                 "ts": datetime.now(timezone.utc).isoformat(),
             }
             resp = requests.post(
@@ -391,11 +413,13 @@ class PolicyEngine:
         self.screen_allowed = False
         self.session_active = False
         self.last_policy_state = "LOCKED"
+        self.last_policy_fetch_ts = ""
+        self.last_policy_fetch_error = ""
 
     def _auth_headers(self) -> Dict[str, str]:
         return {
             "Authorization": f"Bearer {self.auth.get_token()}",
-            "X-Device-Id": DEVICE_ID,
+            "X-Device-Id": self.auth.get_device_id(),
         }
 
     def poll_monitoring_status(self) -> None:
@@ -416,6 +440,8 @@ class PolicyEngine:
                 self._lockdown("monitoring_status_unavailable")
                 return
             data = resp.json()
+            self.last_policy_fetch_ts = datetime.now(timezone.utc).isoformat()
+            self.last_policy_fetch_error = ""
             self.session_active = bool(data.get("session_active", False))
             self.consent_active = bool(data.get("consentEnabled", data.get("consent")))
             self.monitoring_active = bool(data.get("tracking_active", False))
@@ -429,6 +455,8 @@ class PolicyEngine:
             else:
                 self._lockdown("monitoring_inactive")
         except Exception:
+            self.last_policy_fetch_ts = datetime.now(timezone.utc).isoformat()
+            self.last_policy_fetch_error = "monitoring_poll_error"
             self._lockdown("monitoring_poll_error")
 
     def _unlock(self) -> None:
@@ -855,6 +883,14 @@ class DesktopSecurityAgent:
                         "session_id": agent.policy.session_id,
                         "lock_state": agent.policy.last_policy_state,
                         "last_start_ts": agent.last_start_ts,
+                        "last_policy_fetch_ts": agent.policy.last_policy_fetch_ts,
+                        "last_policy_fetch_error": agent.policy.last_policy_fetch_error,
+                        "policy": {
+                            "deviceId_used": auth.get_device_id(),
+                            "consent_active": agent.policy.consent_active,
+                            "camera_allowed": agent.policy.camera_allowed,
+                            "screen_allowed": agent.policy.screen_allowed,
+                        },
                     }
                 ).encode("utf-8")
                 self.send_response(200)
@@ -888,6 +924,7 @@ class DesktopSecurityAgent:
                     token = payload.get("agent_token") or payload.get("token", "")
                     refresh_token = payload.get("agent_refresh_token", "")
                     expires_in_sec = int(payload.get("expires_in_sec") or 900)
+                    start_device_id = payload.get("deviceId") or payload.get("device_id") or ""
                     if not token:
                         self.send_response(400)
                         self._cors()
@@ -901,10 +938,21 @@ class DesktopSecurityAgent:
                         self.end_headers()
                         self.wfile.write(b'{\"success\":true,\"state\":\"started\",\"duplicate\":true}')
                         return
-                    auth.set_token(token, refresh_token=refresh_token, expires_in_sec=expires_in_sec)
+                    if start_device_id:
+                        auth.set_device_id(start_device_id)
+                    auth.set_token(
+                        token,
+                        refresh_token=refresh_token,
+                        expires_in_sec=expires_in_sec,
+                        device_id=start_device_id,
+                    )
                     agent.capture_active = True
                     agent.last_start_ts = datetime.now(timezone.utc).isoformat()
                     agent.policy.poll_monitoring_status()
+                    if agent.policy.consent_active and agent.policy.monitoring_active:
+                        agent.capture_active = True
+                    else:
+                        agent.capture_active = False
                     if agent.policy.consent_active and agent.policy.camera_allowed:
                         agent.camera.start()
                     self.send_response(200)
