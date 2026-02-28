@@ -20,7 +20,6 @@ const AGENT_BOOTSTRAP_WINDOW_SEC = Number(process.env.AGENT_BOOTSTRAP_WINDOW_SEC
 const AGENT_BOOTSTRAP_MAX_NEW_TOKENS = Number(
   process.env.AGENT_BOOTSTRAP_MAX_NEW_TOKENS || 10
 );
-const AGENT_JWT_SECRET = process.env.JWT_SECRET;
 const AGENT_TOKEN_ISSUER = "adminview-agent-bootstrap";
 const bootstrapRateMap = new Map();
 
@@ -97,6 +96,8 @@ const sanitizePayload = (payload = {}) => {
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 
+const getAgentJwtSecret = () => process.env.JWT_SECRET || "";
+
 const buildAgentClaims = (employeeRecord, deviceId = "") => ({
   id: employeeRecord._id.toString(),
   employeeId: employeeRecord.employeeId,
@@ -108,13 +109,13 @@ const buildAgentClaims = (employeeRecord, deviceId = "") => ({
 });
 
 const signAgentToken = (claims, ttlSec) =>
-  sign(claims, AGENT_JWT_SECRET, {
+  sign(claims, getAgentJwtSecret(), {
     expiresIn: `${Math.max(60, ttlSec)}s`,
     issuer: AGENT_TOKEN_ISSUER,
   });
 
 const signRefreshToken = (claims, ttlSec) =>
-  sign({ ...claims, tokenUse: "agent_refresh" }, AGENT_JWT_SECRET, {
+  sign({ ...claims, tokenUse: "agent_refresh" }, getAgentJwtSecret(), {
     expiresIn: `${Math.max(300, ttlSec)}s`,
     issuer: AGENT_TOKEN_ISSUER,
   });
@@ -126,7 +127,7 @@ const parseBearerToken = (req) => {
 };
 
 const decodeRefreshToken = (token) =>
-  verify(token, AGENT_JWT_SECRET, { issuer: AGENT_TOKEN_ISSUER });
+  verify(token, getAgentJwtSecret(), { issuer: AGENT_TOKEN_ISSUER });
 
 router.use((req, res, next) => {
   if (
@@ -272,6 +273,14 @@ router.post("/secure-login", secureLogin);
 
 router.post("/bootstrap", employeeAuth, async (req, res) => {
   try {
+    if (!getAgentJwtSecret()) {
+      return res.status(500).json({
+        success: false,
+        code: "AGENT_JWT_MISCONFIGURED",
+        error: "JWT secret is not configured",
+        debug: "Set JWT_SECRET in backend environment",
+      });
+    }
     if (!req.header("Authorization")) {
       return res.status(401).json({
         success: false,
@@ -411,6 +420,12 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
 
 router.post("/refresh", async (req, res) => {
   try {
+    if (!getAgentJwtSecret()) {
+      return res.status(500).json({
+        success: false,
+        code: "AGENT_JWT_MISCONFIGURED",
+      });
+    }
     const refreshToken = req.body?.agent_refresh_token || parseBearerToken(req);
     if (!refreshToken) {
       return res.status(400).json({
