@@ -128,6 +128,35 @@ const parseBearerToken = (req) => {
 const decodeRefreshToken = (token) =>
   verify(token, AGENT_JWT_SECRET, { issuer: AGENT_TOKEN_ISSUER });
 
+router.use((req, res, next) => {
+  if (
+    process.env.NODE_ENV !== "development" ||
+    !["/bootstrap", "/telemetry"].includes(req.path)
+  ) {
+    return next();
+  }
+  const startedAt = Date.now();
+  const authHeaderPresent = Boolean(req.header("Authorization"));
+  const requestedDeviceId = req.header("X-Device-Id") || req.body?.deviceId || "";
+  res.on("finish", () => {
+    console.info(
+      JSON.stringify({
+        level: "info",
+        service: "employee-backend",
+        event: "agent_route_debug",
+        method: req.method,
+        url: req.originalUrl,
+        deviceId: requestedDeviceId,
+        employeeId: req.employee?.employeeId || req.body?.employeeId || "",
+        authHeaderPresent,
+        statusCode: res.statusCode,
+        durationMs: Date.now() - startedAt,
+      })
+    );
+  });
+  return next();
+});
+
 const verifyAgentSignature = (req, res, next) => {
   const secret = process.env.AGENT_SHARED_SECRET || "";
   if (!secret) return next();
@@ -243,8 +272,24 @@ router.post("/secure-login", secureLogin);
 
 router.post("/bootstrap", employeeAuth, async (req, res) => {
   try {
+    if (!req.header("Authorization")) {
+      return res.status(401).json({
+        success: false,
+        code: "AUTH_HEADER_REQUIRED",
+        error: "Missing Authorization header",
+        debug: "Provide employee JWT in Authorization header",
+      });
+    }
     const deviceId =
       req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId || "";
+    if (!deviceId) {
+      return res.status(400).json({
+        success: false,
+        code: "DEVICE_ID_REQUIRED",
+        error: "Missing deviceId",
+        debug: "Provide deviceId in request body or X-Device-Id header",
+      });
+    }
     const employeeId = req.employee.employeeId;
     const cacheKey = `${employeeId}:${deviceId}`;
 
@@ -255,6 +300,7 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
         success: false,
         code: "CONSENT_REQUIRED",
         message: "Consent must be enabled before agent bootstrap",
+        debug: { employeeId, deviceId, consentEnabled: false },
       });
     }
 
@@ -287,6 +333,7 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
         deviceId,
         issued_from_cache: true,
         device_policy: policy,
+        debug: { employeeId, deviceId, cache: true },
       });
     }
 
@@ -306,6 +353,7 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
         success: false,
         code: "RATE_LIMITED",
         message: "Too many bootstrap attempts",
+        debug: { retryAfterSec: rate.retryAfterSec, key: cacheKey },
       });
     }
 
@@ -339,12 +387,15 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
       deviceId,
       issued_from_cache: false,
       device_policy: policy,
+      debug: { employeeId, deviceId, cache: false },
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
       code: "AGENT_BOOTSTRAP_FAILED",
       message: "Agent bootstrap failed",
+      error: error?.message || "unknown",
+      debug: "See server logs for details",
     });
   }
 });
