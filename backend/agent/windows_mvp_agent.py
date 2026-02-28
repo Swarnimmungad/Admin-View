@@ -61,6 +61,8 @@ TOKEN_CACHE_FILE = Path(os.getenv("AGENT_TOKEN_CACHE_FILE", "backend/agent/agent
 CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
 CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
+CAMERA_RETRY_BASE_SEC = int(os.getenv("AGENT_CAMERA_RETRY_BASE_SEC", "30"))
+CAMERA_RETRY_MAX_SEC = int(os.getenv("AGENT_CAMERA_RETRY_MAX_SEC", "300"))
 
 
 TERMINAL_NAMES = {
@@ -680,9 +682,16 @@ class CameraRiskMonitor:
         self.permission_denied = False
         self.camera_in_use = False
         self.last_error = ""
+        self.next_retry_ts = 0.0
+        self.retry_delay_sec = max(5, CAMERA_RETRY_BASE_SEC)
         self.capture = None
         self.face_cascade = None
         if cv2 is not None:
+            try:
+                if hasattr(cv2, "utils") and hasattr(cv2.utils, "logging"):
+                    cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
+            except Exception:
+                pass
             try:
                 cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
                 self.face_cascade = cv2.CascadeClassifier(cascade_path)
@@ -691,6 +700,9 @@ class CameraRiskMonitor:
 
     def start(self) -> None:
         if not CAMERA_ENABLED_DEFAULT or cv2 is None or self.enabled:
+            return
+        now = time.time()
+        if now < self.next_retry_ts:
             return
         self.permission_denied = False
         self.camera_in_use = False
@@ -720,6 +732,11 @@ class CameraRiskMonitor:
         if not opened:
             self.permission_denied = True
             self.camera_in_use = True
+            self.next_retry_ts = now + self.retry_delay_sec
+            self.retry_delay_sec = min(CAMERA_RETRY_MAX_SEC, self.retry_delay_sec * 2)
+        else:
+            self.next_retry_ts = 0.0
+            self.retry_delay_sec = max(5, CAMERA_RETRY_BASE_SEC)
 
     def stop(self) -> None:
         self.enabled = False
@@ -751,6 +768,7 @@ class CameraRiskMonitor:
             "last_camera_error": self.last_error,
             "camera_status_reason": reason,
             "camera_status_detail": self.last_error or reason,
+            "camera_next_retry_sec": max(0, int(self.next_retry_ts - time.time())),
         }
 
     def poll(self) -> None:
