@@ -390,6 +390,15 @@ router.post("/bootstrap", employeeAuth, async (req, res) => {
       debug: { employeeId, deviceId, cache: false },
     });
   } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        service: "employee-backend",
+        event: "agent_bootstrap_failed",
+        message: error?.message || "unknown",
+        stack: process.env.NODE_ENV === "development" ? error?.stack : undefined,
+      })
+    );
     return res.status(500).json({
       success: false,
       code: "AGENT_BOOTSTRAP_FAILED",
