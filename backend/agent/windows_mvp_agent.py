@@ -60,6 +60,7 @@ CONFIG_FILE = Path(os.getenv("AGENT_SECURITY_CONFIG", "backend/agent/security_co
 TOKEN_CACHE_FILE = Path(os.getenv("AGENT_TOKEN_CACHE_FILE", "backend/agent/agent_token_cache.json"))
 CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
 CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
+CAMERA_IN_AGENT = os.getenv("CAMERA_IN_AGENT", "false").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
 CAMERA_RETRY_BASE_SEC = int(os.getenv("AGENT_CAMERA_RETRY_BASE_SEC", "30"))
 CAMERA_RETRY_MAX_SEC = int(os.getenv("AGENT_CAMERA_RETRY_MAX_SEC", "300"))
@@ -861,7 +862,12 @@ class DesktopSecurityAgent:
 
             if now >= next_monitoring_poll:
                 self.policy.poll_monitoring_status()
-                if self.policy.consent_active and self.policy.camera_allowed and self.capture_active:
+                if (
+                    CAMERA_IN_AGENT
+                    and self.policy.consent_active
+                    and self.policy.camera_allowed
+                    and self.capture_active
+                ):
                     self.camera.start()
                 else:
                     self.camera.stop()
@@ -883,7 +889,12 @@ class DesktopSecurityAgent:
                 next_agent_heartbeat = now + 10
 
             if now >= next_camera_poll:
-                if self.capture_active and self.policy.consent_active and self.policy.camera_allowed:
+                if (
+                    CAMERA_IN_AGENT
+                    and self.capture_active
+                    and self.policy.consent_active
+                    and self.policy.camera_allowed
+                ):
                     self.camera.poll()
                 next_camera_poll = now + max(0.3, 1.0 / max(0.5, CAMERA_FPS))
 
@@ -940,6 +951,9 @@ class DesktopSecurityAgent:
                     self._cors()
                     self.end_headers()
                     return
+                camera_cap = agent.camera.capabilities()
+                if not CAMERA_IN_AGENT:
+                    camera_cap["camera_enabled"] = False
                 body = json.dumps(
                     {
                         "success": True,
@@ -948,7 +962,10 @@ class DesktopSecurityAgent:
                         "consent_active": agent.policy.consent_active,
                         "camera_allowed": agent.policy.camera_allowed,
                         "screen_allowed": agent.policy.screen_allowed,
-                        "camera": agent.camera.capabilities(),
+                        "camera": {
+                            **camera_cap,
+                            "camera_managed_by": "agent" if CAMERA_IN_AGENT else "camera-service",
+                        },
                         "auth": auth.status(),
                         "session_id": agent.policy.session_id,
                         "lock_state": agent.policy.last_policy_state,
@@ -1023,7 +1040,7 @@ class DesktopSecurityAgent:
                         agent.capture_active = True
                     else:
                         agent.capture_active = False
-                    if agent.policy.consent_active and agent.policy.camera_allowed:
+                    if CAMERA_IN_AGENT and agent.policy.consent_active and agent.policy.camera_allowed:
                         agent.camera.start()
                     self.send_response(200)
                     self._cors()
