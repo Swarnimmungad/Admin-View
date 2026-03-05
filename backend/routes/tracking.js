@@ -901,6 +901,12 @@ router.get("/screenshots/:type", employeeAuth, async (req, res) => {
 router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
   try {
     const sessionId = `session_${req.employee.employeeId}_${Date.now()}`;
+    const cameraAvailable = Boolean(req.body?.camera_available);
+    const cameraDisabledReason =
+      typeof req.body?.camera_disabled_reason === "string" &&
+      req.body.camera_disabled_reason.trim()
+        ? req.body.camera_disabled_reason.trim().slice(0, 64)
+        : "not_initialized";
 
     // End any existing active sessions
     await Session.updateMany(
@@ -927,6 +933,11 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
         browserInfo: req.body.browserInfo || {},
         operatingSystem: req.body.operatingSystem,
         deviceId: req.body.deviceId,
+      },
+      cameraAvailability: {
+        camera_available: cameraAvailable,
+        camera_disabled_reason: cameraAvailable ? "" : cameraDisabledReason,
+        lastUpdatedAt: new Date(),
       },
       location: {
         timezone: req.body.timezone || "UTC",
@@ -970,6 +981,7 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
         screenshotInterval: `${session.monitoringConfig.screenshotInterval} seconds`,
         heartbeatInterval: "30 seconds",
       },
+      camera: session.cameraAvailability,
     });
   } catch (error) {
     console.error("Error starting session:", error);

@@ -20,7 +20,6 @@ import authRoutes from "./routes/auth.js";
 import employeeRoutes from "./routes/employee.js";
 import trackingRoutes from "./routes/tracking.js";
 import agentRoutes from "./routes/agentRoutes.js";
-import cameraRoutes from "./routes/cameraRoutes.js";
 import securityRoutes from "./routes/security.js";
 import internalSessionRoutes from "./routes/internalSession.js";
 import consentRoutes from "./routes/consent.js";
@@ -112,7 +111,6 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 app.use("/api/agent", agentRoutes);
-app.use("/api/camera", cameraRoutes);
 app.use(sessionGuard);
 
 

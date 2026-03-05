@@ -38,6 +38,11 @@ const sessionSchema = new Schema(
       deviceId: String,
     },
     deviceId: String,
+    cameraAvailability: {
+      camera_available: { type: Boolean, default: false },
+      camera_disabled_reason: { type: String, default: "not_initialized" },
+      lastUpdatedAt: { type: Date, default: Date.now },
+    },
     keyboardEvents: [Schema.Types.Mixed],
     mouseEvents: [Schema.Types.Mixed],
 
