@@ -5,6 +5,12 @@ import AdminNotification from "../models/AdminNotification.js";
 import { forecastEmployeeRisk } from "./riskForecaster.js";
 import { securityLog } from "../utils/securityLogger.js";
 import { detectAnomalyClusters } from "./anomalyClustering.js";
+import {
+  sendClusterAlertEmail,
+  sendDriftAlertEmail,
+  sendForecastAlertEmail,
+  sendMoodAnomalyEmail,
+} from "./extendedAlertEmailService.js";
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-1.5-flash";
@@ -241,6 +247,22 @@ class InngestWorkflowService {
         });
         await this.emit("cluster/critical.detected", cluster);
       }
+    });
+
+    this.handlers.set("forecast/breach.predicted", async (payload) => {
+      await sendForecastAlertEmail(payload || {});
+    });
+
+    this.handlers.set("cluster/critical.detected", async (payload) => {
+      await sendClusterAlertEmail(payload || {});
+    });
+
+    this.handlers.set("drift/significant.detected", async (payload) => {
+      await sendDriftAlertEmail(payload || {});
+    });
+
+    this.handlers.set("mood/anomaly.detected", async (payload) => {
+      await sendMoodAnomalyEmail(payload || {});
     });
   }
 

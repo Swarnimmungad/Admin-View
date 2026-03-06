@@ -1019,6 +1019,14 @@ router.post("/mood", employeeAuth, async (req, res) => {
         data: { moodSignal, timestamp: timestamp || Date.now(), sessionId },
         priority: Number(moodSignal?.stressIndicator || 0) >= 0.9 ? "critical" : "high",
       });
+      if (global.workflowService) {
+        void global.workflowService.emit("mood/anomaly.detected", {
+          employeeId,
+          sessionId,
+          moodSignal,
+          timestamp: timestamp || Date.now(),
+        });
+      }
     }
 
     return res.status(200).json({ success: true });
