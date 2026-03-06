@@ -11,6 +11,8 @@ import Event from "../models/Event.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import { evaluateDlpRules } from "../services/dlpRuleEngine.js";
 import FullTrackingParameters from "../models/FullTrackingParameters.js";
+import WorkflowEvent from "../models/WorkflowEvent.js";
+import AdminNotification from "../models/AdminNotification.js";
 import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
 import {
   getVisibleParameterKeys,
@@ -20,6 +22,7 @@ import {
 const { validateTrackingData, validateFileUpload } = validation;
 const { employeeAuth, rateLimiters } = employee;
 const router = Router();
+const STRESS_ALERT_THRESHOLD = Number(process.env.MOOD_STRESS_ALERT_THRESHOLD || 0.8);
 
 const mapSignalToTriggerType = (signalCode, severity) => {
   if (signalCode === "UPLOAD_TO_PERSONAL_DOMAIN") return "suspicious_upload";
@@ -990,6 +993,37 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
       message: "Failed to start monitoring session",
       code: "SESSION_START_ERROR",
     });
+  }
+});
+
+router.post("/mood", employeeAuth, async (req, res) => {
+  try {
+    const { employeeId, sessionId, moodSignal, timestamp } = req.body || {};
+    if (!employeeId || !sessionId || !moodSignal) {
+      return res.status(200).json({ success: false });
+    }
+
+    await WorkflowEvent.findOneAndUpdate(
+      { employeeId, sessionId },
+      { $set: { moodSignal } },
+      { sort: { timestamp: -1 } }
+    );
+
+    if (
+      moodSignal?.anomalyFlag === true ||
+      Number(moodSignal?.stressIndicator || 0) >= STRESS_ALERT_THRESHOLD
+    ) {
+      await AdminNotification.create({
+        type: "mood_anomaly",
+        employeeId,
+        data: { moodSignal, timestamp: timestamp || Date.now(), sessionId },
+        priority: Number(moodSignal?.stressIndicator || 0) >= 0.9 ? "critical" : "high",
+      });
+    }
+
+    return res.status(200).json({ success: true });
+  } catch {
+    return res.status(200).json({ success: false });
   }
 });
 
