@@ -1,6 +1,9 @@
 import { logger } from "../utils/logger.js";
 import AgentTelemetry from "../models/AgentTelemetry.js";
 import Session from "../models/Session.js";
+import AdminNotification from "../models/AdminNotification.js";
+import { forecastEmployeeRisk } from "./riskForecaster.js";
+import { securityLog } from "../utils/securityLogger.js";
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-1.5-flash";
@@ -175,6 +178,40 @@ class InngestWorkflowService {
         },
         timestamp: new Date().toISOString(),
       });
+    });
+
+    this.handlers.set("risk.forecast.requested", async () => {
+      const cutoff = new Date(Date.now() - 4 * 60 * 60 * 1000);
+      const activeEmployeeIds = await Session.distinct("employeeId", {
+        lastHeartbeat: { $gte: cutoff },
+      });
+      const alertProbability = Number(process.env.FORECAST_ALERT_PROBABILITY || 0.75);
+      for (const employeeId of activeEmployeeIds) {
+        const forecast = await forecastEmployeeRisk(employeeId);
+        if (!forecast) continue;
+        if (
+          Number(forecast.probabilityOfBreach || 0) >= alertProbability &&
+          Number(forecast.forecastConfidence || 0) >= 0.5
+        ) {
+          await AdminNotification.create({
+            type: "forecast_alert",
+            employeeId,
+            data: forecast,
+            priority:
+              Number(forecast.probabilityOfBreach || 0) >= 0.9 ? "critical" : "high",
+          });
+          await securityLog({
+            level: "WARN",
+            category: "FORECAST",
+            employeeId,
+            message: `Predictive risk alert: ${Math.round(
+              Number(forecast.probabilityOfBreach || 0) * 100
+            )}% breach probability`,
+            metadata: forecast,
+          });
+          await this.emit("forecast/breach.predicted", forecast);
+        }
+      }
     });
   }
 

@@ -192,6 +192,17 @@ schedule("*/30 * * * *", async () => {
   }
 });
 
+// 15-minute predictive risk forecasting
+schedule("*/15 * * * *", async () => {
+  try {
+    await global.workflowService?.emit("risk.forecast.requested", {
+      requestedAt: new Date().toISOString(),
+    });
+  } catch {
+    // non-fatal
+  }
+});
+
 // Socket.IO for real-time employee updates
 io.on("connection", (socket) => {
 
