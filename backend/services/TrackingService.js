@@ -3,6 +3,8 @@ import Session from "../models/Session.js";
 import FullTrackingParameters from "../models/FullTrackingParameters.js";
 import EmployeeVisibleParameters from "../models/EmployeeVisibleParameters.js";
 import Employee from "../models/Employee.js";
+import ItsScoreHistory from "../models/ItsScoreHistory.js";
+import { adjustScoreForBaseline, updateEmployeeBaseline } from "./baselineLearner.js";
 
 
 class TrackingService {
@@ -196,10 +198,44 @@ class TrackingService {
     const previousScore = employee?.itsScore?.current;
     itsScore = this.smoothScore(employeeId, itsScore, previousScore);
 
+    const riskFactors = this.getByPath(prediction, riskFactorsField) || [];
+    const currentTriggers = Array.isArray(riskFactors)
+      ? riskFactors
+          .map((item) => {
+            if (typeof item === "string") return item.trim();
+            if (item && typeof item === "object") {
+              return String(
+                item.trigger || item.code || item.parameter || item.name || ""
+              ).trim();
+            }
+            return "";
+          })
+          .filter(Boolean)
+      : [];
+
+    const baselineAdjusted = await adjustScoreForBaseline(
+      employeeId,
+      itsScore,
+      currentTriggers
+    );
+    itsScore = this.clampScore(baselineAdjusted.adjustedScore);
+
     const riskLevel =
       this.getByPath(prediction, riskLevelField) || this.mapRiskLevel(itsScore);
     const confidence = this.getByPath(prediction, confidenceField);
-    const riskFactors = this.getByPath(prediction, riskFactorsField) || [];
+
+    const hour = new Date().getHours();
+    const shift =
+      hour < 12 ? "morning" : hour < 17 ? "afternoon" : hour < 21 ? "evening" : "night";
+
+    await ItsScoreHistory.create({
+      employeeId,
+      sessionId: trackingData.sessionId || "",
+      itsScore,
+      shift,
+      dayOfWeek: new Date().getDay(),
+      triggers: currentTriggers,
+    });
 
     const fullRecord = await FullTrackingParameters.create({
       employeeId,
@@ -245,11 +281,18 @@ class TrackingService {
     });
 
     await this.updateEmployeeScoreWithRetry(employeeId, itsScore, riskFactors);
+    setImmediate(() => {
+      updateEmployeeBaseline(employeeId).catch(() => {});
+    });
 
     return {
       itsScore,
       riskLevel,
       recordId: fullRecord._id,
+      baseline: {
+        isGenuineAnomaly: baselineAdjusted.isGenuineAnomaly,
+        suppressedTriggers: baselineAdjusted.suppressedTriggers,
+      },
     };
   }
 
