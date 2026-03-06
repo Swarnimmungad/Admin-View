@@ -19,6 +19,7 @@ import configRoutes from "./routes/config.js";
 import evidenceRoutes from "./routes/evidence.js";
 import metricsRoutes from "./routes/metrics.js";
 import auditRoutes from "./routes/audit.js";
+import sessionReplayRoutes from "./routes/sessionReplay.js";
 
 // Import Services
 import SchedulerService from "./services/Scheduler.js";
@@ -287,6 +288,7 @@ app.use("/api/config", configRoutes);
 app.use("/api/evidence", evidenceRoutes);
 app.use("/api/metrics", metricsRoutes);
 app.use("/api/audit", auditRoutes);
+app.use("/api/session-replay", sessionReplayRoutes);
 
 // Format uptime helper
 function formatUptime(uptime) {
