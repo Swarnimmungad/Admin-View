@@ -203,6 +203,17 @@ schedule("*/15 * * * *", async () => {
   }
 });
 
+// 10-minute anomaly clustering sweep
+schedule("*/10 * * * *", async () => {
+  try {
+    await global.workflowService?.emit("anomaly.cluster.requested", {
+      requestedAt: new Date().toISOString(),
+    });
+  } catch {
+    // non-fatal
+  }
+});
+
 // Socket.IO for real-time employee updates
 io.on("connection", (socket) => {
 

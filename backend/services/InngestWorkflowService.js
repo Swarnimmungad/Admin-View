@@ -4,6 +4,7 @@ import Session from "../models/Session.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { forecastEmployeeRisk } from "./riskForecaster.js";
 import { securityLog } from "../utils/securityLogger.js";
+import { detectAnomalyClusters } from "./anomalyClustering.js";
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-1.5-flash";
@@ -211,6 +212,34 @@ class InngestWorkflowService {
           });
           await this.emit("forecast/breach.predicted", forecast);
         }
+      }
+    });
+
+    this.handlers.set("anomaly.cluster.requested", async () => {
+      const clusters = await detectAnomalyClusters();
+      for (const cluster of clusters) {
+        const priority =
+          cluster.severity === "critical"
+            ? "critical"
+            : cluster.severity === "high"
+            ? "high"
+            : "medium";
+        for (const employeeId of cluster.employeeIds) {
+          await AdminNotification.create({
+            type: "anomaly_cluster",
+            employeeId,
+            data: cluster,
+            priority,
+          });
+        }
+        await securityLog({
+          level: cluster.severity === "critical" ? "CRITICAL" : "WARN",
+          category: "ANOMALY",
+          employeeId: cluster.employeeIds[0] || "",
+          message: `Anomaly cluster detected: ${cluster.clusterType}`,
+          metadata: cluster,
+        });
+        await this.emit("cluster/critical.detected", cluster);
       }
     });
   }
