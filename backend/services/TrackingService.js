@@ -5,6 +5,7 @@ import EmployeeVisibleParameters from "../models/EmployeeVisibleParameters.js";
 import Employee from "../models/Employee.js";
 import ItsScoreHistory from "../models/ItsScoreHistory.js";
 import { adjustScoreForBaseline, updateEmployeeBaseline } from "./baselineLearner.js";
+import { detectBehavioralDrift } from "./driftDetector.js";
 
 
 class TrackingService {
@@ -283,6 +284,14 @@ class TrackingService {
     await this.updateEmployeeScoreWithRetry(employeeId, itsScore, riskFactors);
     setImmediate(() => {
       updateEmployeeBaseline(employeeId).catch(() => {});
+    });
+    const currentWorkflow =
+      this.getByPath(prediction, "detectedWorkflow") ||
+      trackingData?.behavior?.activeWindowTitle ||
+      trackingData?.visualMonitoring?.activeWindow ||
+      "other";
+    setImmediate(() => {
+      detectBehavioralDrift(employeeId, itsScore, currentWorkflow).catch(() => {});
     });
 
     return {
