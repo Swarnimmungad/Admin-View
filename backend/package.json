@@ -34,6 +34,7 @@
     "express-validator": "^7.0.1",
     "groq-sdk": "^0.37.0",
     "helmet": "^7.0.0",
+    "inngest": "^3.52.6",
     "joi": "^17.9.2",
     "jsonwebtoken": "^9.0.2",
     "kafkajs": "^2.2.4",

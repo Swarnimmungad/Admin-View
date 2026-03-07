@@ -12,6 +12,8 @@ import { join } from "path";
 import morgan from "morgan";
 import compression from "compression";
 import dotenv from "dotenv";
+import { Inngest } from "inngest";
+import { serve } from "inngest/express";
 import { logger } from "./utils/logger.js";
 
 dotenv.config();
@@ -74,6 +76,28 @@ global.evidenceService = new EvidenceService();
 global.workflowService = new InngestWorkflowService();
 const adminConfigConsumer = new AdminConfigConsumer();
 adminConfigConsumer.start();
+
+const inngest = new Inngest({
+  id: process.env.INNGEST_APP_ID || "adminview-employee-backend",
+});
+
+const sanitizeInngestId = (value) =>
+  String(value || "workflow")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const allFunctions = Array.from(global.workflowService.handlers.keys()).map(
+  (eventName) =>
+    inngest.createFunction(
+      { id: `workflow-${sanitizeInngestId(eventName)}` },
+      { event: eventName },
+      async ({ event }) => {
+        await global.workflowService.emit(eventName, event?.data || {});
+        return { ok: true, event: eventName };
+      }
+    )
+);
 
 app.use(
   helmet({
@@ -242,6 +266,13 @@ app.use("/api/analysis", artifactRoutes);
 app.use("/api/screencap", artifactRoutes);
 app.use("/api/automation", automationRoutes);
 app.use("/api", securityRoutes);
+app.use(
+  "/api/inngest",
+  serve({
+    client: inngest,
+    functions: allFunctions,
+  })
+);
 
 app.get("/health", (req, res) => {
   res.status(200).json({
