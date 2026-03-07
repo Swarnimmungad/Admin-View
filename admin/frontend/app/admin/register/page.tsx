@@ -1,11 +1,7 @@
-﻿'use client'
+'use client'
 
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { useNavigate } from 'react-router-dom'
-import { GlassCard } from '@/components/glass-card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle, Lock, Mail, User } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { MAIN_WEBSITE_URL } from '@/lib/urls'
@@ -23,6 +19,15 @@ const DEPARTMENTS = [
   'Support',
 ]
 
+const labelClass = 'mb-1.5 block text-[0.85rem] text-[#cccccc]'
+const inputWrapperClass =
+  'flex h-12 items-center rounded-lg border border-white/10 bg-[#1e1e32] px-3.5 transition-colors focus-within:border-[#1a9e6e]'
+const inputClass =
+  'h-full flex-1 border-none bg-transparent text-[0.95rem] text-white outline-none placeholder:text-[#444]'
+const inputIconClass = 'mr-2.5 text-[0.95rem] text-[#666]'
+const buttonClass =
+  'mt-2 h-12 w-full rounded-lg border-none bg-[linear-gradient(135deg,#1a9e6e,#0d7a54)] text-base font-bold tracking-[0.02em] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60'
+
 export default function AdminRegisterPage() {
   const router = useNavigate()
   const [fromMain, setFromMain] = useState(false)
@@ -38,7 +43,7 @@ export default function AdminRegisterPage() {
   React.useEffect(() => {
     if (gateCheckedRef.current) return
     gateCheckedRef.current = true
-    
+
     const isFromMain =
       new URLSearchParams(window.location.search).get('from') === 'main'
     setFromMain(isFromMain)
@@ -76,7 +81,10 @@ export default function AdminRegisterPage() {
       }
       setSuccess('Admin account created. You can now sign in.')
       setTimeout(
-        () => router(fromMain ? '/admin/login?from=main' : '/admin/login', { replace: true }),
+        () =>
+          router(fromMain ? '/admin/login?from=main' : '/admin/login', {
+            replace: true,
+          }),
         1000
       )
     } catch (err) {
@@ -87,40 +95,94 @@ export default function AdminRegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <GlassCard glow className="p-8">
-          <h1 className="text-2xl font-bold text-foreground mb-2">Create Admin Account</h1>
-          <p className="text-sm text-muted-foreground mb-6">Register a new admin for Admin View</p>
+    <div className="min-h-screen bg-[#05070b] p-4">
+      <div className="fixed inset-0 bg-black/85 backdrop-blur-[8px]" />
+
+      <div className="relative z-10 flex min-h-screen items-center justify-center py-6">
+        <div className="w-full max-w-[460px] rounded-2xl border border-white/10 bg-[#12121f] p-8 shadow-[0_24px_64px_rgba(0,0,0,0.6)]">
+          <div className="mb-6 flex items-center gap-3">
+            <img src="/logo.svg" alt="Admin View" className="h-8 w-8" />
+            <span className="text-[1.2rem] font-bold tracking-[0.04em] text-white">
+              Admin View
+            </span>
+          </div>
+
+          <div className="mb-6 flex rounded-lg bg-[#1a1a2e] p-1">
+            <button
+              type="button"
+              className="flex-1 rounded-md px-6 py-2 text-sm font-semibold text-[#888] transition-colors hover:text-white"
+              onClick={() =>
+                router(fromMain ? '/admin/login?from=main' : '/admin/login')
+              }
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className="flex-1 rounded-md bg-[#2a2a4a] px-6 py-2 text-sm font-semibold text-white"
+            >
+              Register
+            </button>
+          </div>
+
           <form onSubmit={onSubmit} className="space-y-4">
             {error ? (
-              <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4" />
-                {error}
+              <div className="flex items-start gap-2 text-[0.85rem] text-[#ff6b6b]">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>{error}</p>
               </div>
             ) : null}
             {success ? (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+              <div className="rounded-lg border border-[#1a9e6e]/40 bg-[#1a9e6e]/12 p-3 text-[0.85rem] text-[#8ee0ba]">
                 {success}
               </div>
             ) : null}
 
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" className="pl-9" />
-            </div>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@company.com" className="pl-9" />
-            </div>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 6 chars)" className="pl-9" />
+            <div>
+              <label className={labelClass}>Username</label>
+              <div className={inputWrapperClass}>
+                <User className={inputIconClass} />
+                <input
+                  type="text"
+                  placeholder="Username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
             </div>
 
-            <div className="rounded-lg border border-border/40 p-3">
-              <p className="mb-2 text-sm font-semibold text-foreground">Departments handled</p>
-              <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={labelClass}>Email Address</label>
+              <div className={inputWrapperClass}>
+                <Mail className={inputIconClass} />
+                <input
+                  type="email"
+                  placeholder="admin@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelClass}>Password</label>
+              <div className={inputWrapperClass}>
+                <Lock className={inputIconClass} />
+                <input
+                  type="password"
+                  placeholder="Password (min 6 chars)"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelClass}>Departments Handled</label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
                 {DEPARTMENTS.map((department) => {
                   const active = managedDepartments.includes(department)
                   return (
@@ -128,10 +190,10 @@ export default function AdminRegisterPage() {
                       key={department}
                       type="button"
                       onClick={() => toggleDepartment(department)}
-                      className={`rounded-md border px-2 py-1 text-xs transition ${
+                      className={`rounded-md border px-3 py-2 text-center text-[0.85rem] transition ${
                         active
-                          ? 'border-primary/60 bg-primary/20 text-primary'
-                          : 'border-border/40 bg-card/30 text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                          ? 'border-[#1a9e6e] bg-[rgba(26,158,110,0.15)] font-semibold text-[#1a9e6e]'
+                          : 'border-white/10 bg-[#1e1e32] text-[#888] hover:border-[#1a9e6e] hover:text-white'
                       }`}
                     >
                       {department}
@@ -141,23 +203,22 @@ export default function AdminRegisterPage() {
               </div>
             </div>
 
-            <Button type="submit" disabled={loading} className="w-full">
+            <button type="submit" disabled={loading} className={buttonClass}>
               {loading ? 'Creating account...' : 'Register'}
-            </Button>
+            </button>
           </form>
-          <p className="mt-5 text-center text-xs text-muted-foreground">
+
+          <p className="mt-5 text-center text-[0.75rem] leading-6 text-[#555]">
             Already have an account?{' '}
             <Link
               to={fromMain ? '/admin/login?from=main' : '/admin/login'}
-              className="text-primary hover:underline"
+              className="cursor-pointer text-[#1a9e6e] underline hover:text-[#22c990]"
             >
               Sign in
             </Link>
           </p>
-        </GlassCard>
+        </div>
       </div>
     </div>
   )
 }
-
-
