@@ -18,7 +18,7 @@ const severityStyles = {
 }
 
 const statusStyles = {
-  open: 'bg-purple-500/20 text-purple-300 border border-purple-500/30',
+  open: 'bg-[#1a9e6e]/20 text-[#7fe0b6] border border-[#1a9e6e]/30',
   investigating:
     'bg-blue-500/20 text-blue-300 border border-blue-500/30',
   closed: 'bg-green-500/20 text-green-300 border border-green-500/30',

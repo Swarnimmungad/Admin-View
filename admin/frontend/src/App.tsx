@@ -10,6 +10,7 @@ import CaseDetailPage from '../app/admin/app/cases/[id]/page'
 import AuditPage from '../app/admin/app/audit/page'
 import SettingsPage from '../app/admin/app/settings/page'
 import EmployeeDetailPage from '../app/admin/app/employees/[employeeId]/page'
+import AdminProfilePage from '../app/admin/app/profile/page'
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/admin/app/cases/:id" element={<CaseDetailPage />} />
         <Route path="/admin/app/audit" element={<AuditPage />} />
         <Route path="/admin/app/settings" element={<SettingsPage />} />
+        <Route path="/admin/app/profile" element={<AdminProfilePage />} />
         <Route path="/admin/app/employees/:employeeId" element={<EmployeeDetailPage />} />
         <Route path="*" element={<Navigate to="/admin/login" replace />} />
       </Routes>

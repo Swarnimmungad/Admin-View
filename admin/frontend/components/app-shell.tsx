@@ -32,6 +32,7 @@ const navItems = [
   { icon: FileText, label: 'Cases', path: '/admin/app/cases' },
   { icon: BarChart3, label: 'Audit', path: '/admin/app/audit' },
   { icon: Settings, label: 'Settings', path: '/admin/app/settings' },
+  { icon: User, label: 'Profile', path: '/admin/app/profile' },
 ]
 
 export function AppShell({ children }: AppShellProps) {

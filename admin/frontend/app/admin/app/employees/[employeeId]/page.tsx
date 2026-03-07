@@ -1,23 +1,190 @@
-ï»¿'use client'
+
+'use client'
 
 import React from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-
 import {
-  ResponsiveContainer,
-  LineChart,
+  Bot,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  FolderClosed,
+  Lock,
+  Power,
+  Send,
+  Shield,
+  User,
+} from 'lucide-react'
+import {
+  CartesianGrid,
   Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
 } from 'recharts'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
-import { Button } from '@/components/ui/button'
-import { SeverityBadge } from '@/components/severity-badge'
 import { ReasonForAccessModal } from '@/components/reason-for-access-modal'
+import { SeverityBadge } from '@/components/severity-badge'
+import { Button } from '@/components/ui/button'
 import { adminApi } from '@/lib/api'
+
+type RiskLevel = 'low' | 'medium' | 'high' | 'critical' | 'info'
+type TimelineFilter = 'all' | 'high' | 'medium' | 'low'
+type TimeFilter = '1h' | '24h' | 'all'
+
+const metricCardClass = 'rounded-[10px] border border-white/10 bg-[#1e1e32] p-4'
+
+const scoreValueClass = (score: number) => {
+  if (score > 0.7) return 'text-[#ff4d4d]'
+  if (score >= 0.4) return 'text-[#f59e0b]'
+  return 'text-[#1a9e6e]'
+}
+
+const scoreRiskLevel = (score: number): RiskLevel => {
+  if (score > 0.85) return 'critical'
+  if (score > 0.7) return 'high'
+  if (score >= 0.4) return 'medium'
+  return 'low'
+}
+
+const normalizeRisk = (value?: string | null): RiskLevel => {
+  const risk = String(value || 'low').toLowerCase()
+  if (risk === 'critical') return 'critical'
+  if (risk === 'high') return 'high'
+  if (risk === 'medium' || risk === 'moderate') return 'medium'
+  if (risk === 'info') return 'info'
+  return 'low'
+}
+
+const riskDotClass: Record<RiskLevel, string> = {
+  critical: 'bg-[#ff4d4d]',
+  high: 'bg-[#ff4d4d]',
+  medium: 'bg-[#f59e0b]',
+  low: 'bg-[#1a9e6e]',
+  info: 'bg-[#888888]',
+}
+
+const riskBadgeClass: Record<RiskLevel, string> = {
+  critical: 'bg-[rgba(255,77,77,0.15)] text-[#ff4d4d]',
+  high: 'bg-[rgba(255,77,77,0.15)] text-[#ff4d4d]',
+  medium: 'bg-[rgba(245,158,11,0.15)] text-[#f59e0b]',
+  low: 'bg-[rgba(26,158,110,0.15)] text-[#1a9e6e]',
+  info: 'bg-[rgba(136,136,136,0.15)] text-[#aaaaaa]',
+}
+
+const riskBorderClass: Record<RiskLevel, string> = {
+  critical: 'border-l-[#ff4d4d]',
+  high: 'border-l-[#ff4d4d]',
+  medium: 'border-l-[#f59e0b]',
+  low: 'border-l-[#1a9e6e]',
+  info: 'border-l-[#888888]',
+}
+
+const formatDateTime = (value?: string | number | Date | null) => {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString()
+}
+
+const formatTimeOnly = (value?: string | number | Date | null) => {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+const buildBehaviorTimeline = (trackingData: any[]) => {
+  const items: Array<{ ts: number; title: string; detail: string; risk: RiskLevel }> = []
+
+  trackingData.forEach((item) => {
+    const ts = new Date(item?.timestamp || Date.now()).getTime()
+    const risk = normalizeRisk(item?.riskLevel || scoreRiskLevel(Number(item?.itsScore?.value || 0)))
+    const windowTitle = item?.behavior?.activeWindowTitle
+    if (windowTitle) {
+      items.push({
+        ts,
+        title: 'App Switch',
+        detail: String(windowTitle).slice(0, 80),
+        risk,
+      })
+    }
+
+    const fileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
+    fileEvents.forEach((evt: any) => {
+      items.push({
+        ts: new Date(evt?.timestamp || item?.timestamp || Date.now()).getTime(),
+        title: 'File Activity',
+        detail: `${evt?.action || 'open'} ${evt?.filetype || 'unknown'} in ${evt?.directory_class || evt?.directoryClass || 'workspace'}`,
+        risk,
+      })
+    })
+  })
+
+  return items
+}
+
+const buildTimelineEvents = ({
+  trackingData,
+  sessions,
+  alerts,
+  securityEvents,
+}: {
+  trackingData: any[]
+  sessions: any[]
+  alerts: any[]
+  securityEvents: any[]
+}) => {
+  const events: Array<{ ts: number; title: string; detail: string; risk: RiskLevel }> = []
+
+  events.push(...buildBehaviorTimeline(trackingData))
+
+  sessions.forEach((session: any) => {
+    events.push({
+      ts: new Date(session?.startTime || session?.createdAt || Date.now()).getTime(),
+      title: 'Session Started',
+      detail: `Employee logged in from device ${session?.deviceId || session?.sessionId || 'unknown-device'}`,
+      risk: 'low',
+    })
+  })
+
+  alerts.forEach((alert: any) => {
+    events.push({
+      ts: new Date(alert?.detectedAt || alert?.createdAt || Date.now()).getTime(),
+      title: alert?.title || 'Alert Triggered',
+      detail: alert?.description || alert?.category || 'Security alert raised',
+      risk: normalizeRisk(alert?.severity),
+    })
+  })
+
+  securityEvents.forEach((event: any) => {
+    const type = String(event?.event_type || 'security_event')
+    const processName = event?.process?.name || event?.app_name || event?.payload?.processName || 'system'
+    events.push({
+      ts: new Date(event?.ts || event?.timestamp || Date.now()).getTime(),
+      title: type.replace(/_/g, ' '),
+      detail: processName,
+      risk: normalizeRisk(event?.severity || event?.riskLevel),
+    })
+  })
+
+  return events.sort((a, b) => b.ts - a.ts)
+}
+
+const groupTimelineEvents = (events: Array<{ ts: number; title: string; detail: string; risk: RiskLevel }>) =>
+  events.reduce<Array<{ ts: number; title: string; detail: string; risk: RiskLevel; count: number }>>((acc, event) => {
+    const last = acc[acc.length - 1]
+    if (last && last.title === event.title && last.detail === event.detail && last.risk === event.risk) {
+      last.count += 1
+      return acc
+    }
+    acc.push({ ...event, count: 1 })
+    return acc
+  }, [])
 
 export default function EmployeeDetailPage() {
   const params = useParams<{ employeeId: string }>()
@@ -35,54 +202,115 @@ export default function EmployeeDetailPage() {
   const [screenshots, setScreenshots] = React.useState<any[]>([])
   const [securityEvents, setSecurityEvents] = React.useState<any[]>([])
   const [securitySummary, setSecuritySummary] = React.useState<any | null>(null)
+  const [reportData, setReportData] = React.useState<any | null>(null)
+  const [sessionSummary, setSessionSummary] = React.useState<any | null>(null)
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
+  const [folderOpen, setFolderOpen] = React.useState(false)
+  const [timelineFilter, setTimelineFilter] = React.useState<TimelineFilter>('all')
+  const [timeFilter, setTimeFilter] = React.useState<TimeFilter>('24h')
+  const [historyOpen, setHistoryOpen] = React.useState(false)
+  const [historyPage, setHistoryPage] = React.useState(1)
+  const [alertMessage, setAlertMessage] = React.useState('')
+  const [actionFeedback, setActionFeedback] = React.useState<{ kind: 'success' | 'error'; message: string } | null>(null)
+  const [actionLoading, setActionLoading] = React.useState<'lock' | 'shutdown' | 'alert' | null>(null)
   const inFlightRef = React.useRef(false)
+  const feedbackTimeoutRef = React.useRef<number | null>(null)
 
-  const loadEmployeeData = React.useCallback(async (background = false) => {
-    if (!hasEmployeeId) {
-      if (!background) {
-        setLoading(false)
-        setError('Invalid employee selection. Please open an employee card again.')
+  const showActionFeedback = React.useCallback((kind: 'success' | 'error', message: string) => {
+    setActionFeedback({ kind, message })
+    if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current)
+    feedbackTimeoutRef.current = window.setTimeout(() => setActionFeedback(null), 3000)
+  }, [])
+
+  React.useEffect(
+    () => () => {
+      if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current)
+    },
+    []
+  )
+
+  const loadEmployeeData = React.useCallback(
+    async (background = false) => {
+      if (!hasEmployeeId) {
+        if (!background) {
+          setLoading(false)
+          setError('Invalid employee selection. Please open an employee card again.')
+        }
+        return
       }
-      return
-    }
-    if (inFlightRef.current) return
-    inFlightRef.current = true
+      if (inFlightRef.current) return
+      inFlightRef.current = true
 
-    if (!background) {
-      setLoading(true)
-      setError('')
-    }
-
-    try {
-      const [employeeRes, trackingRes, sessionsRes, alertsRes, screenshotsRes, casesRes, securityRes] = await Promise.all([
-        adminApi.employeeDetail(employeeId),
-        adminApi.employeeTrackingData(employeeId, { limit: 100, timeRange: '7d' }),
-        adminApi.employeeSessions(employeeId, { limit: 20, timeRange: '7d' }),
-        adminApi.employeeAlerts(employeeId, { limit: 20 }),
-        adminApi.employeeScreenshots(employeeId, { limit: 12 }),
-        adminApi.cases({ userId: employeeId, limit: 20 }),
-        adminApi.employeeSecurityEvents(employeeId, { limit: 100 }),
-      ])
-      setEmployee(employeeRes.employee || null)
-      setTrackingData(trackingRes.data || [])
-      setSessions(sessionsRes.sessions || [])
-      setAlerts(alertsRes.alerts || [])
-      setScreenshots(screenshotsRes.screenshots || [])
-      setCases(casesRes.items || [])
-      setSecurityEvents(securityRes.events || [])
-      setSecuritySummary(securityRes.summary || null)
-    } catch (err) {
       if (!background) {
-        setError(err instanceof Error ? err.message : 'Failed to load employee details')
+        setLoading(true)
+        setError('')
       }
-    } finally {
-      inFlightRef.current = false
-      if (!background) setLoading(false)
-    }
-  }, [employeeId, hasEmployeeId])
+
+      try {
+        const [employeeRes, trackingRes, sessionsRes, alertsRes, screenshotsRes, casesRes, securityRes, reportRes] =
+          await Promise.allSettled([
+            adminApi.employeeDetail(employeeId),
+            adminApi.employeeTrackingData(employeeId, { limit: 100, timeRange: '7d' }),
+            adminApi.employeeSessions(employeeId, { limit: 20, timeRange: '7d' }),
+            adminApi.employeeAlerts(employeeId, { limit: 20 }),
+            adminApi.employeeScreenshots(employeeId, { limit: 12 }),
+            adminApi.cases({ userId: employeeId, limit: 20 }),
+            adminApi.employeeSecurityEvents(employeeId, { limit: 100 }),
+            adminApi.employeeReport(employeeId),
+          ])
+
+        if (employeeRes.status === 'fulfilled') setEmployee(employeeRes.value.employee || null)
+        if (trackingRes.status === 'fulfilled') setTrackingData(trackingRes.value.data || [])
+        if (sessionsRes.status === 'fulfilled') setSessions(sessionsRes.value.sessions || [])
+        if (alertsRes.status === 'fulfilled') setAlerts(alertsRes.value.alerts || [])
+        if (screenshotsRes.status === 'fulfilled') setScreenshots(screenshotsRes.value.screenshots || [])
+        if (casesRes.status === 'fulfilled') setCases(casesRes.value.items || [])
+        if (securityRes.status === 'fulfilled') {
+          setSecurityEvents(securityRes.value.events || [])
+          setSecuritySummary(securityRes.value.summary || null)
+        }
+        if (reportRes.status === 'fulfilled') setReportData(reportRes.value)
+
+        if (sessionsRes.status === 'fulfilled') {
+          const latestSessionId = (sessionsRes.value.sessions || [])[0]?.sessionId
+          if (latestSessionId) {
+            try {
+              const summaryRes = await adminApi.sessionSummary(employeeId, latestSessionId)
+              setSessionSummary(summaryRes.data || null)
+            } catch {
+              setSessionSummary(null)
+            }
+          } else {
+            setSessionSummary(null)
+          }
+        }
+
+        const failedRequired = [
+          employeeRes,
+          trackingRes,
+          sessionsRes,
+          alertsRes,
+          screenshotsRes,
+          casesRes,
+          securityRes,
+        ].every((result) => result.status === 'rejected')
+
+        if (failedRequired && !background) {
+          setError('Failed to load employee details')
+        }
+      } catch (err) {
+        if (!background) {
+          setError(err instanceof Error ? err.message : 'Failed to load employee details')
+        }
+      } finally {
+        inFlightRef.current = false
+        if (!background) setLoading(false)
+      }
+    },
+    [employeeId, hasEmployeeId]
+  )
 
   React.useEffect(() => {
     void loadEmployeeData(false)
@@ -95,110 +323,123 @@ export default function EmployeeDetailPage() {
       void loadEmployeeData(true)
     }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
     return () => clearInterval(id)
-  }, [employeeId, hasEmployeeId])
+  }, [hasEmployeeId, loadEmployeeData])
 
   const chartData = React.useMemo(() => {
     const points = trackingData
       .slice()
-      .sort(
-        (a, b) =>
-          new Date(a?.timestamp || 0).getTime() - new Date(b?.timestamp || 0).getTime()
-      )
+      .sort((a, b) => new Date(a?.timestamp || 0).getTime() - new Date(b?.timestamp || 0).getTime())
       .map((item) => ({
-        time: item?.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '',
-        itsScore:
-          typeof item?.itsScore?.value === 'number'
-            ? Number(item.itsScore.value.toFixed(3))
-            : null,
+        time: item?.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+        itsScore: typeof item?.itsScore?.value === 'number' ? Number(item.itsScore.value.toFixed(3)) : null,
       }))
-      .filter((p) => typeof p.itsScore === 'number')
+      .filter((item) => typeof item.itsScore === 'number')
 
     if (points.length > 0) return points
 
-    const fallbackScore =
-      typeof employee?.itsScore?.current === 'number'
-        ? Number(employee.itsScore.current.toFixed(3))
-        : null
-
-    if (fallbackScore !== null) {
-      return [{ time: 'Now', itsScore: fallbackScore }]
-    }
-
-    return []
+    const fallbackScore = typeof employee?.itsScore?.current === 'number' ? Number(employee.itsScore.current.toFixed(3)) : null
+    return fallbackScore !== null ? [{ time: 'Now', itsScore: fallbackScore }] : []
   }, [employee?.itsScore?.current, trackingData])
 
   const latestScore =
-    chartData.length > 0
-      ? chartData[chartData.length - 1]?.itsScore
-      : employee?.itsScore?.current || 0
+    typeof chartData[chartData.length - 1]?.itsScore === 'number'
+      ? chartData[chartData.length - 1].itsScore
+      : Number(employee?.itsScore?.current || 0)
 
-  const behaviorSummary = React.useMemo(() => {
-    const clipboardBreakdown: Record<string, number> = { pii: 0, credential: 0, code: 0, normal: 0 }
-    const filetypeCounts: Record<string, number> = {}
-    const sensitiveDirectoryHits: Record<string, number> = {}
-    const timeline: Array<{
-      time: string
-      title: string
-      detail: string
-      risk: 'low' | 'medium' | 'high' | 'critical'
-    }> = []
-
-    trackingData.slice(0, 50).forEach((item: any) => {
-      const behavior = item?.behavior || {}
-      const clipboard = behavior?.clipboardMetadata
-      if (clipboard?.classification) {
-        const key = String(clipboard.classification).toLowerCase()
-        clipboardBreakdown[key] = (clipboardBreakdown[key] || 0) + 1
-      }
-      const events = Array.isArray(behavior?.recentFileEvents) ? behavior.recentFileEvents : []
-      events.forEach((evt: any) => {
-        const filetype = evt?.filetype || 'unknown'
-        filetypeCounts[filetype] = (filetypeCounts[filetype] || 0) + 1
-        const dirClass = evt?.directory_class || evt?.directoryClass || 'Unknown'
-        if (['Downloads', 'Desktop', 'ExternalDrive'].includes(dirClass)) {
-          sensitiveDirectoryHits[dirClass] = (sensitiveDirectoryHits[dirClass] || 0) + 1
-        }
-      })
-      if (behavior?.activeWindowTitle) {
-        timeline.push({
-          time: item?.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '-',
-          title: 'App Switch',
-          detail: String(behavior.activeWindowTitle).slice(0, 80),
-          risk: (item?.riskLevel || 'low') as 'low' | 'medium' | 'high' | 'critical',
-        })
-      }
-      if (events.length) {
-        const latest = events[events.length - 1]
-        timeline.push({
-          time: latest?.timestamp ? new Date(latest.timestamp).toLocaleTimeString() : '-',
-          title: 'File Activity',
-          detail: `${latest?.action || 'open'} ${latest?.filetype || 'unknown'}`,
-          risk: (item?.riskLevel || 'low') as 'low' | 'medium' | 'high' | 'critical',
-        })
-      }
-    })
-
-    return {
-      clipboardTotal: Object.values(clipboardBreakdown).reduce((a, b) => a + b, 0),
-      clipboardBreakdown,
-      filetypeCounts: Object.entries(filetypeCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 6),
-      sensitiveDirectoryHits,
-      timeline: timeline.slice(-12).reverse(),
-    }
-  }, [trackingData])
-
-  const securityTimeline = React.useMemo(
+  const latestTracking = React.useMemo(
     () =>
-      (securityEvents || []).map((event: any) => ({
-        time: event?.ts ? new Date(event.ts).toLocaleString() : '-',
-        type: event?.event_type || 'security_event',
-        process: event?.process?.name || event?.app_name || '-',
-        severity: event?.severity || 'low',
-      })),
-    [securityEvents]
+      trackingData
+        .slice()
+        .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())[0] || null,
+    [trackingData]
   )
+
+  const incidentCount = alerts.length + cases.length
+  const cameraAvailable = Boolean(
+    employee?.camera_available ||
+      employee?.monitoringSettings?.cameraEnabled ||
+      sessions.some((session) => Boolean(session?.camera_available || session?.cameraEnabled))
+  )
+
+  const moodSignal = React.useMemo(() => {
+    const candidates = screenshots
+      .map((shot) => shot?.safeSignals?.moodSignal || shot?.safeSignals?.mood || null)
+      .filter(Boolean)
+    return candidates[0] || null
+  }, [screenshots])
+
+  const workflowCards = React.useMemo(() => {
+    if (sessionSummary?.timelineEvents?.length) {
+      return sessionSummary.timelineEvents.slice(0, 5).map((item: any, index: number) => ({
+        id: `${item?.time || 'event'}-${index}`,
+        at: item?.time || null,
+        workflow: item?.event || 'workflow_observed',
+        detail: item?.summary || item?.detail || 'Behavioral workflow captured',
+        confidence: typeof item?.confidence === 'number' ? item.confidence : null,
+        risk: normalizeRisk(item?.riskLevel),
+      }))
+    }
+
+    return screenshots
+      .filter((shot) => shot?.safeSignals?.screenIntelligence)
+      .slice(0, 5)
+      .map((shot) => ({
+        id: shot.artifactId,
+        at: shot.capturedAt || shot.createdAt,
+        workflow: shot.safeSignals.screenIntelligence.category || 'screen_analysis',
+        detail: shot.safeSignals.screenIntelligence.summary || 'Screen analysis completed with no major risk indicators.',
+        confidence: shot.safeSignals.screenIntelligence.confidence || null,
+        risk: normalizeRisk(shot.riskLevel || (shot.safeSignals.screenIntelligence.confidence > 0.8 ? 'medium' : 'low')),
+      }))
+  }, [screenshots, sessionSummary])
+
+  const latestWorkflowPath = React.useMemo(() => {
+    const path = workflowCards.map((card) => card.workflow).filter(Boolean)
+    if (!path.length) return 'AI Analysis pending — screen analysis begins after employee grants screen share consent.'
+    return path.reverse().join(' -> ')
+  }, [workflowCards])
+
+  const timelineEvents = React.useMemo(
+    () => buildTimelineEvents({ trackingData, sessions, alerts, securityEvents }),
+    [alerts, securityEvents, sessions, trackingData]
+  )
+
+  const filteredTimeline = React.useMemo(() => {
+    const now = Date.now()
+    return timelineEvents.filter((event) => {
+      const riskMatches =
+        timelineFilter === 'all'
+          ? true
+          : timelineFilter === 'high'
+            ? event.risk === 'high' || event.risk === 'critical'
+            : event.risk === timelineFilter
+
+      const timeMatches =
+        timeFilter === 'all'
+          ? true
+          : timeFilter === '1h'
+            ? event.ts >= now - 60 * 60 * 1000
+            : event.ts >= now - 24 * 60 * 60 * 1000
+
+      return riskMatches && timeMatches
+    })
+  }, [timeFilter, timelineEvents, timelineFilter])
+
+  const groupedTimeline = React.useMemo(() => groupTimelineEvents(filteredTimeline), [filteredTimeline])
+
+  const pageSize = 20
+  const historyRows = React.useMemo(() => {
+    const rows = trackingData
+      .slice()
+      .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
+    const start = (historyPage - 1) * pageSize
+    return rows.slice(start, start + pageSize)
+  }, [historyPage, trackingData])
+  const totalHistoryPages = Math.max(1, Math.ceil(trackingData.length / pageSize))
+
+  React.useEffect(() => {
+    setHistoryPage(1)
+  }, [trackingData.length])
 
   const handleRequestEvidence = async (reasonText: string) => {
     if (!selectedEvidenceId) return
@@ -216,401 +457,627 @@ export default function EmployeeDetailPage() {
     }
   }
 
+  const handlePlaceholderLock = () => {
+    showActionFeedback('error', 'Action requires desktop agent connection')
+  }
+
+  const handleShutdown = async () => {
+    try {
+      setActionLoading('shutdown')
+      const res = await adminApi.shutdownEmployee(employeeId, {
+        reason: 'Admin initiated shutdown from employee profile',
+        confirm: true,
+      })
+      showActionFeedback('success', res.message || 'Shutdown command queued successfully')
+    } catch (err) {
+      showActionFeedback('error', err instanceof Error ? err.message : 'Failed to send shutdown command')
+    } finally {
+      setActionLoading(null)
+    }
+  }
+
+  const handleSendAlert = async () => {
+    if (!alertMessage.trim()) {
+      showActionFeedback('error', 'Enter an alert message before sending')
+      return
+    }
+    try {
+      setActionLoading('alert')
+      const res = await adminApi.sendEmployeeAlert(employeeId, { message: alertMessage.trim(), severity: 'medium' })
+      showActionFeedback('success', res.message || 'Alert sent successfully')
+      setAlertMessage('')
+    } catch (err) {
+      showActionFeedback('error', err instanceof Error ? err.message : 'Failed to send alert')
+    } finally {
+      setActionLoading(null)
+    }
+  }
+
   return (
     <AppShell>
-      <div className="max-w-7xl mx-auto space-y-8">
+      <div className="mx-auto max-w-7xl space-y-6">
         <div className="flex items-center gap-3">
-          <Button variant="outline" onClick={() => router(-1)} className="bg-transparent border-border/40">
+          <Button variant="outline" onClick={() => router(-1)} className="border-border/40 bg-transparent">
             Back
           </Button>
           <h1 className="text-3xl font-bold text-foreground">
-            Employee Detail {employee ? `â€¢ ${employee.employeeId}` : ''}
+            Employee Detail {employee ? `• ${employee.employeeId}` : ''}
           </h1>
         </div>
 
         {error ? (
-          <GlassCard className="p-4 border-red-500/30 bg-red-500/10 text-sm text-red-300">{error}</GlassCard>
+          <GlassCard className="border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</GlassCard>
         ) : null}
 
-        {loading ? (
-          <GlassCard className="p-4 text-sm text-muted-foreground">Loading employee data...</GlassCard>
-        ) : null}
+        {loading ? <GlassCard className="p-4 text-sm text-muted-foreground">Loading employee data...</GlassCard> : null}
 
         {!loading && !error && !employee ? (
           <GlassCard className="p-4 text-sm text-muted-foreground">
-            No employee data found for{' '}
-            <span className="font-semibold text-foreground">{employeeId || 'unknown'}</span>.
+            No employee data found for <span className="font-semibold text-foreground">{employeeId || 'unknown'}</span>.
           </GlassCard>
         ) : null}
 
         {employee ? (
-          <GlassCard className="p-6">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider">Name</p>
-                <p className="text-lg font-semibold text-foreground">{employee.name}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider">Employee ID</p>
-                <p className="text-lg font-semibold text-foreground">{employee.employeeId}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider">Department</p>
-                <p className="text-lg font-semibold text-foreground">{employee.department}</p>
-              </div>
-              <div className="flex items-end justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wider">ITS Score</p>
-                  <p className="text-lg font-semibold text-primary">
-                    {Math.round((latestScore || 0) * 100)}%
-                  </p>
+          <>
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex items-start gap-4">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1e1e32] text-[#7fe0b6]">
+                    <User className="h-7 w-7" />
+                  </div>
+                  <div>
+                    <h2 className="text-2xl font-semibold text-white">{employee.name || employee.employeeId}</h2>
+                    <p className="text-sm text-[#9ca3af]">
+                      {employee.employeeId} • {employee.department || 'Unassigned'}
+                    </p>
+                  </div>
                 </div>
-                <SeverityBadge severity={(employee?.riskLevel || 'low') as any} />
-              </div>
-            </div>
-          </GlassCard>
-        ) : null}
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <GlassCard className="lg:col-span-2 p-6">
-            <h2 className="text-lg font-semibold text-foreground mb-4">ITS Score Trend</h2>
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" />
-                  <YAxis stroke="hsl(var(--muted-foreground))" domain={[0, 1]} />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'hsl(var(--card))',
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: 8,
-                    }}
-                  />
-                  <Line
-                    dataKey="itsScore"
-                    type="monotone"
-                    stroke="#A855F7"
-                    strokeWidth={3}
-                    dot={{ r: 3, strokeWidth: 1, fill: '#A855F7' }}
-                    activeDot={{ r: 5 }}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-[300px] w-full rounded-lg border border-border/20 bg-card/20 flex items-center justify-center text-sm text-muted-foreground">
-                No ITS score history available yet.
-              </div>
-            )}
-          </GlassCard>
-
-          <GlassCard className="p-6">
-            <h2 className="text-lg font-semibold text-foreground mb-4">Recent Incidents</h2>
-            <div className="space-y-3">
-              {cases.slice(0, 6).map((caseItem) => (
-                <div key={caseItem.caseId} className="p-3 rounded-lg bg-card/40 border border-border/30">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-semibold text-foreground">{caseItem.caseId}</p>
-                    <SeverityBadge severity={(caseItem.severity || 'low') as any} />
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-3 text-right">
+                  <div className="flex items-center justify-end gap-2 text-[#7fe0b6]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#1a9e6e]" />
+                    <span className="text-sm font-medium">
+                      {sessions.some((session) => session?.status === 'active') ? 'Active Session' : 'Inactive Session'}
+                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {caseItem.createdAt ? new Date(caseItem.createdAt).toLocaleString() : '-'}
-                  </p>
+                  <p className="mt-1 text-sm text-[#9ca3af]">Last seen: {formatDateTime(employee.lastActivity)}</p>
                 </div>
-              ))}
-              {!cases.length ? <p className="text-sm text-muted-foreground">No incidents found.</p> : null}
-            </div>
-          </GlassCard>
-        </div>
+              </div>
 
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Security Lockdown Status</h2>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Monitoring Status</p>
-              <p className="text-xl font-semibold text-foreground">
-                {(employee?.status || '').toLowerCase() === 'active' ? 'Active' : 'Inactive'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Encryption Lock State</p>
-              <p className="text-xl font-semibold text-foreground">{securitySummary?.policyState || 'UNKNOWN'}</p>
-            </div>
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Agent Heartbeat Events</p>
-              <p className="text-xl font-semibold text-foreground">{securitySummary?.total ?? 0}</p>
-            </div>
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Last Unlock</p>
-              <p className="text-sm font-semibold text-foreground">
-                {securitySummary?.lastUnlockTimestamp
-                  ? new Date(securitySummary.lastUnlockTimestamp).toLocaleString()
-                  : 'Never'}
-              </p>
-            </div>
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Protected File Access Status</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Files Encrypted</p>
-              <p className="text-xl font-semibold text-foreground">{securitySummary?.encryptedFiles ?? 0}</p>
-            </div>
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Blocked Access Attempts</p>
-              <p className="text-xl font-semibold text-foreground">{securitySummary?.blockedAttempts ?? 0}</p>
-            </div>
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Policy State</p>
-              <p className="text-xl font-semibold text-foreground">{securitySummary?.policyState || 'UNKNOWN'}</p>
-            </div>
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Terminal Activity Timeline</h2>
-          <div className="space-y-2">
-            {securityTimeline
-              .filter((event) => event.type === 'terminal_detected')
-              .slice(0, 12)
-              .map((event, idx) => (
-                <div key={`${event.time}-${idx}`} className="rounded-lg border border-border/20 bg-card/30 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-semibold text-foreground">{event.process}</p>
-                    <SeverityBadge severity={event.severity as any} />
-                  </div>
-                  <p className="text-xs text-muted-foreground">{event.time}</p>
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">ITS Score</p>
+                  <p className={`mt-2 text-[1.4rem] font-bold ${scoreValueClass(latestScore)}`}>{latestScore.toFixed(2)}</p>
                 </div>
-              ))}
-            {!securityTimeline.filter((event) => event.type === 'terminal_detected').length ? (
-              <p className="text-sm text-muted-foreground">No terminal events detected.</p>
-            ) : null}
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Critical System Activities Monitor</h2>
-          <div className="space-y-2">
-            {securityTimeline
-              .filter((event) =>
-                ['usb_activity', 'screen_recording_detected', 'compression_tool_detected', 'process_activity'].includes(
-                  event.type
-                )
-              )
-              .slice(0, 16)
-              .map((event, idx) => (
-                <div key={`${event.type}-${idx}`} className="rounded-lg border border-border/20 bg-card/30 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-semibold text-foreground">{event.type}</p>
-                    <SeverityBadge severity={event.severity as any} />
-                  </div>
-                  <p className="text-xs text-muted-foreground">{event.time}</p>
-                  <p className="text-sm text-foreground">{event.process}</p>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Sessions</p>
+                  <p className="mt-2 text-[1.4rem] font-bold text-white">{employee?.statistics?.totalSessions ?? sessions.length}</p>
                 </div>
-              ))}
-            {!securityTimeline.filter((event) =>
-              ['usb_activity', 'screen_recording_detected', 'compression_tool_detected', 'process_activity'].includes(
-                event.type
-              )
-            ).length ? <p className="text-sm text-muted-foreground">No critical activity events detected.</p> : null}
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Clipboard Risk Indicators</h2>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
-            <div className="rounded-lg border border-border/30 bg-card/40 p-3">
-              <p className="text-muted-foreground">Total Events</p>
-              <p className="text-xl font-semibold text-foreground">{behaviorSummary.clipboardTotal}</p>
-            </div>
-            {['pii', 'credential', 'code', 'normal'].map((key) => (
-              <div key={key} className="rounded-lg border border-border/30 bg-card/40 p-3">
-                <p className="text-muted-foreground capitalize">{key}</p>
-                <p className="text-xl font-semibold text-foreground">{behaviorSummary.clipboardBreakdown[key] || 0}</p>
-              </div>
-            ))}
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Recent File Access Indicators</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-border/30 bg-card/40 p-4">
-              <p className="text-sm text-muted-foreground mb-2">Top File Types</p>
-              <div className="space-y-2 text-sm">
-                {behaviorSummary.filetypeCounts.map(([type, count]) => (
-                  <div key={type} className="flex items-center justify-between">
-                    <span className="text-foreground">{type}</span>
-                    <span className="text-muted-foreground">{count}</span>
-                  </div>
-                ))}
-                {!behaviorSummary.filetypeCounts.length ? (
-                  <p className="text-muted-foreground">No file activity captured.</p>
-                ) : null}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/30 bg-card/40 p-4">
-              <p className="text-sm text-muted-foreground mb-2">Sensitive Directory Hits</p>
-              <div className="space-y-2 text-sm">
-                {Object.entries(behaviorSummary.sensitiveDirectoryHits).map(([dir, count]) => (
-                  <div key={dir} className="flex items-center justify-between">
-                    <span className="text-foreground">{dir}</span>
-                    <span className="text-muted-foreground">{count}</span>
-                  </div>
-                ))}
-                {!Object.keys(behaviorSummary.sensitiveDirectoryHits).length ? (
-                  <p className="text-muted-foreground">No sensitive directory indicators.</p>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Activity Timeline</h2>
-          <div className="space-y-3">
-            {behaviorSummary.timeline.map((event, idx) => (
-              <div key={`${event.time}-${idx}`} className="rounded-lg border border-border/20 bg-card/30 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm font-semibold text-foreground">{event.title}</p>
-                  <SeverityBadge severity={event.risk as any} />
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Incidents</p>
+                  <p className="mt-2 text-[1.4rem] font-bold text-white">{incidentCount}</p>
                 </div>
-                <p className="text-xs text-muted-foreground">{event.time}</p>
-                <p className="text-sm text-foreground mt-1">{event.detail}</p>
-              </div>
-            ))}
-            {!behaviorSummary.timeline.length ? (
-              <p className="text-sm text-muted-foreground">Timeline will populate as new activity arrives.</p>
-            ) : null}
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Full Tracking Parameters</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-muted-foreground border-b border-border/30">
-                  <th className="py-2 pr-4">Time</th>
-                  <th className="py-2 pr-4">ITS</th>
-                  <th className="py-2 pr-4">Typing Speed</th>
-                  <th className="py-2 pr-4">Mouse Speed</th>
-                  <th className="py-2 pr-4">Copy/Paste</th>
-                </tr>
-              </thead>
-              <tbody>
-                {trackingData.slice(0, 30).map((item) => (
-                  <tr key={item._id} className="border-b border-border/10 text-foreground">
-                    <td className="py-2 pr-4">{new Date(item.timestamp).toLocaleString()}</td>
-                    <td className="py-2 pr-4">{Math.round((item?.itsScore?.value || 0) * 100)}%</td>
-                    <td className="py-2 pr-4">{Math.round(item?.keystrokeDynamics?.typingSpeed || 0)}</td>
-                    <td className="py-2 pr-4">{Math.round(item?.mouseMovement?.speed || 0)}</td>
-                    <td className="py-2 pr-4">{Math.round(item?.systemUsage?.copyPasteActivity || 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Evidence Thumbnails</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {screenshots.map((shot) => (
-              <div key={shot.artifactId} className="rounded-lg border border-border/30 p-2 bg-card/40">
-                {evidenceById[shot.artifactId] ? (
-                  <img
-                    src={evidenceById[shot.artifactId]}
-                    alt={shot.artifactId}
-                    width={320}
-                    height={112}
-                    className="h-28 w-full object-cover rounded-md"
-                  />
-                ) : (
-                  <div className="h-28 w-full rounded-md bg-black/30 flex items-center justify-center text-xs text-muted-foreground">
-                    Access required
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Risk Level</p>
+                  <div className="mt-2 inline-flex rounded-full border border-white/10 px-3 py-1">
+                    <span className={`text-sm font-semibold uppercase ${scoreValueClass(latestScore)}`}>
+                      {scoreRiskLevel(latestScore)}
+                    </span>
                   </div>
-                )}
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <SeverityBadge severity={(shot.riskLevel || 'low') as any} />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2 text-xs bg-transparent"
-                    onClick={() => {
-                      setSelectedEvidenceId(shot.artifactId)
-                      setModalOpen(true)
-                    }}
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-4 flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.18em] text-[#9ca3af]">
+                <Shield className="h-4 w-4 text-[#1a9e6e]" />
+                Admin Actions
+              </div>
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={handlePlaceholderLock}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[rgba(239,68,68,0.4)] bg-[rgba(239,68,68,0.15)] px-5 py-2.5 text-sm font-medium text-[#ef4444]"
                   >
-                    View
-                  </Button>
+                    <Lock className="h-4 w-4" />
+                    Lock Screen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShutdown}
+                    disabled={actionLoading === 'shutdown'}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[rgba(245,158,11,0.4)] bg-[rgba(245,158,11,0.15)] px-5 py-2.5 text-sm font-medium text-[#f59e0b] disabled:opacity-60"
+                  >
+                    <Power className="h-4 w-4" />
+                    {actionLoading === 'shutdown' ? 'Sending...' : 'Shutdown PC'}
+                  </button>
                 </div>
-                {shot.safeSignals ? (
-                  <div className="mt-2 rounded-md border border-border/30 bg-card/30 p-2 text-[11px] text-muted-foreground space-y-1">
-                    <p className="font-semibold text-foreground text-xs">OpenCV Safe Signals</p>
-                    <p>
-                      Posture Concern:{' '}
-                      <span className={(shot.safeSignals.postureConcern || shot.safeSignals?.attentionProxy?.headDownScore > 0.6) ? 'text-amber-300' : 'text-emerald-300'}>
-                        {(shot.safeSignals.postureConcern || shot.safeSignals?.attentionProxy?.headDownScore > 0.6) ? 'Yes' : 'No'}
-                      </span>{' '}
-                      ({Math.round((shot.safeSignals?.confidence?.postureConcern || 0) * 100)}%)
-                    </p>
-                    <p>
-                      Phone-like Object:{' '}
-                      <span className={(shot.safeSignals.phoneLikeObject || shot.safeSignals?.phoneSignal?.phoneDetected) ? 'text-amber-300' : 'text-emerald-300'}>
-                        {(shot.safeSignals.phoneLikeObject || shot.safeSignals?.phoneSignal?.phoneDetected) ? 'Yes' : 'No'}
-                      </span>{' '}
-                      ({Math.round(((shot.safeSignals?.confidence?.phoneLikeObject || shot.safeSignals?.phoneSignal?.confidence || 0) * 100))}%)
-                    </p>
-                    <p>
-                      Multiple Persons:{' '}
-                      <span className={(shot.safeSignals.multiplePersonsNearScreen || (shot.safeSignals?.shoulderSurfing?.personCount || 0) > 1 || (shot.safeSignals?.shoulderSurfing?.faceCount || 0) > 1) ? 'text-amber-300' : 'text-emerald-300'}>
-                        {(shot.safeSignals.multiplePersonsNearScreen || (shot.safeSignals?.shoulderSurfing?.personCount || 0) > 1 || (shot.safeSignals?.shoulderSurfing?.faceCount || 0) > 1) ? 'Yes' : 'No'}
-                      </span>{' '}
-                      ({Math.round((shot.safeSignals?.confidence?.multiplePersonsNearScreen || 0) * 100)}%)
-                    </p>
-                    {shot.safeSignals?.screenIntelligence ? (
-                      <p>
-                        Sensitive Screen:{' '}
-                        <span className="text-purple-300">
-                          {shot.safeSignals.screenIntelligence.category || 'unknown'}
-                        </span>{' '}
-                        ({Math.round((shot.safeSignals.screenIntelligence.confidence || 0) * 100)}%)
-                      </p>
-                    ) : null}
-                    {shot.safeSignals?.shoulderSurfing ? (
-                      <p>
-                        Face/Person Count:{' '}
-                        <span className="text-foreground">
-                          {shot.safeSignals.shoulderSurfing.faceCount ?? 0}/
-                          {shot.safeSignals.shoulderSurfing.personCount ?? 0}
-                        </span>
-                      </p>
-                    ) : null}
-                    {shot.safeSignals?.attentionProxy ? (
-                      <p>
-                        Looking Away:{' '}
-                        <span className="text-foreground">
-                          {Math.round(shot.safeSignals.attentionProxy.percentLookingAway || 0)}%
-                        </span>
-                      </p>
-                    ) : null}
+                <div className="w-full max-w-[560px] space-y-3">
+                  <label className="block text-sm text-[#9ca3af]">Alert message</label>
+                  <div className="flex flex-col gap-3 md:flex-row">
+                    <input
+                      value={alertMessage}
+                      onChange={(event) => setAlertMessage(event.target.value)}
+                      placeholder="Enter a warning or instruction for this employee"
+                      className="w-full rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-2.5 text-white outline-none transition focus:border-[#1a9e6e]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendAlert}
+                      disabled={actionLoading === 'alert'}
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[rgba(26,158,110,0.4)] bg-[rgba(26,158,110,0.15)] px-5 py-2.5 text-sm font-medium text-[#1a9e6e] disabled:opacity-60"
+                    >
+                      <Send className="h-4 w-4" />
+                      {actionLoading === 'alert' ? 'Sending...' : 'Send Alert Message'}
+                    </button>
                   </div>
+                  {actionFeedback ? (
+                    <p className={`text-sm ${actionFeedback.kind === 'success' ? 'text-[#1a9e6e]' : 'text-[#ff4d4d]'}`}>
+                      {actionFeedback.message}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-4 flex items-center gap-2 text-lg font-semibold text-white">
+                <span className="relative inline-flex h-7 w-7 items-center justify-center text-xl text-[#9ca3af]">
+                  <Camera className="h-5 w-5" />
+                  {!cameraAvailable ? <span className="absolute text-[#ff4d4d]">/</span> : null}
+                </span>
+                Mood Analysis
+              </div>
+              {!cameraAvailable ? (
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
+                  <p className="text-base font-semibold text-white">Camera Unavailable</p>
+                  <p className="mt-2">
+                    Camera hardware is not detected on this employee&apos;s workstation. Mood detection requires camera access.
+                  </p>
+                  <p className="mt-1">Mood signals will appear here automatically when camera hardware becomes available.</p>
+                </div>
+              ) : !moodSignal ? (
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
+                  <p className="text-base font-semibold text-white">Waiting for first mood signal...</p>
+                  <p className="mt-2">Camera is connected. Analysis runs every 30 seconds.</p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-base font-semibold text-white">
+                      Dominant Emotion: {String(moodSignal.dominantEmotion || 'neutral').toUpperCase()}
+                    </p>
+                    <p className="text-sm text-[#9ca3af]">
+                      Last updated: {formatTimeOnly(moodSignal.timestamp || moodSignal.recordedAt)}
+                    </p>
+                  </div>
+                  <div className="mt-5 space-y-4">
+                    <div>
+                      <div className="mb-2 flex items-center justify-between text-sm text-[#9ca3af]">
+                        <span>Stress Indicator</span>
+                        <span>{Number(moodSignal.stressIndicator || 0).toFixed(1)} / 1.0</span>
+                      </div>
+                      <div className="h-2 rounded bg-[#12121f]">
+                        <div
+                          className="h-2 rounded bg-[#f59e0b]"
+                          style={{ width: `${Math.min(100, Math.max(0, Number(moodSignal.stressIndicator || 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="mb-2 flex items-center justify-between text-sm text-[#9ca3af]">
+                        <span>Engagement</span>
+                        <span>{Number(moodSignal.engagementLevel || 0).toFixed(1)} / 1.0</span>
+                      </div>
+                      <div className="h-2 rounded bg-[#12121f]">
+                        <div
+                          className="h-2 rounded bg-[#1a9e6e]"
+                          style={{ width: `${Math.min(100, Math.max(0, Number(moodSignal.engagementLevel || 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    <p className={`text-sm ${moodSignal.anomalyFlag ? 'text-[#ff4d4d]' : 'text-[#7fe0b6]'}`}>
+                      {moodSignal.anomalyFlag ? 'Potential mood anomaly detected' : 'No anomaly detected'}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-lg font-semibold text-white">
+                  <Bot className="h-5 w-5 text-[#1a9e6e]" />
+                  AI Screen Analysis
+                </div>
+                <span className="rounded-full border border-[rgba(26,158,110,0.3)] bg-[rgba(26,158,110,0.1)] px-3 py-1 text-xs font-medium text-[#1a9e6e]">
+                  Powered by Gemini Vision
+                </span>
+              </div>
+              {!workflowCards.length ? (
+                <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
+                  AI Analysis pending — screen analysis begins after employee grants screen share consent.
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4 text-sm text-[#9ca3af]">
+                    <p className="text-xs uppercase tracking-[0.08em] text-[#888]">Latest Activity Path</p>
+                    <p className="mt-2 text-white">{latestWorkflowPath}</p>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {workflowCards.map((card) => (
+                      <div
+                        key={card.id}
+                        className={`flex flex-col gap-2 rounded-lg border p-4 md:flex-row md:items-start md:justify-between ${
+                          card.risk === 'high' || card.risk === 'critical'
+                            ? 'border-[rgba(255,77,77,0.4)] bg-[#1a1a2e]'
+                            : 'border-white/10 bg-[#1a1a2e]'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-white">{formatTimeOnly(card.at)}</p>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[0.75rem] ${
+                                card.risk === 'high' || card.risk === 'critical'
+                                  ? 'border border-[rgba(255,77,77,0.3)] bg-[rgba(255,77,77,0.1)] text-[#ff4d4d]'
+                                  : 'border border-[rgba(26,158,110,0.3)] bg-[rgba(26,158,110,0.1)] text-[#1a9e6e]'
+                              }`}
+                            >
+                              {card.workflow}
+                            </span>
+                          </div>
+                          <p className="mt-2 text-sm text-[#cbd5e1]">{card.detail}</p>
+                        </div>
+                        <div className="text-sm text-[#9ca3af]">
+                          Confidence {card.confidence !== null ? Number(card.confidence).toFixed(1) : '—'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-4 text-sm text-[#7fe0b6]">
+                    Risk indicators found:{' '}
+                    {sessionSummary?.riskHighlights?.length ? sessionSummary.riskHighlights.join(', ') : 'None in last 30 minutes'}
+                  </p>
+                </>
+              )}
+            </section>
+
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+              <GlassCard className="p-6 xl:col-span-2">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-foreground">ITS Score Trend</h2>
+                  <div className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${riskBadgeClass[scoreRiskLevel(latestScore)]}`}>
+                    Threshold 0.70
+                  </div>
+                </div>
+                {chartData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <LineChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                      <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" />
+                      <YAxis stroke="hsl(var(--muted-foreground))" domain={[0, 1]} />
+                      <Tooltip
+                        contentStyle={{
+                          background: '#12121f',
+                          border: '1px solid rgba(255,255,255,0.08)',
+                          borderRadius: 12,
+                        }}
+                      />
+                      <ReferenceLine y={0.7} stroke="#ff4d4d" strokeDasharray="6 6" />
+                      <Line
+                        dataKey="itsScore"
+                        type="monotone"
+                        stroke="#1a9e6e"
+                        strokeWidth={3}
+                        dot={{ r: 3, strokeWidth: 1, fill: '#1a9e6e' }}
+                        activeDot={{ r: 5 }}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
                 ) : (
-                  <div className="mt-2 rounded-md border border-border/20 bg-card/20 p-2 text-[11px] text-muted-foreground">
-                    OpenCV safe signals not available for this artifact.
+                  <div className="flex h-[320px] w-full items-center justify-center rounded-lg border border-border/20 bg-card/20 text-sm text-muted-foreground">
+                    No ITS score history available yet.
                   </div>
                 )}
+              </GlassCard>
+
+              <GlassCard className="p-6">
+                <h2 className="mb-4 text-lg font-semibold text-foreground">Recent Incidents</h2>
+                <div className="space-y-3">
+                  {cases.slice(0, 6).map((caseItem) => (
+                    <div key={caseItem.caseId} className="rounded-lg border border-border/30 bg-card/40 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-semibold text-foreground">{caseItem.caseId}</p>
+                        <SeverityBadge severity={(caseItem.severity || 'low') as any} />
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {caseItem.createdAt ? new Date(caseItem.createdAt).toLocaleString() : '-'}
+                      </p>
+                    </div>
+                  ))}
+                  {!cases.length ? <p className="text-sm text-muted-foreground">No incidents found.</p> : null}
+                </div>
+              </GlassCard>
+            </div>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <h2 className="text-lg font-semibold text-white">Activity Timeline</h2>
+                <div className="flex flex-wrap gap-2">
+                  {(['all', 'high', 'medium', 'low'] as TimelineFilter[]).map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setTimelineFilter(filter)}
+                      className={`rounded-full px-3 py-1 text-sm ${
+                        timelineFilter === filter ? 'bg-[#2a2a4a] text-white' : 'bg-[#1a1a2e] text-[#888]'
+                      }`}
+                    >
+                      {filter === 'all' ? 'All' : filter.charAt(0).toUpperCase() + filter.slice(1)}
+                    </button>
+                  ))}
+                  {(['1h', '24h', 'all'] as TimeFilter[]).map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setTimeFilter(filter)}
+                      className={`rounded-full px-3 py-1 text-sm ${
+                        timeFilter === filter ? 'bg-[#2a2a4a] text-white' : 'bg-[#1a1a2e] text-[#888]'
+                      }`}
+                    >
+                      {filter === '1h' ? 'Last 1hr' : filter === '24h' ? 'Last 24hr' : 'All time'}
+                    </button>
+                  ))}
+                </div>
               </div>
-            ))}
-            {!screenshots.length ? (
-              <p className="text-sm text-muted-foreground col-span-full">No evidence available.</p>
-            ) : null}
-          </div>
-        </GlassCard>
+
+              <div className="space-y-3">
+                {groupedTimeline.map((event, idx) => (
+                  <div key={`${event.ts}-${idx}`} className="flex gap-3">
+                    <div className="mt-1 flex flex-col items-center">
+                      <span className={`h-3 w-3 rounded-full ${riskDotClass[event.risk]}`} />
+                      {idx < groupedTimeline.length - 1 ? <span className="mt-1 h-full w-px bg-white/10" /> : null}
+                    </div>
+                    <div className={`mb-2 ml-1 w-full rounded-r-lg border-l-4 bg-[#1a1a2e] p-4 ${riskBorderClass[event.risk]}`}>
+                      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <p className="text-sm font-semibold text-white">{formatTimeOnly(event.ts)}</p>
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold uppercase ${riskBadgeClass[event.risk]}`}>
+                            {event.risk}
+                          </span>
+                          <p className="text-sm font-semibold text-white">
+                            {event.title}
+                            {event.count > 1 ? ` × ${event.count}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="mt-2 text-sm text-[#9ca3af]">{event.detail}</p>
+                    </div>
+                  </div>
+                ))}
+                {!groupedTimeline.length ? <p className="text-sm text-[#9ca3af]">Timeline will populate as new activity arrives.</p> : null}
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <h2 className="mb-4 text-lg font-semibold text-white">Full Tracking Parameters</h2>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">ITS Score</p>
+                  <p className={`mt-2 text-[1.6rem] font-bold ${scoreValueClass(Number(latestTracking?.itsScore?.value || latestScore || 0))}`}>
+                    {Math.round(Number(latestTracking?.itsScore?.value || latestScore || 0) * 100)}%
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">? stable</p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Typing</p>
+                  <p className="mt-2 text-[1.6rem] font-bold text-white">
+                    {Math.round(Number(latestTracking?.keystrokeDynamics?.typingSpeed || 0))}
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">keystrokes/min</p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Mouse</p>
+                  <p className="mt-2 text-[1.6rem] font-bold text-white">
+                    {Math.round(Number(latestTracking?.mouseMovement?.speed || 0))}
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">px/sec</p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Copy/Paste</p>
+                  <p className="mt-2 text-[1.6rem] font-bold text-white">
+                    {Math.round(Number(latestTracking?.systemUsage?.copyPasteActivity || 0))}
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">events</p>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen((value) => !value)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#1a1a2e] px-4 py-2 text-sm font-medium text-white"
+                >
+                  View Full History {historyOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+              </div>
+
+              {historyOpen ? (
+                <div className="mt-4 overflow-hidden rounded-xl border border-white/10 bg-[#12121f]">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-[#1e1e32] text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">
+                        <tr>
+                          <th className="px-4 py-3 text-left">Time</th>
+                          <th className="px-4 py-3 text-left">ITS</th>
+                          <th className="px-4 py-3 text-left">Typing Speed</th>
+                          <th className="px-4 py-3 text-left">Mouse Speed</th>
+                          <th className="px-4 py-3 text-left">Copy/Paste</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {historyRows.map((item, index) => {
+                          const itsScore = Number(item?.itsScore?.value || 0)
+                          return (
+                            <tr key={item._id || `${item.timestamp}-${index}`} className={index % 2 === 0 ? 'bg-transparent' : 'bg-white/[0.02]'}>
+                              <td className="border-t border-white/5 px-4 py-3 text-white">{formatDateTime(item.timestamp)}</td>
+                              <td className={`border-t border-white/5 px-4 py-3 font-semibold ${scoreValueClass(itsScore)}`}>
+                                {Math.round(itsScore * 100)}%
+                              </td>
+                              <td className="border-t border-white/5 px-4 py-3 text-white">
+                                {Math.round(Number(item?.keystrokeDynamics?.typingSpeed || 0))}
+                              </td>
+                              <td className="border-t border-white/5 px-4 py-3 text-white">
+                                {Math.round(Number(item?.mouseMovement?.speed || 0))}
+                              </td>
+                              <td className="border-t border-white/5 px-4 py-3 text-white">
+                                {Math.round(Number(item?.systemUsage?.copyPasteActivity || 0))}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-white/5 px-4 py-3 text-sm text-[#9ca3af]">
+                    <span>
+                      Page {historyPage} of {totalHistoryPages}
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        className="border-white/10 bg-transparent"
+                        disabled={historyPage === 1}
+                        onClick={() => setHistoryPage((page) => Math.max(1, page - 1))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="border-white/10 bg-transparent"
+                        disabled={historyPage === totalHistoryPages}
+                        onClick={() => setHistoryPage((page) => Math.min(totalHistoryPages, page + 1))}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              {!folderOpen ? (
+                <button type="button" onClick={() => setFolderOpen(true)} className="w-full cursor-pointer text-center">
+                  <FolderClosed className="mx-auto h-14 w-14 text-[#1a9e6e]" />
+                  <h2 className="mt-4 text-xl font-semibold text-white">Evidence Archive</h2>
+                  <p className="mt-2 text-sm text-[#9ca3af]">{screenshots.length} items • Click to view evidence</p>
+                  <span className="mt-5 inline-flex rounded-lg bg-gradient-to-r from-[#1a9e6e] to-[#0d7a54] px-5 py-2.5 text-sm font-semibold text-white">
+                    Open Evidence Folder
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-semibold text-white">Evidence Archive</h2>
+                      <p className="text-sm text-[#9ca3af]">{screenshots.length} items available for review</p>
+                    </div>
+                    <button type="button" onClick={() => setFolderOpen(false)} className="rounded-lg border border-white/10 bg-[#1a1a2e] px-3 py-2 text-sm text-white">
+                      Close Folder ×
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-4">
+                    {screenshots.map((shot) => {
+                      const restricted = !evidenceById[shot.artifactId]
+                      const safeSignals = shot.safeSignals
+                      return (
+                        <div key={shot.artifactId} className="rounded-lg border border-white/10 bg-[#1a1a2e] p-3">
+                          {restricted ? (
+                            <div className="flex h-32 flex-col items-center justify-center rounded-md bg-black/20 px-4 text-center">
+                              <Lock className="mb-2 h-5 w-5 text-[#ff4d4d]" />
+                              <p className="text-sm font-semibold text-white">Access Restricted</p>
+                              <p className="mt-1 text-xs text-[#9ca3af]">
+                                This evidence requires elevated access permissions.
+                              </p>
+                            </div>
+                          ) : (
+                            <img src={evidenceById[shot.artifactId]} alt={shot.artifactId} className="h-32 w-full rounded-md object-cover" />
+                          )}
+                          <div className="mt-3 flex items-center justify-between gap-2">
+                            <SeverityBadge severity={(shot.riskLevel || 'low') as any} />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 border-white/10 bg-transparent px-2 text-xs"
+                              onClick={() => {
+                                setSelectedEvidenceId(shot.artifactId)
+                                setModalOpen(true)
+                              }}
+                            >
+                              View
+                            </Button>
+                          </div>
+                          {safeSignals ? (
+                            <div className="mt-3 rounded-md border border-white/10 bg-[#12121f] p-3 text-[11px] text-[#9ca3af]">
+                              <p className="text-xs font-semibold text-white">Safe Signals</p>
+                              <p className="mt-1">
+                                Phone-like object:{' '}
+                                {(safeSignals.phoneLikeObject || safeSignals?.phoneSignal?.phoneDetected) ? 'Yes' : 'No'}
+                              </p>
+                              <p>
+                                Multiple persons:{' '}
+                                {(safeSignals.multiplePersonsNearScreen || (safeSignals?.shoulderSurfing?.personCount || 0) > 1)
+                                  ? 'Yes'
+                                  : 'No'}
+                              </p>
+                              <p>Looking away: {Math.round(Number(safeSignals?.attentionProxy?.percentLookingAway || 0))}%</p>
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                    {!screenshots.length ? <p className="col-span-full text-sm text-[#9ca3af]">No evidence available.</p> : null}
+                  </div>
+                </>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-white">Session Replay Summary</h2>
+                {reportData?.summary?.riskTrend ? (
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${riskBadgeClass[normalizeRisk(reportData.summary.riskTrend)]}`}>
+                    {reportData.summary.riskTrend}
+                  </span>
+                ) : null}
+              </div>
+              {sessionSummary ? (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4">
+                    <p className="text-sm leading-6 text-[#d1d5db]">{sessionSummary.summaryText}</p>
+                  </div>
+                  {sessionSummary.riskHighlights?.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {sessionSummary.riskHighlights.map((item: string) => (
+                        <span key={item} className="rounded-full bg-[#1a1a2e] px-3 py-1 text-xs text-[#9ca3af]">
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className="text-sm text-[#9ca3af]">
+                    Recommended action: <span className="font-semibold text-white">{sessionSummary.recommendedAction || 'monitor'}</span>
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-[#9ca3af]">Session replay summary will appear once a session summary is available.</p>
+              )}
+            </section>
+          </>
+        ) : null}
 
         <ReasonForAccessModal
           isOpen={modalOpen}
@@ -622,7 +1089,3 @@ export default function EmployeeDetailPage() {
     </AppShell>
   )
 }
-
-
-
-

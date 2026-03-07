@@ -114,6 +114,28 @@ export const adminApi = {
     return adminRequest<{ success: boolean; admin: { username: string; email: string; role: string } }>('/auth/verify')
   },
 
+  adminProfile() {
+    return adminRequest<{ success: boolean; admin: any }>('/auth/profile')
+  },
+
+  updateAdminProfile(payload: Record<string, unknown>) {
+    return adminRequest<{ success: boolean; admin: any; message: string }>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  changeAdminPassword(payload: { currentPassword: string; newPassword: string }) {
+    return adminRequest<{ success: boolean; message: string }>('/auth/change-password', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  systemStats() {
+    return adminRequest<{ success: boolean; stats: any }>('/auth/system-stats')
+  },
+
   dashboard() {
     return adminRequest<{ success: boolean; data: any }>('/monitoring/dashboard')
   },
@@ -287,6 +309,50 @@ export const adminApi = {
       `/employees/${encodeURIComponent(employeeId)}/security-events${
         query.toString() ? `?${query.toString()}` : ''
       }`
+    )
+  },
+
+  employeeActionHistory(employeeId: string) {
+    return adminRequest<{ success: boolean; data: Array<any> }>(
+      `/employee-actions/history/${encodeURIComponent(employeeId)}`
+    )
+  },
+
+  employeeReport(employeeId: string) {
+    return adminRequest<{ success: boolean; [key: string]: any }>(
+      `/reports/employee/${encodeURIComponent(employeeId)}`
+    )
+  },
+
+  employeeAnalytics(employeeId: string, timeRange = 'daily') {
+    return adminRequest<{ success: boolean; analytics: any }>(
+      `/analytics/employee/${encodeURIComponent(employeeId)}?timeRange=${encodeURIComponent(timeRange)}`
+    )
+  },
+
+  sessionSummary(employeeId: string, sessionId: string) {
+    return adminRequest<{ success: boolean; data: any }>(
+      `/session-replay/session-summary/${encodeURIComponent(employeeId)}/${encodeURIComponent(sessionId)}`
+    )
+  },
+
+  sendEmployeeAlert(employeeId: string, payload: { message: string; severity?: string }) {
+    return adminRequest<{ success: boolean; message: string; alertId?: string }>(
+      `/employee-actions/send-alert/${encodeURIComponent(employeeId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+  },
+
+  shutdownEmployee(employeeId: string, payload: { reason?: string; confirm?: boolean }) {
+    return adminRequest<{ success: boolean; message: string; alertId?: string }>(
+      `/employee-actions/shutdown/${encodeURIComponent(employeeId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
     )
   },
 }

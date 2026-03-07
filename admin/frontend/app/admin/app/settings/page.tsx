@@ -6,17 +6,19 @@ import { GlassCard } from '@/components/glass-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Settings, Shield, AlertCircle, Save } from 'lucide-react'
 import { adminApi } from '@/lib/api'
+
+const tabClass =
+  'rounded-md px-5 py-2 text-sm font-semibold text-[#888] data-[state=active]:bg-[#2a2a4a] data-[state=active]:text-white'
 
 export default function SettingsPage() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [rawConfig, setRawConfig] = useState<any>(null)
-  const [ocrKeywordsText, setOcrKeywordsText] = useState("")
+  const [ocrKeywordsText, setOcrKeywordsText] = useState('')
   const [retentionDays, setRetentionDays] = useState(30)
   const [settings, setSettings] = useState({
     eventTriggered: true,
@@ -49,7 +51,7 @@ export default function SettingsPage() {
           reasonRequired: cfg?.admin_actions?.require_reason_for_access ?? true,
           twoStepConfirm: cfg?.admin_actions?.lock_device_requires_2step ?? true,
         })
-        setOcrKeywordsText((cfg?.evidence?.ocr_triggers || []).join("\n"))
+        setOcrKeywordsText((cfg?.evidence?.ocr_triggers || []).join('\n'))
         setRetentionDays(cfg?.privacy?.retention_days_thumbnails ?? 30)
       })
       .catch((err) => {
@@ -76,7 +78,7 @@ export default function SettingsPage() {
           event_triggered_thumbnails: settings.eventTriggered,
           thumbnail_max_per_incident: settings.maxPerIncident,
           ocr_triggers: ocrKeywordsText
-            .split("\n")
+            .split('\n')
             .map((word) => word.trim())
             .filter(Boolean),
         },
@@ -85,7 +87,11 @@ export default function SettingsPage() {
           bulk_copy_threshold_mb: settings.dlpBulkLimit,
           compression_spike_threshold: settings.compressionSpike,
           personal_domains_denylist: settings.personalDomain
-            ? (rawConfig?.dlp?.personal_domains_denylist || ['gmail.com', 'drive.google.com', 'dropbox.com'])
+            ? rawConfig?.dlp?.personal_domains_denylist || [
+                'gmail.com',
+                'drive.google.com',
+                'dropbox.com',
+              ]
             : [],
         },
         alerts: {
@@ -119,65 +125,72 @@ export default function SettingsPage() {
 
   return (
     <AppShell>
-      <div className="max-w-6xl mx-auto space-y-8">
-        {/* Header */}
+      <div className="mx-auto max-w-6xl space-y-8">
         <div>
-          <h1 className="text-4xl font-bold text-foreground flex items-center gap-3">
-            <Settings className="w-8 h-8 text-primary" />
+          <h1 className="flex items-center gap-3 text-4xl font-bold text-foreground">
+            <Settings className="h-8 w-8 text-[#1a9e6e]" />
             System Configuration
           </h1>
-          <p className="text-muted-foreground mt-2">
-            Manage Admin View detection rules, thresholds, and administrative policies
+          <p className="mt-2 text-muted-foreground">
+            Manage Admin View detection rules, thresholds, and administrative policies.
           </p>
         </div>
 
-        {/* Save Status */}
-        {saveStatus !== 'idle' && (
+        {saveStatus !== 'idle' ? (
           <GlassCard
             className={`p-4 text-sm ${
               saveStatus === 'saved'
-                ? 'bg-green-500/10 border-green-500/30 text-green-300'
-                : 'bg-blue-500/10 border-blue-500/30 text-blue-300'
+                ? 'border-[#1a9e6e]/30 bg-[#1a9e6e]/10 text-[#8ee0ba]'
+                : 'border-[#1a9e6e]/30 bg-[#1a9e6e]/10 text-[#8ee0ba]'
             }`}
           >
             {saveStatus === 'saving' ? 'Saving...' : 'Settings saved successfully'}
           </GlassCard>
-        )}
+        ) : null}
 
         {loading ? (
-          <GlassCard className="p-6 text-sm text-muted-foreground">Loading settings...</GlassCard>
+          <GlassCard className="border-amber-500/30 bg-amber-500/10 p-6 text-sm text-amber-300">
+            Configuration loading... If this persists, check admin backend connection.
+          </GlassCard>
         ) : null}
-        {error ? (
-          <GlassCard className="p-6 text-sm text-red-300 border-red-500/30 bg-red-500/10">{error}</GlassCard>
+        {error && !loading ? (
+          <GlassCard className="border-amber-500/30 bg-amber-500/10 p-6 text-sm text-amber-300">
+            Configuration loading... If this persists, check admin backend connection.
+          </GlassCard>
         ) : null}
 
         <Tabs defaultValue="evidence" className="w-full">
-          <TabsList className="glass border border-border/40 bg-card/50 p-1">
-            <TabsTrigger value="evidence">Evidence</TabsTrigger>
-            <TabsTrigger value="dlp">DLP Thresholds</TabsTrigger>
-            <TabsTrigger value="alerts">Alerts</TabsTrigger>
-            <TabsTrigger value="admin">Admin Actions</TabsTrigger>
+          <TabsList className="rounded-lg bg-[#1a1a2e] p-1">
+            <TabsTrigger value="evidence" className={tabClass}>
+              Evidence
+            </TabsTrigger>
+            <TabsTrigger value="dlp" className={tabClass}>
+              DLP Thresholds
+            </TabsTrigger>
+            <TabsTrigger value="alerts" className={tabClass}>
+              Alerts
+            </TabsTrigger>
+            <TabsTrigger value="admin" className={tabClass}>
+              Admin Actions
+            </TabsTrigger>
           </TabsList>
 
-          {/* Evidence Settings */}
-          <TabsContent value="evidence" className="space-y-6 mt-6">
-            <GlassCard className="p-8">
-              <h2 className="text-2xl font-bold text-foreground mb-8 flex items-center gap-3">
-                <Shield className="w-6 h-6 text-primary" />
+          <TabsContent value="evidence" className="mt-6 space-y-6">
+            <GlassCard className="border-white/10 bg-[#12121f] p-8">
+              <h2 className="mb-8 flex items-center gap-3 text-2xl font-bold text-foreground">
+                <Shield className="h-6 w-6 text-[#1a9e6e]" />
                 Evidence Configuration
               </h2>
 
               <div className="space-y-8">
-                {/* Event Triggering */}
                 <div className="border-b border-border/40 pb-8">
-                  <div className="flex items-start justify-between mb-4">
+                  <div className="mb-4 flex items-start justify-between gap-4">
                     <div>
                       <h3 className="text-lg font-semibold text-foreground">
                         Event-Triggered Thumbnails
                       </h3>
-                      <p className="text-sm text-muted-foreground mt-2">
-                        Automatically generate evidence thumbnails on alert
-                        generation
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Automatically generate evidence thumbnails on alert generation.
                       </p>
                     </div>
                     <Switch
@@ -192,14 +205,13 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Max Per Incident */}
                 <div className="border-b border-border/40 pb-8">
-                  <label className="block mb-4">
-                    <p className="text-lg font-semibold text-foreground mb-2">
+                  <label className="block">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
                       Max Evidence Per Incident
                     </p>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Maximum number of evidence items to collect per incident
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Maximum number of evidence items to collect per incident.
                     </p>
                     <Input
                       type="number"
@@ -210,39 +222,37 @@ export default function SettingsPage() {
                           maxPerIncident: parseInt(e.target.value),
                         })
                       }
-                      className="w-full max-w-xs bg-card/50 border-border/40 text-foreground"
+                      className="max-w-xs border-white/10 bg-[#1e1e32] text-foreground"
                     />
                   </label>
                 </div>
 
-                {/* OCR Keywords */}
                 <div className="border-b border-border/40 pb-8">
-                  <p className="text-lg font-semibold text-foreground mb-4">
+                  <p className="mb-4 text-lg font-semibold text-foreground">
                     OCR Keywords List
                   </p>
                   <textarea
-                    className="w-full h-24 bg-card/50 border border-border/40 rounded-lg p-3 text-foreground text-sm placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                    className="h-24 w-full rounded-lg border border-white/10 bg-[#1e1e32] p-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#1a9e6e] focus:outline-none"
                     placeholder="Add keywords (one per line) for OCR detection..."
                     value={ocrKeywordsText}
                     onChange={(e) => setOcrKeywordsText(e.target.value)}
                   />
                 </div>
 
-                {/* Retention Days */}
                 <div>
                   <label className="block">
-                    <p className="text-lg font-semibold text-foreground mb-2">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
                       Evidence Retention Period
                     </p>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Number of days to retain evidence before deletion
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Number of days to retain evidence before deletion.
                     </p>
                     <div className="flex items-center gap-4">
                       <Input
                         type="number"
                         value={retentionDays}
-                        onChange={(e) => setRetentionDays(parseInt(e.target.value || "0", 10))}
-                        className="w-full max-w-xs bg-card/50 border-border/40 text-foreground"
+                        onChange={(e) => setRetentionDays(parseInt(e.target.value || '0', 10))}
+                        className="max-w-xs border-white/10 bg-[#1e1e32] text-foreground"
                       />
                       <span className="text-sm text-muted-foreground">days</span>
                     </div>
@@ -252,22 +262,19 @@ export default function SettingsPage() {
             </GlassCard>
           </TabsContent>
 
-          {/* DLP Settings */}
-          <TabsContent value="dlp" className="space-y-6 mt-6">
-            <GlassCard className="p-8">
-              <h2 className="text-2xl font-bold text-foreground mb-8">
+          <TabsContent value="dlp" className="mt-6 space-y-6">
+            <GlassCard className="border-white/10 bg-[#12121f] p-8">
+              <h2 className="mb-8 text-2xl font-bold text-foreground">
                 DLP Trigger Thresholds
               </h2>
-
               <div className="space-y-8">
-                {/* Bulk Copy Limit */}
                 <div className="border-b border-border/40 pb-8">
                   <label className="block">
-                    <p className="text-lg font-semibold text-foreground mb-2">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
                       Bulk Copy Limit (MB)
                     </p>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Trigger alert when user copies more than this amount
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Trigger alert when user copies more than this amount.
                     </p>
                     <Input
                       type="number"
@@ -278,19 +285,18 @@ export default function SettingsPage() {
                           dlpBulkLimit: parseInt(e.target.value),
                         })
                       }
-                      className="w-full max-w-xs bg-card/50 border-border/40 text-foreground"
+                      className="max-w-xs border-white/10 bg-[#1e1e32] text-foreground"
                     />
                   </label>
                 </div>
 
-                {/* Compression Spike */}
                 <div className="border-b border-border/40 pb-8">
                   <label className="block">
-                    <p className="text-lg font-semibold text-foreground mb-2">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
                       Compression Spike Threshold (%)
                     </p>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Alert on compression tool usage exceeding this percentage
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Alert on compression tool usage exceeding this percentage.
                     </p>
                     <Input
                       type="number"
@@ -301,21 +307,19 @@ export default function SettingsPage() {
                           compressionSpike: parseInt(e.target.value),
                         })
                       }
-                      className="w-full max-w-xs bg-card/50 border-border/40 text-foreground"
+                      className="max-w-xs border-white/10 bg-[#1e1e32] text-foreground"
                     />
                   </label>
                 </div>
 
-                {/* Personal Domain Upload */}
                 <div>
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-4">
                     <div>
                       <h3 className="text-lg font-semibold text-foreground">
                         Detect Personal Domain Uploads
                       </h3>
-                      <p className="text-sm text-muted-foreground mt-2">
-                        Flag uploads to personal email domains and cloud
-                        services
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Flag uploads to personal email domains and cloud services.
                       </p>
                     </div>
                     <Switch
@@ -333,22 +337,22 @@ export default function SettingsPage() {
             </GlassCard>
           </TabsContent>
 
-          {/* Alert Settings */}
-          <TabsContent value="alerts" className="space-y-6 mt-6">
-            <GlassCard className="p-8">
-              <h2 className="text-2xl font-bold text-foreground mb-8">
+          <TabsContent value="alerts" className="mt-6 space-y-6">
+            <GlassCard className="border-white/10 bg-[#12121f] p-8">
+              <h2 className="mb-8 text-2xl font-bold text-foreground">
                 Alert Configuration
               </h2>
-
               <div className="space-y-8">
-                {/* Risk Score Threshold */}
                 <div className="border-b border-border/40 pb-8">
                   <label className="block">
-                    <p className="text-lg font-semibold text-foreground mb-2">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
                       Alert Risk Score Threshold
                     </p>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Create alert when ensemble score exceeds this value
+                    <p className="mb-2 text-sm text-muted-foreground">
+                      Create alert when ensemble score exceeds this value.
+                    </p>
+                    <p className="mb-4 text-xs text-[#888]">
+                      Enter as percentage (0-100). Current system threshold: 70% (0.70)
                     </p>
                     <Input
                       type="number"
@@ -359,19 +363,18 @@ export default function SettingsPage() {
                           scoreThreshold: parseInt(e.target.value),
                         })
                       }
-                      className="w-full max-w-xs bg-card/50 border-border/40 text-foreground"
+                      className="max-w-xs border-white/10 bg-[#1e1e32] text-foreground"
                     />
                   </label>
                 </div>
 
-                {/* Dedupe Window */}
                 <div>
                   <label className="block">
-                    <p className="text-lg font-semibold text-foreground mb-2">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
                       Alert Deduplication Window
                     </p>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Hours to group similar alerts for a single user
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Hours to group similar alerts for a single user.
                     </p>
                     <Input
                       type="number"
@@ -382,7 +385,7 @@ export default function SettingsPage() {
                           dedupeWindow: parseInt(e.target.value),
                         })
                       }
-                      className="w-full max-w-xs bg-card/50 border-border/40 text-foreground"
+                      className="max-w-xs border-white/10 bg-[#1e1e32] text-foreground"
                     />
                   </label>
                 </div>
@@ -390,24 +393,21 @@ export default function SettingsPage() {
             </GlassCard>
           </TabsContent>
 
-          {/* Admin Settings */}
-          <TabsContent value="admin" className="space-y-6 mt-6">
-            <GlassCard className="p-8">
-              <h2 className="text-2xl font-bold text-foreground mb-8 flex items-center gap-3">
-                <Shield className="w-6 h-6 text-primary" />
+          <TabsContent value="admin" className="mt-6 space-y-6">
+            <GlassCard className="border-white/10 bg-[#12121f] p-8">
+              <h2 className="mb-8 flex items-center gap-3 text-2xl font-bold text-foreground">
+                <Shield className="h-6 w-6 text-[#1a9e6e]" />
                 Admin Security Policies
               </h2>
-
               <div className="space-y-8">
-                {/* Reason For Access */}
                 <div className="border-b border-border/40 pb-8">
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-4">
                     <div>
                       <h3 className="text-lg font-semibold text-foreground">
                         Reason-For-Access Required
                       </h3>
-                      <p className="text-sm text-muted-foreground mt-2">
-                        Require documented reason when accessing redacted evidence
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Require documented reason when accessing redacted evidence.
                       </p>
                     </div>
                     <Switch
@@ -422,16 +422,14 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Two Step Confirm */}
                 <div>
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-4">
                     <div>
                       <h3 className="text-lg font-semibold text-foreground">
                         Two-Step Confirmation for Device Lock
                       </h3>
-                      <p className="text-sm text-muted-foreground mt-2">
-                        Require second admin confirmation before locking employee
-                        device
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Require second admin confirmation before locking employee device.
                       </p>
                     </div>
                     <Switch
@@ -450,32 +448,30 @@ export default function SettingsPage() {
           </TabsContent>
         </Tabs>
 
-        {/* Save Button */}
         <div className="flex justify-end gap-4">
           <Button
             variant="outline"
-            className="border-border/40 text-foreground hover:bg-card/50 bg-transparent"
+            className="border-border/40 bg-transparent text-foreground hover:bg-card/50"
           >
             Reset to Defaults
           </Button>
           <Button
             onClick={handleSave}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-2"
+            className="bg-[linear-gradient(135deg,#1a9e6e,#0d7a54)] text-white hover:opacity-90"
           >
-            <Save className="w-4 h-4" />
+            <Save className="mr-2 h-4 w-4" />
             Save Settings
           </Button>
         </div>
 
-        {/* Info Box */}
-        <GlassCard className="p-6 bg-blue-500/10 border-blue-500/30">
+        <GlassCard className="border-amber-500/30 bg-amber-500/10 p-6">
           <div className="flex gap-4">
-            <AlertCircle className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
             <div>
-              <p className="text-sm font-semibold text-blue-300 mb-1">
+              <p className="mb-1 text-sm font-semibold text-amber-300">
                 Configuration Notes
               </p>
-              <p className="text-sm text-blue-200/80">
+              <p className="text-sm text-amber-200/80">
                 All configuration changes are logged in the audit trail. Changes
                 take effect immediately. Thresholds should be tuned based on your
                 organization&apos;s baseline and threat model.
