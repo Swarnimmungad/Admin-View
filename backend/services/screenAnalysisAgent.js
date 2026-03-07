@@ -1,7 +1,42 @@
-import { isOllamaAvailable, ollamaVision, parseOllamaJson } from "./ollamaClient.js";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { securityLog } from "../utils/securityLogger.js";
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+
+async function callGeminiVision(prompt, imageBase64) {
+  try {
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const result = await model.generateContent([
+      prompt,
+      {
+        inlineData: {
+          mimeType: "image/jpeg",
+          data: imageBase64,
+        },
+      },
+    ]);
+
+    return result.response.text() ?? null;
+  } catch (error) {
+    console.warn("[GeminiVision] Call failed silently:", error.message);
+    return null;
+  }
+}
+
+function parseGeminiJson(raw) {
+  try {
+    const clean = String(raw)
+      .replace(/^```json\s*/im, "")
+      .replace(/^```\s*/im, "")
+      .replace(/```\s*$/im, "")
+      .trim();
+    return JSON.parse(clean);
+  } catch {
+    return null;
+  }
+}
 
 const lastAnalysisTime = new Map();
 const lastFrameHash = new Map();
@@ -35,7 +70,6 @@ export async function analyzeScreenFrame(
   recentWorkflowContext
 ) {
   if (!employeeId || !sessionId || !frameBase64) return null;
-  if (!(await isOllamaAvailable())) return null;
 
   const now = Date.now();
   const intervalMs = getAdaptiveIntervalMs(Number(currentItsScore || 0));
@@ -75,8 +109,10 @@ PRIVACY RULES:
 - If riskIndicators is empty array, that is valid
 - If screen is blank, locked, or unreadable: {"detectedWorkflow":"idle","riskIndicators":[],"confidenceScore":0.1,"frameDescription":"Screen is inactive or blank"}`;
 
-  const raw = await ollamaVision(prompt, frameBase64);
-  const result = parseOllamaJson(raw || "");
+  const raw = await callGeminiVision(prompt, frameBase64);
+  if (!raw) return null;
+
+  const result = parseGeminiJson(raw);
   if (!result) return null;
 
   const normalized = {
