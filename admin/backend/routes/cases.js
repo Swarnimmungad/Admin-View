@@ -5,11 +5,11 @@ import Case from "../models/Case.js";
 import Event from "../models/Event.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import AuditService from "../services/AuditService.js";
-import GeminiSummaryService from "../services/GeminiSummaryService.js";
+import GroqSummaryService from "../services/GroqSummaryService.js";
 
 const router = express.Router();
 const auditService = new AuditService();
-const geminiSummaryService = new GeminiSummaryService();
+const groqSummaryService = new GroqSummaryService();
 
 router.get(
   "/",
@@ -60,7 +60,7 @@ router.get(
       }).lean();
       let aiSummary = caseItem.aiSummary || null;
       if (!aiSummary?.summary) {
-        const generated = await geminiSummaryService.summarizeCase(
+        const generated = await groqSummaryService.summarizeCase(
           caseItem,
           events
         );

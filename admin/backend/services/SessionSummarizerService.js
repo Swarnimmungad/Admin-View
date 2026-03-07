@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
+import { groqComplete } from "./groqClient.js";
 
-const parseGeminiJson = (rawText) => {
+const parseSummaryJson = (rawText) => {
   if (!rawText || typeof rawText !== "string") {
     return null;
   }
@@ -27,9 +28,6 @@ const inferRiskLevel = (score) => {
 
 class SessionSummarizerService {
   constructor() {
-    this.apiKey = process.env.GEMINI_API_KEY || "";
-    this.model = process.env.GEMINI_MODEL || "gemini-1.5-flash";
-    this.enabled = (process.env.ENABLE_GEMINI_SUMMARY || "true").toLowerCase() === "true";
     this.WorkflowEvent = this.getWorkflowEventModel();
     this.ItsScoreHistory = this.getItsScoreHistoryModel();
   }
@@ -73,10 +71,6 @@ class SessionSummarizerService {
     );
 
     return mongoose.model("ItsScoreHistoryReplay", schema);
-  }
-
-  isReady() {
-    return this.enabled && Boolean(this.apiKey);
   }
 
   async loadSessionData(employeeId, sessionId) {
@@ -133,31 +127,11 @@ class SessionSummarizerService {
     ].join("\n");
   }
 
-  async callGemini(prompt) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      this.model
-    )}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.2,
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      const payload = await response.text();
-      throw new Error(`gemini_http_${response.status}: ${payload.slice(0, 300)}`);
-    }
-
-    const data = await response.json();
-    const output = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    return parseGeminiJson(output);
+  async callSummarizer(prompt) {
+    const threshold = Number.parseFloat(process.env.ITS_THRESHOLD ?? "0.7");
+    const systemPrompt = `You are a professional insider threat security analyst. Write factual, objective briefings based only on behavioral data. Never speculate about intent. ITS score threshold for concern: ${threshold}`;
+    const raw = await groqComplete(systemPrompt, prompt, 1000);
+    return parseSummaryJson(raw || "");
   }
 
   buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory) {
@@ -187,12 +161,8 @@ class SessionSummarizerService {
   async summarizeSession(employeeId, sessionId) {
     const { workflowEvents, itsHistory, moodSignals } = await this.loadSessionData(employeeId, sessionId);
 
-    if (!this.isReady()) {
-      return this.buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory);
-    }
-
     const prompt = this.buildPrompt(employeeId, sessionId, workflowEvents, itsHistory, moodSignals);
-    const parsed = await this.callGemini(prompt);
+    const parsed = await this.callSummarizer(prompt);
 
     if (!parsed || typeof parsed !== "object") {
       return this.buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory);
@@ -209,7 +179,7 @@ class SessionSummarizerService {
         ? parsed.recommendedAction
         : "monitor",
       generatedAt: new Date(),
-      generatedBy: "gemini",
+      generatedBy: "groq",
     };
   }
 }

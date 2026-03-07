@@ -1,8 +1,8 @@
 import express from "express";
 import mongoose from "mongoose";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { logger } from "../utils/logger.js";
+import { groqChat } from "../services/groqClient.js";
 
 const router = express.Router();
 
@@ -16,14 +16,6 @@ const normalizeMessages = (messages) =>
 
 router.post("/chat", adminAuthMiddleware, async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(503).json({
-        success: false,
-        error: "GEMINI_API_KEY is not configured",
-      });
-    }
-
     const incomingMessages = normalizeMessages(req.body?.messages);
     const contextEmployeeId = req.body?.contextEmployeeId;
     const adminEmail = req.admin?.email || "unknown-admin";
@@ -104,23 +96,20 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
 - Never speculate about intent
 - If data is absent, say so clearly`;
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: process.env.GEMINI_MODEL || "gemini-1.5-flash",
-      systemInstruction: systemPrompt,
-    });
-
-    const history = incomingMessages.slice(0, -1).map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-    const lastMessage = incomingMessages[incomingMessages.length - 1].content;
-    const chat = model.startChat({ history });
-    const result = await chat.sendMessage(lastMessage);
+    const reply = await groqChat(
+      [
+        { role: "system", content: systemPrompt },
+        ...incomingMessages.map((message) => ({
+          role: message.role,
+          content: message.content,
+        })),
+      ],
+      1000
+    );
 
     return res.json({
       success: true,
-      reply: result.response.text(),
+      reply: reply || "AI assistant temporarily unavailable. Please try again.",
     });
   } catch (error) {
     logger.error("admin_ai_assistant_chat_failed", { error: error.message });
