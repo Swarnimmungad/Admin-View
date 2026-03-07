@@ -14,6 +14,7 @@ import FullTrackingParameters from "../models/FullTrackingParameters.js";
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
+import { securityLog } from "../utils/securityLogger.js";
 import {
   getVisibleParameterKeys,
   filterBehaviorMetrics,
@@ -997,42 +998,53 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
 });
 
 router.post("/mood", employeeAuth, async (req, res) => {
-  try {
-    const { employeeId, sessionId, moodSignal, timestamp } = req.body || {};
-    if (!employeeId || !sessionId || !moodSignal) {
-      return res.status(200).json({ success: false });
-    }
+  res.status(200).json({ success: true });
 
-    await WorkflowEvent.findOneAndUpdate(
-      { employeeId, sessionId },
-      { $set: { moodSignal } },
-      { sort: { timestamp: -1 } }
-    );
+  setImmediate(async () => {
+    try {
+      const { employeeId, sessionId, moodSignal, timestamp } = req.body || {};
+      if (!employeeId || !sessionId || !moodSignal) return;
 
-    if (
-      moodSignal?.anomalyFlag === true ||
-      Number(moodSignal?.stressIndicator || 0) >= STRESS_ALERT_THRESHOLD
-    ) {
-      await AdminNotification.create({
-        type: "mood_anomaly",
-        employeeId,
-        data: { moodSignal, timestamp: timestamp || Date.now(), sessionId },
-        priority: Number(moodSignal?.stressIndicator || 0) >= 0.9 ? "critical" : "high",
-      });
-      if (global.workflowService) {
-        void global.workflowService.emit("mood/anomaly.detected", {
+      await WorkflowEvent.findOneAndUpdate(
+        { employeeId, sessionId },
+        { $set: { moodSignal } },
+        { sort: { timestamp: -1 } }
+      );
+
+      if (
+        moodSignal?.anomalyFlag === true ||
+        Number(moodSignal?.stressIndicator || 0) >= STRESS_ALERT_THRESHOLD
+      ) {
+        await AdminNotification.create({
+          type: "mood_anomaly",
           employeeId,
-          sessionId,
-          moodSignal,
-          timestamp: timestamp || Date.now(),
+          data: { moodSignal, timestamp: timestamp || Date.now(), sessionId },
+          priority: Number(moodSignal?.stressIndicator || 0) >= 0.9 ? "critical" : "high",
         });
-      }
-    }
 
-    return res.status(200).json({ success: true });
-  } catch {
-    return res.status(200).json({ success: false });
-  }
+        await securityLog({
+          level: "WARN",
+          category: "MOOD",
+          employeeId,
+          message: `Mood anomaly: ${moodSignal?.dominantEmotion}, stress=${Number(
+            moodSignal?.stressIndicator || 0
+          )}`,
+          metadata: moodSignal,
+        });
+
+        if (global.workflowService) {
+          void global.workflowService.emit("mood/anomaly.detected", {
+            employeeId,
+            sessionId,
+            moodSignal,
+            timestamp: timestamp || Date.now(),
+          });
+        }
+      }
+    } catch {
+      // Silent by design.
+    }
+  });
 });
 
 // End monitoring session

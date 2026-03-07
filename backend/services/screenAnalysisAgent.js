@@ -1,0 +1,128 @@
+import { isOllamaAvailable, ollamaVision, parseOllamaJson } from "./ollamaClient.js";
+import WorkflowEvent from "../models/WorkflowEvent.js";
+import AdminNotification from "../models/AdminNotification.js";
+import { securityLog } from "../utils/securityLogger.js";
+
+const lastAnalysisTime = new Map();
+const lastFrameHash = new Map();
+
+function getAdaptiveIntervalMs(itsScore) {
+  if (itsScore > 0.7) return 30000;
+  if (itsScore < 0.4) return 120000;
+  return 60000;
+}
+
+function computeFrameHash(base64) {
+  let hash = 0;
+  for (let index = 0; index < base64.length; index += 100) {
+    hash = (hash * 31 + base64.charCodeAt(index)) >>> 0;
+  }
+  return hash;
+}
+
+function hasScreenChangedEnough(employeeId, currentHash) {
+  const previousHash = lastFrameHash.get(employeeId);
+  if (!previousHash) return true;
+  const diff = Math.abs(currentHash - previousHash);
+  return diff > previousHash * 0.15;
+}
+
+export async function analyzeScreenFrame(
+  employeeId,
+  sessionId,
+  frameBase64,
+  currentItsScore,
+  recentWorkflowContext
+) {
+  if (!employeeId || !sessionId || !frameBase64) return null;
+  if (!(await isOllamaAvailable())) return null;
+
+  const now = Date.now();
+  const intervalMs = getAdaptiveIntervalMs(Number(currentItsScore || 0));
+  const previousRun = lastAnalysisTime.get(employeeId) || 0;
+  if (now - previousRun < intervalMs) return null;
+
+  const frameHash = computeFrameHash(frameBase64);
+  if (!hasScreenChangedEnough(employeeId, frameHash)) return null;
+
+  lastAnalysisTime.set(employeeId, now);
+  lastFrameHash.set(employeeId, frameHash);
+
+  const threshold = Number.parseFloat(process.env.ITS_THRESHOLD ?? "0.7");
+  const contextText =
+    Array.isArray(recentWorkflowContext) && recentWorkflowContext.length > 0
+      ? `Recent activity path: ${recentWorkflowContext.slice(-5).join(" -> ")}`
+      : "No prior activity context.";
+
+  const prompt = `You are a security analyst reviewing employee screen activity.
+Analyze this screen image and return ONLY valid JSON.
+
+${contextText}
+Current risk score: ${Number(currentItsScore || 0).toFixed(2)} (threshold: ${threshold})
+
+Return exactly this JSON structure:
+{
+  "detectedWorkflow": "<file_transfer|browser_banking|code_execution|document_editing|communication|system_settings|unauthorized_software|data_exfiltration|idle|other>",
+  "riskIndicators": ["<describe concern briefly>"],
+  "confidenceScore": <0.0 to 1.0>,
+  "frameDescription": "<one sentence, no names, no passwords, no personal data>"
+}
+
+PRIVACY RULES:
+- Do NOT read or repeat passwords, credentials, or PINs
+- Do NOT identify any person
+- Do NOT extract personal messages, account numbers, or private data
+- If riskIndicators is empty array, that is valid
+- If screen is blank, locked, or unreadable: {"detectedWorkflow":"idle","riskIndicators":[],"confidenceScore":0.1,"frameDescription":"Screen is inactive or blank"}`;
+
+  const raw = await ollamaVision(prompt, frameBase64);
+  const result = parseOllamaJson(raw || "");
+  if (!result) return null;
+
+  const normalized = {
+    detectedWorkflow: result.detectedWorkflow || "other",
+    riskIndicators: Array.isArray(result.riskIndicators) ? result.riskIndicators.filter(Boolean).slice(0, 10) : [],
+    confidenceScore: Math.max(0, Math.min(1, Number(result.confidenceScore || 0))),
+    frameDescription: result.frameDescription || "",
+  };
+
+  await WorkflowEvent.create({
+    employeeId,
+    sessionId,
+    timestamp: now,
+    detectedWorkflow: normalized.detectedWorkflow,
+    riskIndicators: normalized.riskIndicators,
+    confidenceScore: normalized.confidenceScore,
+    frameDescription: normalized.frameDescription,
+  });
+
+  if (normalized.riskIndicators.length > 0 && normalized.confidenceScore >= 0.7) {
+    await AdminNotification.create({
+      type: "screen_risk",
+      employeeId,
+      data: { ...normalized, sessionId, timestamp: now },
+      priority: normalized.confidenceScore >= 0.9 ? "critical" : "high",
+    });
+
+    if (global.workflowService) {
+      void global.workflowService.emit("screen/risk.detected", {
+        employeeId,
+        sessionId,
+        ...normalized,
+      });
+    }
+
+    await securityLog({
+      level: "WARN",
+      category: "SCREEN_ANALYSIS",
+      employeeId,
+      message: `Screen risk: ${normalized.riskIndicators.join(", ")}`,
+      metadata: {
+        workflow: normalized.detectedWorkflow,
+        confidence: normalized.confidenceScore,
+      },
+    });
+  }
+
+  return normalized;
+}

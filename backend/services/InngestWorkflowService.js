@@ -5,15 +5,13 @@ import AdminNotification from "../models/AdminNotification.js";
 import { forecastEmployeeRisk } from "./riskForecaster.js";
 import { securityLog } from "../utils/securityLogger.js";
 import { detectAnomalyClusters } from "./anomalyClustering.js";
+import { groqComplete } from "./groqClient.js";
 import {
   sendClusterAlertEmail,
   sendDriftAlertEmail,
   sendForecastAlertEmail,
   sendMoodAnomalyEmail,
 } from "./extendedAlertEmailService.js";
-
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-1.5-flash";
 
 class InngestWorkflowService {
   constructor() {
@@ -158,7 +156,7 @@ class InngestWorkflowService {
         },
       }));
 
-      const summary = await this.generateGeminiSummary(safeSignals);
+      const summary = await this.generateBehaviorSummary(safeSignals);
       await Session.updateOne(
         { employeeId, status: "active" },
         {
@@ -266,7 +264,7 @@ class InngestWorkflowService {
     });
   }
 
-  async generateGeminiSummary(signals = []) {
+  async generateBehaviorSummary(signals = []) {
     const fallback = {
       summary:
         "Activity path shows sanitized behavior telemetry with no raw sensitive content.",
@@ -274,33 +272,17 @@ class InngestWorkflowService {
       timelineNarrative: "",
       recommendedAction: "Review timeline and confirm policy compliance.",
     };
-    const apiKey = process.env.GEMINI_API_KEY || "";
-    if (!apiKey) return fallback;
-
-    const prompt = [
+    const systemPrompt =
+      "You are generating a privacy-safe insider risk investigation note. Return strict JSON only.";
+    const userPrompt = [
       "You are generating a privacy-safe insider risk investigation note.",
       "Input contains only sanitized metadata: no raw clipboard, no raw paths, no raw titles.",
       "Return strict JSON with keys: summary, topReasons(array), timelineNarrative, recommendedAction.",
       `Signals: ${JSON.stringify(signals).slice(0, 12000)}`,
     ].join("\n");
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      GEMINI_MODEL
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
     try {
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 500 },
-        }),
-      });
-      const payload = await resp.json();
-      const text =
-        payload?.candidates?.[0]?.content?.parts?.[0]?.text ||
-        JSON.stringify(fallback);
+      const text = (await groqComplete(systemPrompt, userPrompt, 500)) || JSON.stringify(fallback);
       const parsed = JSON.parse(text);
       return {
         summary: parsed?.summary || fallback.summary,

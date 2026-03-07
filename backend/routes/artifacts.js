@@ -6,14 +6,11 @@ import employee from "../middleware/auth.js";
 import ConsentService from "../services/ConsentService.js";
 import ScreenshotProcessingRun from "../models/ScreenshotProcessingRun.js";
 import ScreenshotProcessor from "../services/ScreenshotProcessor.js";
-import WorkflowEvent from "../models/WorkflowEvent.js";
-import AdminNotification from "../models/AdminNotification.js";
-import { analyzeScreenWithGemini } from "../services/geminiScreenAgent.js";
+import { analyzeScreenFrame } from "../services/screenAnalysisAgent.js";
 import {
   appendWorkflowContext,
   getWorkflowContext,
 } from "../services/workflowContextManager.js";
-import { securityLog } from "../utils/securityLogger.js";
 
 const router = Router();
 const { employeeAuth, rateLimiters } = employee;
@@ -110,64 +107,15 @@ const enqueueFrame = async (req, res) => {
         req.body?.sessionId ||
         `${req.employee?.employeeId || "employee"}:${req.body?.deviceId || "device"}`;
       const recentContext = await getWorkflowContext(employeeId, sessionId);
-      const analysis = await analyzeScreenWithGemini(
-        frameBase64,
-        req.file.mimetype || "image/jpeg",
-        recentContext,
-        req.employee?.position || req.employee?.role || ""
-      );
-      if (!analysis) return;
-
-      await WorkflowEvent.create({
+      const analysis = await analyzeScreenFrame(
         employeeId,
         sessionId,
-        timestamp: Date.now(),
-        detectedWorkflow: analysis.detectedWorkflow,
-        riskIndicators: analysis.riskIndicators,
-        confidenceScore: Math.max(0, Math.min(1, Number(analysis.confidenceScore || 0))),
-        frameDescription: analysis.frameDescription || "",
-      });
+        frameBase64,
+        Number(req.body?.currentItsScore || req.body?.itsScore || 0),
+        recentContext
+      );
+      if (!analysis) return;
       appendWorkflowContext(employeeId, sessionId, analysis.detectedWorkflow);
-
-      const riskConfidenceThreshold = Number(process.env.ITS_THRESHOLD || 0.7);
-      if (
-        Array.isArray(analysis.riskIndicators) &&
-        analysis.riskIndicators.length > 0 &&
-        Number(analysis.confidenceScore || 0) >= riskConfidenceThreshold
-      ) {
-        await AdminNotification.create({
-          type: "screen_risk",
-          employeeId,
-          data: {
-            ...analysis,
-            sessionId,
-            eventId,
-            triggerType: normalizedTrigger,
-          },
-          priority: Number(analysis.confidenceScore || 0) >= 0.9 ? "critical" : "high",
-        });
-
-        if (global.workflowService) {
-          void global.workflowService.emit("screen/risk.detected", {
-            employeeId,
-            sessionId,
-            eventId,
-            ...analysis,
-          });
-        }
-
-        await securityLog({
-          level: "WARN",
-          category: "SCREEN_ANALYSIS",
-          employeeId,
-          deviceId,
-          message: `Screen risk detected: ${analysis.riskIndicators.join(", ")}`,
-          metadata: {
-            workflow: analysis.detectedWorkflow,
-            confidence: analysis.confidenceScore,
-          },
-        });
-      }
     } catch {
       // Silent fallback - never fail /api/analysis/frame response.
     }
