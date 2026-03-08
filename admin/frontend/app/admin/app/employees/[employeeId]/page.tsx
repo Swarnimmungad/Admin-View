@@ -1,4 +1,4 @@
-
+ï»¿
 'use client'
 
 import React from 'react'
@@ -85,16 +85,16 @@ const riskBorderClass: Record<RiskLevel, string> = {
 }
 
 const formatDateTime = (value?: string | number | Date | null) => {
-  if (!value) return '—'
+  if (!value) return 'â€”'
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return 'â€”'
   return date.toLocaleString()
 }
 
 const formatTimeOnly = (value?: string | number | Date | null) => {
-  if (!value) return '—'
+  if (!value) return 'â€”'
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return 'â€”'
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
@@ -213,15 +213,19 @@ export default function EmployeeDetailPage() {
   const [historyOpen, setHistoryOpen] = React.useState(false)
   const [historyPage, setHistoryPage] = React.useState(1)
   const [alertMessage, setAlertMessage] = React.useState('')
-  const [actionFeedback, setActionFeedback] = React.useState<{ kind: 'success' | 'error'; message: string } | null>(null)
+  const [actionFeedback, setActionFeedback] = React.useState<
+    { kind: 'success' | 'warning' | 'error' | 'loading'; message: string } | null
+  >(null)
   const [actionLoading, setActionLoading] = React.useState<'lock' | 'shutdown' | 'alert' | null>(null)
   const inFlightRef = React.useRef(false)
   const feedbackTimeoutRef = React.useRef<number | null>(null)
 
-  const showActionFeedback = React.useCallback((kind: 'success' | 'error', message: string) => {
+  const showActionFeedback = React.useCallback((kind: 'success' | 'warning' | 'error' | 'loading', message: string) => {
     setActionFeedback({ kind, message })
     if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current)
-    feedbackTimeoutRef.current = window.setTimeout(() => setActionFeedback(null), 3000)
+    if (kind !== 'loading') {
+      feedbackTimeoutRef.current = window.setTimeout(() => setActionFeedback(null), 4000)
+    }
   }, [])
 
   React.useEffect(
@@ -395,7 +399,7 @@ export default function EmployeeDetailPage() {
 
   const latestWorkflowPath = React.useMemo(() => {
     const path = workflowCards.map((card) => card.workflow).filter(Boolean)
-    if (!path.length) return 'AI Analysis pending — screen analysis begins after employee grants screen share consent.'
+    if (!path.length) return 'AI Analysis pending â€” screen analysis begins after employee grants screen share consent.'
     return path.reverse().join(' -> ')
   }, [workflowCards])
 
@@ -457,37 +461,49 @@ export default function EmployeeDetailPage() {
     }
   }
 
-  const handlePlaceholderLock = () => {
-    showActionFeedback('error', 'Action requires desktop agent connection')
-  }
-
-  const handleShutdown = async () => {
-    try {
-      setActionLoading('shutdown')
-      const res = await adminApi.shutdownEmployee(employeeId, {
-        reason: 'Admin initiated shutdown from employee profile',
-        confirm: true,
-      })
-      showActionFeedback('success', res.message || 'Shutdown command queued successfully')
-    } catch (err) {
-      showActionFeedback('error', err instanceof Error ? err.message : 'Failed to send shutdown command')
-    } finally {
-      setActionLoading(null)
+  const getSuccessMessage = (action: 'lock' | 'shutdown' | 'alert') => {
+    const messages = {
+      lock: 'Lock command sent to employee workstation',
+      shutdown: 'Shutdown scheduled â€” employee has 30 seconds',
+      alert: 'Alert message displayed on employee screen',
     }
+    return messages[action]
   }
 
-  const handleSendAlert = async () => {
-    if (!alertMessage.trim()) {
-      showActionFeedback('error', 'Enter an alert message before sending')
+  const handleAction = async (action: 'lock' | 'shutdown' | 'alert', extraData: Record<string, unknown> = {}) => {
+    if (action === 'alert' && !String(extraData.message || '').trim()) {
+      showActionFeedback('error', 'Alert message is required')
       return
     }
+
     try {
-      setActionLoading('alert')
-      const res = await adminApi.sendEmployeeAlert(employeeId, { message: alertMessage.trim(), severity: 'medium' })
-      showActionFeedback('success', res.message || 'Alert sent successfully')
-      setAlertMessage('')
-    } catch (err) {
-      showActionFeedback('error', err instanceof Error ? err.message : 'Failed to send alert')
+      setActionLoading(action)
+      showActionFeedback('loading', 'Sending command...')
+
+      const payload =
+        action === 'shutdown'
+          ? { reason: 'Admin initiated shutdown from employee profile', confirm: true, ...extraData }
+          : extraData
+      const res = await adminApi.adminAction(action, employeeId, payload)
+
+      if (res.success) {
+        showActionFeedback('success', res.message || getSuccessMessage(action))
+        if (action === 'alert') setAlertMessage('')
+        return
+      }
+
+      if (res.agentOffline) {
+        showActionFeedback('warning', 'Desktop agent is offline. Employee must have the agent running.')
+        return
+      }
+
+      showActionFeedback('error', res.error || 'Action failed')
+    } catch (err: any) {
+      if (err?.status === 503) {
+        showActionFeedback('warning', 'Desktop agent is offline. Employee must have the agent running.')
+      } else {
+        showActionFeedback('error', err instanceof Error ? err.message : 'Could not reach admin server')
+      }
     } finally {
       setActionLoading(null)
     }
@@ -501,7 +517,7 @@ export default function EmployeeDetailPage() {
             Back
           </Button>
           <h1 className="text-3xl font-bold text-foreground">
-            Employee Detail {employee ? `• ${employee.employeeId}` : ''}
+            Employee Detail {employee ? `â€¢ ${employee.employeeId}` : ''}
           </h1>
         </div>
 
@@ -528,7 +544,7 @@ export default function EmployeeDetailPage() {
                   <div>
                     <h2 className="text-2xl font-semibold text-white">{employee.name || employee.employeeId}</h2>
                     <p className="text-sm text-[#9ca3af]">
-                      {employee.employeeId} • {employee.department || 'Unassigned'}
+                      {employee.employeeId} â€¢ {employee.department || 'Unassigned'}
                     </p>
                   </div>
                 </div>
@@ -576,15 +592,16 @@ export default function EmployeeDetailPage() {
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
-                    onClick={handlePlaceholderLock}
+                    onClick={() => handleAction('lock')}
+                    disabled={actionLoading === 'lock'}
                     className="inline-flex items-center gap-2 rounded-lg border border-[rgba(239,68,68,0.4)] bg-[rgba(239,68,68,0.15)] px-5 py-2.5 text-sm font-medium text-[#ef4444]"
                   >
                     <Lock className="h-4 w-4" />
-                    Lock Screen
+                    {actionLoading === 'lock' ? 'Sending...' : 'Lock Screen'}
                   </button>
                   <button
                     type="button"
-                    onClick={handleShutdown}
+                    onClick={() => handleAction('shutdown')}
                     disabled={actionLoading === 'shutdown'}
                     className="inline-flex items-center gap-2 rounded-lg border border-[rgba(245,158,11,0.4)] bg-[rgba(245,158,11,0.15)] px-5 py-2.5 text-sm font-medium text-[#f59e0b] disabled:opacity-60"
                   >
@@ -603,7 +620,7 @@ export default function EmployeeDetailPage() {
                     />
                     <button
                       type="button"
-                      onClick={handleSendAlert}
+                      onClick={() => handleAction('alert', { message: alertMessage })}
                       disabled={actionLoading === 'alert'}
                       className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[rgba(26,158,110,0.4)] bg-[rgba(26,158,110,0.15)] px-5 py-2.5 text-sm font-medium text-[#1a9e6e] disabled:opacity-60"
                     >
@@ -612,7 +629,17 @@ export default function EmployeeDetailPage() {
                     </button>
                   </div>
                   {actionFeedback ? (
-                    <p className={`text-sm ${actionFeedback.kind === 'success' ? 'text-[#1a9e6e]' : 'text-[#ff4d4d]'}`}>
+                    <p
+                      className={`mt-2 rounded-md px-3 py-2 text-sm ${
+                        actionFeedback.kind === 'success'
+                          ? 'bg-[rgba(26,158,110,0.1)] text-[#1a9e6e]'
+                          : actionFeedback.kind === 'warning'
+                            ? 'bg-[rgba(245,158,11,0.1)] text-[#f59e0b]'
+                            : actionFeedback.kind === 'loading'
+                              ? 'bg-[rgba(255,255,255,0.05)] text-[#888]'
+                              : 'bg-[rgba(255,77,77,0.1)] text-[#ff4d4d]'
+                      }`}
+                    >
                       {actionFeedback.message}
                     </p>
                   ) : null}
@@ -696,7 +723,7 @@ export default function EmployeeDetailPage() {
               </div>
               {!workflowCards.length ? (
                 <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
-                  AI Analysis pending — screen analysis begins after employee grants screen share consent.
+                  AI Analysis pending â€” screen analysis begins after employee grants screen share consent.
                 </div>
               ) : (
                 <>
@@ -730,7 +757,7 @@ export default function EmployeeDetailPage() {
                           <p className="mt-2 text-sm text-[#cbd5e1]">{card.detail}</p>
                         </div>
                         <div className="text-sm text-[#9ca3af]">
-                          Confidence {card.confidence !== null ? Number(card.confidence).toFixed(1) : '—'}
+                          Confidence {card.confidence !== null ? Number(card.confidence).toFixed(1) : 'â€”'}
                         </div>
                       </div>
                     ))}
@@ -849,7 +876,7 @@ export default function EmployeeDetailPage() {
                           </span>
                           <p className="text-sm font-semibold text-white">
                             {event.title}
-                            {event.count > 1 ? ` × ${event.count}` : ''}
+                            {event.count > 1 ? ` Ã— ${event.count}` : ''}
                           </p>
                         </div>
                       </div>
@@ -973,7 +1000,7 @@ export default function EmployeeDetailPage() {
                 <button type="button" onClick={() => setFolderOpen(true)} className="w-full cursor-pointer text-center">
                   <FolderClosed className="mx-auto h-14 w-14 text-[#1a9e6e]" />
                   <h2 className="mt-4 text-xl font-semibold text-white">Evidence Archive</h2>
-                  <p className="mt-2 text-sm text-[#9ca3af]">{screenshots.length} items • Click to view evidence</p>
+                  <p className="mt-2 text-sm text-[#9ca3af]">{screenshots.length} items â€¢ Click to view evidence</p>
                   <span className="mt-5 inline-flex rounded-lg bg-gradient-to-r from-[#1a9e6e] to-[#0d7a54] px-5 py-2.5 text-sm font-semibold text-white">
                     Open Evidence Folder
                   </span>
@@ -986,7 +1013,7 @@ export default function EmployeeDetailPage() {
                       <p className="text-sm text-[#9ca3af]">{screenshots.length} items available for review</p>
                     </div>
                     <button type="button" onClick={() => setFolderOpen(false)} className="rounded-lg border border-white/10 bg-[#1a1a2e] px-3 py-2 text-sm text-white">
-                      Close Folder ×
+                      Close Folder Ã—
                     </button>
                   </div>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-4">
@@ -1089,3 +1116,4 @@ export default function EmployeeDetailPage() {
     </AppShell>
   )
 }
+

@@ -2,8 +2,37 @@ import express from "express";
 import ThreatAnalytics from "../models/ThreatAnalytics.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { logger } from "../utils/logger.js";
 
 const router = express.Router();
+
+const safeAnalyzeRiskFactors = (analytics) => {
+  if (typeof analyzeRiskFactors !== "function") {
+    logger.warn("reports_analyze_risk_factors_unavailable");
+    return {
+      riskFactors: [],
+      analysis: null,
+      message: "Risk analysis service temporarily unavailable",
+    };
+  }
+
+  try {
+    return {
+      riskFactors: analyzeRiskFactors(analytics),
+      analysis: null,
+      message: null,
+    };
+  } catch (error) {
+    logger.warn("reports_analyze_risk_factors_failed", {
+      error: error.message,
+    });
+    return {
+      riskFactors: [],
+      analysis: null,
+      message: "Risk analysis service temporarily unavailable",
+    };
+  }
+};
 
 // Generate threat summary report
 router.get("/threat-summary", adminAuthMiddleware, async (req, res) => {
@@ -172,6 +201,8 @@ router.get("/employee/:employeeId", adminAuthMiddleware, async (req, res) => {
     }
 
     // Generate employee report
+    const riskFactorResult = safeAnalyzeRiskFactors(analytics);
+
     const report = {
       success: true,
       reportType: "employee-detailed",
@@ -196,7 +227,11 @@ router.get("/employee/:employeeId", adminAuthMiddleware, async (req, res) => {
       },
       analytics: analytics.slice(0, 50), // Last 50 periods
       recentAlerts: alerts.slice(0, 20),
-      riskFactorAnalysis: this.analyzeRiskFactors(analytics),
+      riskFactorAnalysis: riskFactorResult.riskFactors,
+      riskFactorAnalysisMeta: {
+        analysis: riskFactorResult.analysis,
+        message: riskFactorResult.message,
+      },
     };
 
     res.json(report);
@@ -213,7 +248,8 @@ function analyzeRiskFactors(analytics) {
   const factorMap = new Map();
 
   analytics.forEach((a) => {
-    a.topRiskFactors.forEach((rf) => {
+    const topRiskFactors = Array.isArray(a?.topRiskFactors) ? a.topRiskFactors : [];
+    topRiskFactors.forEach((rf) => {
       const current = factorMap.get(rf.factor) || {
         frequency: 0,
         totalImpact: 0,

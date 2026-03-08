@@ -355,6 +355,20 @@ export const adminApi = {
       }
     )
   },
+
+  adminAction(
+    action: 'lock' | 'shutdown' | 'alert',
+    employeeId: string,
+    payload: Record<string, unknown> = {}
+  ) {
+    return adminRequest<{ success: boolean; message?: string; error?: string; agentOffline?: boolean; result?: any }>(
+      `/admin/actions/${encodeURIComponent(action)}/${encodeURIComponent(employeeId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+  },
 }
 
 

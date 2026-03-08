@@ -21,6 +21,7 @@ import metricsRoutes from "./routes/metrics.js";
 import auditRoutes from "./routes/audit.js";
 import sessionReplayRoutes from "./routes/sessionReplay.js";
 import aiAssistantRoutes from "./routes/aiAssistant.js";
+import employeeActionsRoutes from "./routes/employeeActions.js";
 
 // Import Services
 import SchedulerService from "./services/Scheduler.js";
@@ -291,6 +292,8 @@ app.use("/api/metrics", metricsRoutes);
 app.use("/api/audit", auditRoutes);
 app.use("/api/session-replay", sessionReplayRoutes);
 app.use("/api/ai-assistant", aiAssistantRoutes);
+app.use("/api/employee-actions", employeeActionsRoutes);
+app.use("/api/admin/actions", employeeActionsRoutes);
 
 // Format uptime helper
 function formatUptime(uptime) {

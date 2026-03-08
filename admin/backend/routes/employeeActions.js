@@ -1,5 +1,5 @@
 import express from "express";
-import mongoose from "mongoose";
+import axios from "axios";
 import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import ConfigService from "../services/ConfigService.js";
@@ -13,6 +13,60 @@ import {
 
 const configService = new ConfigService();
 const auditService = new AuditService();
+const AGENT_BASE = process.env.AGENT_URL || "http://127.0.0.1:17777";
+const AGENT_TIMEOUT = Number(process.env.AGENT_TIMEOUT_MS || 5000);
+
+const isAgentUnavailableError = (error) =>
+  error?.code === "ECONNREFUSED" ||
+  error?.code === "ETIMEDOUT" ||
+  error?.code === "ECONNABORTED" ||
+  error?.response?.status === 404 ||
+  error?.response?.status === 501;
+
+const postAgentAction = async (path, payload) => {
+  return axios.post(`${AGENT_BASE}${path}`, payload, { timeout: AGENT_TIMEOUT });
+};
+
+const logAdminAction = async ({
+  req,
+  employeeId,
+  action,
+  reason,
+  payload = {},
+}) => {
+  await auditService.log({
+    action,
+    actorId: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+    actorRole: req.admin?.role,
+    resourceType: "employee",
+    resourceId: employeeId,
+    reason,
+    payload,
+  });
+};
+
+const handleAgentFailure = async ({ err, res, req, employeeId, action, reason }) => {
+  const agentOffline = isAgentUnavailableError(err);
+
+  await logAdminAction({
+    req,
+    employeeId,
+    action,
+    reason,
+    payload: {
+      status: agentOffline ? "agent_offline" : "failed",
+      error: err.message,
+    },
+  });
+
+  return res.status(agentOffline ? 503 : 500).json({
+    success: false,
+    error: agentOffline
+      ? "Desktop agent is offline for this employee"
+      : `Action failed: ${err.message}`,
+    agentOffline,
+  });
+};
 
 const enforceSensitiveAction = async (req, res, next) => {
   try {
@@ -52,51 +106,81 @@ const enforceSensitiveAction = async (req, res, next) => {
     });
   }
 };
-// Admin sends alert to specific employee
-router.post(
-  "/send-alert/:employeeId",
-  adminAuthMiddleware,
-  async (req, res) => {
-    try {
-      const { employeeId } = req.params;
-      const { message, severity = "medium" } = req.body;
-      const adminId = req.admin._id;
+const sendAlertHandler = async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const { message, severity = "medium" } = req.body;
+    const adminId = req.admin._id;
 
-      // Create system alert record
-      const alert = new SystemAlert({
-        alertId: `ADMIN-${Date.now()}`,
-        severity,
-        category: "admin-notification",
-        employeeId,
-        title: "Admin Alert",
-        description: message,
-        status: "new",
-        adminAction: {
-          actionType: "send-alert",
-          triggeredBy: adminId,
-          timestamp: new Date(),
-        },
-      });
-
-      await alert.save();
-
-      // TODO: Send real-time notification to employee system
-      // This would connect to your employee app via WebSocket/API
-
-      res.json({
-        success: true,
-        message: "Alert sent to employee successfully",
-        alertId: alert.alertId,
-      });
-    } catch (error) {
-      console.error("Send alert error:", error);
-      res.status(500).json({
+    if (!message || typeof message !== "string" || message.trim().length === 0) {
+      return res.status(400).json({
         success: false,
-        message: "Failed to send alert",
+        error: "Alert message is required",
       });
     }
+
+    if (message.trim().length > 500) {
+      return res.status(400).json({
+        success: false,
+        error: "Message too long (max 500 characters)",
+      });
+    }
+
+    const alert = new SystemAlert({
+      alertId: `ADMIN-${Date.now()}`,
+      severity,
+      category: "admin-notification",
+      employeeId,
+      title: "Admin Alert",
+      description: message.trim(),
+      status: "new",
+      adminAction: {
+        actionType: "send_alert",
+        triggeredBy: adminId,
+        timestamp: new Date(),
+      },
+    });
+
+    await alert.save();
+
+    const response = await postAgentAction("/action/alert", {
+      employeeId,
+      message: message.trim(),
+    });
+
+    await logAdminAction({
+      req,
+      employeeId,
+      action: "send_alert",
+      reason: message.trim(),
+      payload: {
+        alertId: alert.alertId,
+        severity,
+        agentResponse: response.data,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: "Alert message displayed on employee screen",
+      alertId: alert.alertId,
+      result: response.data,
+    });
+  } catch (error) {
+    return handleAgentFailure({
+      err: error,
+      res,
+      req,
+      employeeId: req.params.employeeId,
+      action: "send_alert",
+      reason: req.body?.message,
+    });
   }
-);
+};
+
+// Admin sends alert to specific employee
+router.post("/alert/:employeeId", adminAuthMiddleware, sendAlertHandler);
+router.post("/send-alert/:employeeId", adminAuthMiddleware, sendAlertHandler);
 
 // Admin blocks employee access
 router.post(
@@ -156,6 +240,38 @@ router.post(
 );
 router.post("/employee/lock", lockEmployee);
 router.post("/employee/terminate", terminateEmployee);
+
+router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const reason = req.body?.reason || "Admin initiated lock screen request";
+
+    const response = await postAgentAction("/action/lock", { employeeId });
+
+    await logAdminAction({
+      req,
+      employeeId,
+      action: "lock_screen",
+      reason,
+      payload: { agentResponse: response.data },
+    });
+
+    return res.json({
+      success: true,
+      message: "Lock command sent to employee workstation",
+      result: response.data,
+    });
+  } catch (error) {
+    return handleAgentFailure({
+      err: error,
+      res,
+      req,
+      employeeId: req.params.employeeId,
+      action: "lock_screen",
+      reason: req.body?.reason,
+    });
+  }
+});
 // Admin shuts down employee PC
 router.post(
   "/shutdown/:employeeId",
@@ -163,51 +279,55 @@ router.post(
   enforceSensitiveAction,
   async (req, res) => {
     try {
-    const { employeeId } = req.params;
-    const { reason = "Security protocol" } = req.body;
-    const adminId = req.admin._id;
+      const { employeeId } = req.params;
+      const { reason = "Security protocol" } = req.body;
+      const adminId = req.admin._id;
 
-    // Create shutdown record
-    const alert = new SystemAlert({
-      alertId: `SHUTDOWN-${Date.now()}`,
-      severity: "critical",
-      category: "system-breach",
-      employeeId,
-      title: "System Shutdown by Admin",
-      description: `System shutdown initiated: ${reason}`,
-      status: "resolved",
-      adminAction: {
-        actionType: "shutdown",
-        triggeredBy: adminId,
-        timestamp: new Date(),
-        details: { reason },
-      },
-    });
+      const alert = new SystemAlert({
+        alertId: `SHUTDOWN-${Date.now()}`,
+        severity: "critical",
+        category: "system-breach",
+        employeeId,
+        title: "System Shutdown by Admin",
+        description: `System shutdown initiated: ${reason}`,
+        status: "resolved",
+        adminAction: {
+          actionType: "shutdown",
+          triggeredBy: adminId,
+          timestamp: new Date(),
+          details: { reason },
+        },
+      });
 
-    await alert.save();
+      await alert.save();
 
-    await auditService.log({
-      action: "shutdown_device",
-      actorId: adminId.toString(),
-      actorRole: req.admin?.role,
-      resourceType: "employee",
-      resourceId: employeeId,
-      reason,
-    });
+      const response = await postAgentAction("/action/shutdown", { employeeId });
 
-    // TODO: Send shutdown command to employee system
-    // This would trigger immediate shutdown of employee PC
+      await logAdminAction({
+        req,
+        employeeId,
+        action: "shutdown",
+        reason,
+        payload: {
+          alertId: alert.alertId,
+          agentResponse: response.data,
+        },
+      });
 
-    res.json({
-      success: true,
-      message: "Shutdown command sent successfully",
-      alertId: alert.alertId,
-    });
+      res.json({
+        success: true,
+        message: "Shutdown scheduled — employee has 30 seconds",
+        alertId: alert.alertId,
+        result: response.data,
+      });
     } catch (error) {
-      console.error("Shutdown error:", error);
-      res.status(500).json({
-        success: false,
-        message: "Failed to send shutdown command",
+      return handleAgentFailure({
+        err: error,
+        res,
+        req,
+        employeeId: req.params.employeeId,
+        action: "shutdown",
+        reason: req.body?.reason,
       });
     }
   }
