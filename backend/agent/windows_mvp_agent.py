@@ -539,6 +539,7 @@ class ProcessMonitor:
         self.previous_processes: set[str] = set()
         self.last_foreground = ""
         self.app_switch_count = 0
+        self._terminalReportedThisSession = False
 
     def emit_process_event(self, process_name: str, event_type: str = "process_start") -> None:
         name = (process_name or "").lower()
@@ -549,7 +550,9 @@ class ProcessMonitor:
         }
         if name in TERMINAL_NAMES:
             payload["risk_level"] = "high"
-            self.telemetry.enqueue(TelemetryEvent("terminal_detected", payload))
+            if not self._terminalReportedThisSession:
+                self._terminalReportedThisSession = True
+                self.telemetry.enqueue(TelemetryEvent("terminal_detected", payload))
             return
         if name in SCREEN_RECORDERS:
             payload["risk_level"] = "high"
@@ -606,6 +609,9 @@ class ProcessMonitor:
                 return
             active = str(candidates[0]).lower()
             if active and active != self.last_foreground:
+                if self.last_foreground in TERMINAL_NAMES and active not in TERMINAL_NAMES:
+                    self._terminalReportedThisSession = False
+
                 self.app_switch_count += 1
                 self.telemetry.enqueue(
                     TelemetryEvent(
@@ -618,6 +624,18 @@ class ProcessMonitor:
                         },
                     )
                 )
+                if active in TERMINAL_NAMES and not self._terminalReportedThisSession:
+                    self._terminalReportedThisSession = True
+                    self.telemetry.enqueue(
+                        TelemetryEvent(
+                            "terminal_detected",
+                            {
+                                "process_name": active,
+                                "risk_level": "high",
+                                "event": "foreground_terminal_detected",
+                            },
+                        )
+                    )
                 self.last_foreground = active
         except Exception:
             return

@@ -90,7 +90,17 @@ const sanitizeInngestId = (value) =>
 const allFunctions = Array.from(global.workflowService.handlers.keys()).map(
   (eventName) =>
     inngest.createFunction(
-      { id: `workflow-${sanitizeInngestId(eventName)}` },
+      {
+        id: `workflow-${sanitizeInngestId(eventName)}`,
+        ...(eventName === "terminal.policy.violation"
+          ? {
+              concurrency: {
+                limit: 1,
+                key: "event.data.employeeId",
+              },
+            }
+          : {}),
+      },
       { event: eventName },
       async ({ event }) => {
         await global.workflowService.emit(eventName, event?.data || {});

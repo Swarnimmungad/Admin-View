@@ -13,6 +13,11 @@ import {
   sendMoodAnomalyEmail,
 } from "./extendedAlertEmailService.js";
 
+const terminalViolationLastFired = new Map();
+const TERMINAL_VIOLATION_DEBOUNCE_MS = 30000;
+const policyViolationLastFired = new Map();
+const POLICY_VIOLATION_DEBOUNCE_MS = 60000;
+
 class InngestWorkflowService {
   constructor() {
     this.enabled =
@@ -297,6 +302,25 @@ class InngestWorkflowService {
 
   async emit(name, data = {}) {
     if (!this.enabled) return;
+
+    const employeeId = data?.employeeId;
+    const now = Date.now();
+
+    if (name === "terminal.policy.violation" && employeeId) {
+      const lastFired = terminalViolationLastFired.get(employeeId) || 0;
+      if (now - lastFired < TERMINAL_VIOLATION_DEBOUNCE_MS) {
+        return;
+      }
+      terminalViolationLastFired.set(employeeId, now);
+    }
+
+    if (name === "policy.violation.detected" && employeeId) {
+      const lastFired = policyViolationLastFired.get(employeeId) || 0;
+      if (now - lastFired < POLICY_VIOLATION_DEBOUNCE_MS) {
+        return;
+      }
+      policyViolationLastFired.set(employeeId, now);
+    }
 
     await this.ensureInngest();
 
