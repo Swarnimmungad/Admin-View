@@ -1,20 +1,18 @@
 import express from "express";
 import axios from "axios";
+import mongoose from "mongoose";
 import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import ConfigService from "../services/ConfigService.js";
 import AuditService from "../services/AuditService.js";
-import DataSyncService from "../services/DataSync.js";
-
-const router = express.Router();
 import {
   lockEmployee,
-  terminateEmployee
+  terminateEmployee,
 } from "../services/employeeActions.js";
 
+const router = express.Router();
 const configService = new ConfigService();
 const auditService = new AuditService();
-const dataSyncService = new DataSyncService();
 const AGENT_TIMEOUT = Number(process.env.AGENT_TIMEOUT_MS || 5000);
 
 const isAgentUnavailableError = (error) =>
@@ -22,54 +20,35 @@ const isAgentUnavailableError = (error) =>
   error?.code === "ECONNREFUSED" ||
   error?.code === "ETIMEDOUT" ||
   error?.code === "ECONNABORTED" ||
+  error?.code === "ECONNRESET" ||
   error?.response?.status === 404 ||
   error?.response?.status === 501;
 
-const waitForDataSync = () =>
-  new Promise((resolve) => {
-    const checkReady = () => {
-      if (dataSyncService.employeeModels.Session) {
-        resolve(true);
-      } else {
-        setTimeout(checkReady, 100);
+async function getAgentUrl(employeeId) {
+  try {
+    const db = mongoose.connection.db;
+    if (!db) return "http://127.0.0.1:17777";
+
+    const session = await db.collection("sessions").findOne(
+      { employeeId, status: "active" },
+      {
+        sort: { startTime: -1 },
+        projection: { agentIp: 1, agentPort: 1 },
       }
-    };
-    checkReady();
-  });
-
-const getAgentUrl = async (employeeId) => {
-  await waitForDataSync();
-  const Session = dataSyncService.employeeModels.Session;
-  const session = await Session.findOne(
-    { employeeId, status: "active" },
-    { agentIp: 1, agentPort: 1 }
-  )
-    .sort({ startTime: -1 })
-    .lean();
-
-  if (!session?.agentIp) return null;
-  return `http://${session.agentIp}:${session.agentPort || 17777}`;
-};
-
-const postAgentAction = async (employeeId, path, payload) => {
-  const agentUrl = await getAgentUrl(employeeId);
-  if (!agentUrl) {
-    const error = new Error(
-      "Desktop agent not registered. Agent must be running on employee machine."
     );
-    error.code = "AGENT_NOT_REGISTERED";
-    throw error;
-  }
-  return axios.post(`${agentUrl}${path}`, payload, { timeout: AGENT_TIMEOUT });
-};
 
-const logAdminAction = async ({
-  req,
-  employeeId,
-  action,
-  reason,
-  payload = {},
-}) => {
+    if (session?.agentIp) {
+      return `http://${session.agentIp}:${session.agentPort || 17777}`;
+    }
+
+    return "http://127.0.0.1:17777";
+  } catch (err) {
+    console.error("[AdminActions] getAgentUrl failed:", err.message);
+    return "http://127.0.0.1:17777";
+  }
+}
+
+const logAdminAction = async ({ req, employeeId, action, reason, payload = {} }) => {
   await auditService.log({
     action,
     actorId: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
@@ -98,9 +77,7 @@ const handleAgentFailure = async ({ err, res, req, employeeId, action, reason })
   return res.status(agentOffline ? 503 : 500).json({
     success: false,
     error: agentOffline
-      ? err.code === "AGENT_NOT_REGISTERED"
-        ? "Desktop agent not registered. Agent must be running on employee machine."
-        : "Agent is not responding on employee machine"
+      ? "Desktop agent is not reachable on the employee machine. Ensure the agent is running."
       : `Action failed: ${err.message}`,
     agentOffline,
   });
@@ -144,11 +121,13 @@ const enforceSensitiveAction = async (req, res, next) => {
     });
   }
 };
+
 const sendAlertHandler = async (req, res) => {
   try {
     const { employeeId } = req.params;
-    const { message, severity = "medium" } = req.body;
+    const { message, severity = "warning" } = req.body;
     const adminId = req.admin._id;
+    const db = mongoose.connection.db;
 
     if (!message || typeof message !== "string" || message.trim().length === 0) {
       return res.status(400).json({
@@ -181,10 +160,36 @@ const sendAlertHandler = async (req, res) => {
 
     await alert.save();
 
-    const response = await postAgentAction(employeeId, "/action/alert", {
+    const adminAlert = {
       employeeId,
       message: message.trim(),
-    });
+      severity,
+      sentBy: req.admin?.email || "admin",
+      sentAt: new Date(),
+      read: false,
+      _id: new mongoose.Types.ObjectId(),
+    };
+    await db.collection("adminAlerts").insertOne(adminAlert);
+    console.log(`[AdminActions] Alert saved to DB for ${employeeId}`);
+
+    let agentResponse = null;
+    try {
+      const agentUrl = await getAgentUrl(employeeId);
+      await axios.post(
+        `${agentUrl}/action/alert`,
+        {
+          employeeId,
+          message: message.trim(),
+          severity,
+          initiatedBy: req.admin?.email,
+        },
+        { timeout: 3000 }
+      );
+      agentResponse = { delivered: true };
+      console.log(`[AdminActions] Alert also sent to agent at ${agentUrl}`);
+    } catch (agentErr) {
+      console.warn("[AdminActions] Agent push failed (non-critical):", agentErr.message);
+    }
 
     await logAdminAction({
       req,
@@ -192,35 +197,30 @@ const sendAlertHandler = async (req, res) => {
       action: "send_alert",
       reason: message.trim(),
       payload: {
-        alertId: alert.alertId,
+        alertId: adminAlert._id.toString(),
         severity,
-        agentResponse: response.data,
+        agentResponse,
       },
     });
 
     return res.json({
       success: true,
-      message: "Alert message displayed on employee screen",
-      alertId: alert.alertId,
-      result: response.data,
+      message: "Alert sent to employee",
+      alertId: adminAlert._id.toString(),
+      result: agentResponse,
     });
   } catch (error) {
-    return handleAgentFailure({
-      err: error,
-      res,
-      req,
-      employeeId: req.params.employeeId,
-      action: "send_alert",
-      reason: req.body?.message,
+    console.error("[AdminActions] Alert failed:", error.message);
+    return res.status(500).json({
+      success: false,
+      error: `Alert failed: ${error.message}`,
     });
   }
 };
 
-// Admin sends alert to specific employee
 router.post("/alert/:employeeId", adminAuthMiddleware, sendAlertHandler);
 router.post("/send-alert/:employeeId", adminAuthMiddleware, sendAlertHandler);
 
-// Admin blocks employee access
 router.post(
   "/block-access/:employeeId",
   adminAuthMiddleware,
@@ -231,7 +231,6 @@ router.post(
       const { reason = "Security concern" } = req.body;
       const adminId = req.admin._id;
 
-      // Create blocking record
       const alert = new SystemAlert({
         alertId: `BLOCK-${Date.now()}`,
         severity: "high",
@@ -259,9 +258,6 @@ router.post(
         reason,
       });
 
-      // TODO: Send block command to employee system
-      // This would disable employee's system access
-
       res.json({
         success: true,
         message: "Employee access blocked successfully",
@@ -283,8 +279,14 @@ router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, as
   try {
     const { employeeId } = req.params;
     const reason = req.body?.reason || "Admin initiated lock screen request";
+    const agentUrl = await getAgentUrl(employeeId);
 
-    const response = await postAgentAction(employeeId, "/action/lock", { employeeId });
+    console.log(`[AdminActions] Sending lock to ${agentUrl}`);
+    const response = await axios.post(
+      `${agentUrl}/action/lock`,
+      { employeeId, initiatedBy: req.admin?.email },
+      { timeout: AGENT_TIMEOUT }
+    );
 
     await logAdminAction({
       req,
@@ -296,7 +298,7 @@ router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, as
 
     return res.json({
       success: true,
-      message: "Lock command sent to employee workstation",
+      message: "Lock command sent",
       result: response.data,
     });
   } catch (error) {
@@ -310,7 +312,7 @@ router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, as
     });
   }
 });
-// Admin shuts down employee PC
+
 router.post(
   "/shutdown/:employeeId",
   adminAuthMiddleware,
@@ -318,8 +320,9 @@ router.post(
   async (req, res) => {
     try {
       const { employeeId } = req.params;
-      const { reason = "Security protocol" } = req.body;
+      const { reason = "Security protocol", delay = 30 } = req.body;
       const adminId = req.admin._id;
+      const agentUrl = await getAgentUrl(employeeId);
 
       const alert = new SystemAlert({
         alertId: `SHUTDOWN-${Date.now()}`,
@@ -339,7 +342,16 @@ router.post(
 
       await alert.save();
 
-      const response = await postAgentAction(employeeId, "/action/shutdown", { employeeId });
+      console.log(`[AdminActions] Sending shutdown to ${agentUrl}`);
+      const response = await axios.post(
+        `${agentUrl}/action/shutdown`,
+        {
+          employeeId,
+          delay,
+          initiatedBy: req.admin?.email,
+        },
+        { timeout: AGENT_TIMEOUT }
+      );
 
       await logAdminAction({
         req,
@@ -354,7 +366,7 @@ router.post(
 
       res.json({
         success: true,
-        message: "Shutdown scheduled — employee has 30 seconds",
+        message: "Shutdown scheduled",
         alertId: alert.alertId,
         result: response.data,
       });
@@ -371,7 +383,6 @@ router.post(
   }
 );
 
-// Get admin action history
 router.get("/history/:employeeId", adminAuthMiddleware, async (req, res) => {
   try {
     const { employeeId } = req.params;

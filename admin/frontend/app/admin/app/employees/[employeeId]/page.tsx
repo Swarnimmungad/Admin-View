@@ -467,27 +467,29 @@ export default function EmployeeDetailPage() {
 
   const getSuccessMessage = (action: 'lock' | 'shutdown' | 'alert') => {
     const messages = {
-      lock: 'Lock command sent to employee workstation',
-      shutdown: 'Shutdown scheduled — employee has 30 seconds',
-      alert: 'Alert message displayed on employee screen',
+      lock: '✅ Lock command sent to employee workstation',
+      shutdown: '✅ Shutdown scheduled — employee has 30 seconds to save work',
+      alert: '✅ Alert sent — employee will see it on their screen',
     }
     return messages[action]
   }
 
   const handleAction = async (action: 'lock' | 'shutdown' | 'alert', extraData: Record<string, unknown> = {}) => {
     if (action === 'alert' && !String(extraData.message || '').trim()) {
-      showActionFeedback('error', 'Alert message is required')
+      showActionFeedback('error', '❌ Alert message is required')
       return
     }
 
     try {
       setActionLoading(action)
-      showActionFeedback('loading', 'Sending command...')
+      showActionFeedback('loading', 'Sending...')
 
       const payload =
-        action === 'shutdown'
-          ? { reason: 'Admin initiated shutdown from employee profile', confirm: true, ...extraData }
-          : extraData
+        action === 'lock'
+          ? { reason: 'Admin initiated lock screen request', confirm: true, ...extraData }
+          : action === 'shutdown'
+            ? { reason: 'Admin initiated shutdown from employee profile', confirm: true, delay: 30, ...extraData }
+            : extraData
       const res = await adminApi.adminAction(action, employeeId, payload)
 
       if (res.success) {
@@ -497,7 +499,7 @@ export default function EmployeeDetailPage() {
       }
 
       if (res.agentOffline) {
-        showActionFeedback('warning', `⚠️ ${res.error || 'Desktop agent is offline for this employee'}`)
+        showActionFeedback('warning', '⚠️ Desktop agent is offline for this employee')
         return
       }
 
@@ -517,6 +519,14 @@ export default function EmployeeDetailPage() {
     } finally {
       setActionLoading(null)
     }
+  }
+
+  const handleAlert = () => {
+    const preset = alertMessage.trim()
+    const message = preset || window.prompt('Enter alert message to send to employee:')?.trim() || ''
+    if (!message) return
+    if (!preset) setAlertMessage(message)
+    void handleAction('alert', { message, severity: 'warning' })
   }
 
   return (
@@ -602,7 +612,7 @@ export default function EmployeeDetailPage() {
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
-                    onClick={() => handleAction('lock')}
+                    onClick={() => void handleAction('lock')}
                     disabled={actionLoading === 'lock'}
                     className="inline-flex items-center gap-2 rounded-lg border border-[rgba(239,68,68,0.4)] bg-[rgba(239,68,68,0.15)] px-5 py-2.5 text-sm font-medium text-[#ef4444]"
                   >
@@ -611,7 +621,7 @@ export default function EmployeeDetailPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAction('shutdown')}
+                    onClick={() => void handleAction('shutdown')}
                     disabled={actionLoading === 'shutdown'}
                     className="inline-flex items-center gap-2 rounded-lg border border-[rgba(245,158,11,0.4)] bg-[rgba(245,158,11,0.15)] px-5 py-2.5 text-sm font-medium text-[#f59e0b] disabled:opacity-60"
                   >
@@ -630,7 +640,7 @@ export default function EmployeeDetailPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => handleAction('alert', { message: alertMessage })}
+                      onClick={handleAlert}
                       disabled={actionLoading === 'alert'}
                       className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[rgba(26,158,110,0.4)] bg-[rgba(26,158,110,0.15)] px-5 py-2.5 text-sm font-medium text-[#1a9e6e] disabled:opacity-60"
                     >
