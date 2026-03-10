@@ -15,20 +15,11 @@ import {
   Shield,
   User,
 } from 'lucide-react'
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { ReasonForAccessModal } from '@/components/reason-for-access-modal'
 import { SeverityBadge } from '@/components/severity-badge'
+import { ITSScoreChart } from '@/components/its-score-chart'
 import { Button } from '@/components/ui/button'
 import { adminApi } from '@/lib/api'
 
@@ -347,15 +338,15 @@ export default function EmployeeDetailPage() {
       .slice()
       .sort((a, b) => new Date(a?.timestamp || 0).getTime() - new Date(b?.timestamp || 0).getTime())
       .map((item) => ({
-        time: item?.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+        timestamp: item?.timestamp ? new Date(item.timestamp).toISOString() : '',
         itsScore: typeof item?.itsScore?.value === 'number' ? Number(item.itsScore.value.toFixed(3)) : null,
       }))
-      .filter((item) => typeof item.itsScore === 'number')
+      .filter((item) => item.timestamp && typeof item.itsScore === 'number') as Array<{ timestamp: string; itsScore: number }>
 
     if (points.length > 0) return points
 
     const fallbackScore = typeof employee?.itsScore?.current === 'number' ? Number(employee.itsScore.current.toFixed(3)) : null
-    return fallbackScore !== null ? [{ time: 'Now', itsScore: fallbackScore }] : []
+    return fallbackScore !== null ? [{ timestamp: new Date().toISOString(), itsScore: fallbackScore }] : []
   }, [employee?.itsScore?.current, trackingData])
 
   const latestScore =
@@ -791,42 +782,10 @@ export default function EmployeeDetailPage() {
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
               <GlassCard className="p-6 xl:col-span-2">
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold text-foreground">ITS Score Trend</h2>
-                  <div className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${riskBadgeClass[scoreRiskLevel(latestScore)]}`}>
-                    Threshold 0.70
-                  </div>
-                </div>
-                {chartData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={320}>
-                    <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                      <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" />
-                      <YAxis stroke="hsl(var(--muted-foreground))" domain={[0, 1]} />
-                      <Tooltip
-                        contentStyle={{
-                          background: '#12121f',
-                          border: '1px solid rgba(255,255,255,0.08)',
-                          borderRadius: 12,
-                        }}
-                      />
-                      <ReferenceLine y={0.7} stroke="#ff4d4d" strokeDasharray="6 6" />
-                      <Line
-                        dataKey="itsScore"
-                        type="monotone"
-                        stroke="#1a9e6e"
-                        strokeWidth={3}
-                        dot={{ r: 3, strokeWidth: 1, fill: '#1a9e6e' }}
-                        activeDot={{ r: 5 }}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex h-[320px] w-full items-center justify-center rounded-lg border border-border/20 bg-card/20 text-sm text-muted-foreground">
-                    No ITS score history available yet.
-                  </div>
-                )}
+                <ITSScoreChart
+                  data={chartData}
+                  threshold={Number.parseFloat(import.meta.env.VITE_ITS_THRESHOLD || '0.7')}
+                />
               </GlassCard>
 
               <GlassCard className="p-6">
