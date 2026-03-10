@@ -1,6 +1,7 @@
 ﻿'use client'
 
 import React from 'react'
+import AIAssistant from './AIAssistant'
 import { Link } from 'react-router-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -40,6 +41,7 @@ export function AppShell({ children }: AppShellProps) {
   const router = useNavigate()
   const [sidebarOpen, setSidebarOpen] = React.useState(true)
   const [adminLabel, setAdminLabel] = React.useState('Admin View')
+  const [chatOpen, setChatOpen] = React.useState(false)
   const authCheckedRef = React.useRef(false)
 
   React.useEffect(() => {
@@ -157,6 +159,20 @@ export function AppShell({ children }: AppShellProps) {
           {children}
         </main>
       </div>
+
+      <button
+        className="ai-chat-fab"
+        onClick={() => setChatOpen(!chatOpen)}
+        title="AI Assistant - Powered by Groq"
+      >
+        {chatOpen ? '✕' : '🤖'}
+      </button>
+
+      {chatOpen && (
+        <div className="ai-chat-drawer">
+          <AIAssistant onClose={() => setChatOpen(false)} />
+        </div>
+      )}
     </div>
   )
 }

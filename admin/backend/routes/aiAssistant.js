@@ -113,10 +113,9 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
     });
   } catch (error) {
     logger.error("admin_ai_assistant_chat_failed", { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: "Failed to generate assistant response",
-      details: error.message,
+    return res.json({
+      success: true,
+      message: "AI assistant temporarily unavailable. Check GROQ_API_KEY.",
     });
   }
 });

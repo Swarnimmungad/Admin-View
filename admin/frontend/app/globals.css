@@ -119,4 +119,40 @@
   .status-critical {
     @apply border border-red-500/30 bg-red-500/20 text-red-300;
   }
+
+  .ai-chat-fab {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #1a9e6e, #0d7a54);
+    border: none;
+    font-size: 1.4rem;
+    cursor: pointer;
+    z-index: 1000;
+    box-shadow: 0 4px 20px rgba(26, 158, 110, 0.4);
+    transition: transform 0.2s;
+  }
+
+  .ai-chat-fab:hover {
+    transform: scale(1.1);
+  }
+
+  .ai-chat-drawer {
+    position: fixed;
+    bottom: 88px;
+    right: 24px;
+    width: 380px;
+    height: 520px;
+    background: #12121f;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+    z-index: 999;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
 }
