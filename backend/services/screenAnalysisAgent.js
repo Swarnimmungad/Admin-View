@@ -3,7 +3,18 @@ import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { securityLog } from "../utils/securityLogger.js";
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const apiKey = process.env.GEMINI_API_KEY;
+
+if (!apiKey || apiKey.length < 20) {
+  console.error("[GeminiVision] CRITICAL: GEMINI_API_KEY missing or invalid");
+  console.error(
+    "[GeminiVision] Check backend/.env - key must start with AIzaSy"
+  );
+} else {
+  console.log("[GeminiVision] API key loaded OK, length:", apiKey.length);
+}
+
+const genAI = new GoogleGenerativeAI(apiKey || "");
 
 async function callGeminiVision(prompt, imageBase64) {
   try {
