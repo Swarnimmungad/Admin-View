@@ -120,7 +120,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     }
 
     // Get additional statistics
-    const [activeSessions, totalSessions, recentTracking, alertsCount] =
+    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession] =
       await Promise.all([
         Session.countDocuments({ employeeId, status: "active" }),
         Session.countDocuments({ employeeId }),
@@ -129,7 +129,15 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
           timestamp: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
         }),
         SystemAlert.countDocuments({ employeeId, status: "new" }),
+        Session.findOne({ employeeId }).sort({ startTime: -1 }).lean(),
       ]);
+
+    const cameraAvailable = Boolean(
+      latestSession?.cameraAvailability?.camera_available
+    );
+    const cameraDisabledReason =
+      latestSession?.cameraAvailability?.camera_disabled_reason ||
+      "no_camera_detected";
 
     res.json({
       success: true,
@@ -147,6 +155,15 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         monitoringSettings: employee.monitoringSettings,
         personalInfo: employee.personalInfo,
         preferences: employee.preferences,
+        cameraAvailable,
+        cameraStatus: {
+          isAvailable: cameraAvailable,
+          disabledReason: cameraDisabledReason,
+          lastUpdatedAt:
+            latestSession?.cameraAvailability?.lastUpdatedAt ||
+            latestSession?.updatedAt ||
+            null,
+        },
         statistics: {
           ...employee.statistics,
           activeSessions,

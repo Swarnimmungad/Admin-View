@@ -364,9 +364,9 @@ export default function EmployeeDetailPage() {
 
   const incidentCount = alerts.length + cases.length
   const cameraAvailable = Boolean(
-    employee?.camera_available ||
-      employee?.monitoringSettings?.cameraEnabled ||
-      sessions.some((session) => Boolean(session?.camera_available || session?.cameraEnabled))
+    employee?.cameraAvailable ||
+      employee?.cameraStatus?.isAvailable ||
+      sessions.some((session) => Boolean(session?.cameraAvailability?.camera_available))
   )
 
   const moodSignal = React.useMemo(() => {
@@ -666,12 +666,42 @@ export default function EmployeeDetailPage() {
                 Mood Analysis
               </div>
               {!cameraAvailable ? (
-                <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
-                  <p className="text-base font-semibold text-white">Camera Unavailable</p>
-                  <p className="mt-2">
-                    Camera hardware is not detected on this employee&apos;s workstation. Mood detection requires camera access.
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '32px 16px',
+                    background: 'rgba(255,255,255,0.02)',
+                    borderRadius: 10,
+                    border: '1px dashed rgba(255,255,255,0.08)',
+                    textAlign: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: '2rem' }}>📷</div>
+                  <p
+                    style={{
+                      color: '#888',
+                      fontSize: '0.9rem',
+                      fontWeight: 600,
+                      margin: 0,
+                    }}
+                  >
+                    Camera Unavailable
                   </p>
-                  <p className="mt-1">Mood signals will appear here automatically when camera hardware becomes available.</p>
+                  <p
+                    style={{
+                      color: '#555',
+                      fontSize: '0.8rem',
+                      margin: 0,
+                      maxWidth: 280,
+                    }}
+                  >
+                    Mood analysis requires camera access on the employee&apos;s workstation. The employee has not
+                    granted camera permission or no camera is connected.
+                  </p>
                 </div>
               ) : !moodSignal ? (
                 <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
