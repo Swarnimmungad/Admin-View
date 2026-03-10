@@ -5,6 +5,7 @@ import AdminNotification from "../models/AdminNotification.js";
 import { securityLog } from "../utils/securityLogger.js";
 dotenv.config();
 const apiKey = process.env.GEMINI_API_KEY;
+const GEMINI_VISION_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
 
 if (!apiKey || apiKey.length < 20) {
   console.error("[GeminiVision] CRITICAL: GEMINI_API_KEY missing or invalid");
@@ -16,10 +17,11 @@ if (!apiKey || apiKey.length < 20) {
 }
 
 const genAI = new GoogleGenerativeAI(apiKey || "");
+console.log(`[GeminiVision] Using model: ${GEMINI_VISION_MODEL}`);
 
 async function callGeminiVision(prompt, imageBase64) {
   try {
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: GEMINI_VISION_MODEL });
     const result = await model.generateContent([
       prompt,
       {
