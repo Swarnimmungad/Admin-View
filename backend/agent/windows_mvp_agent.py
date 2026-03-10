@@ -86,6 +86,19 @@ PII_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
 TOKEN_RE = re.compile(r"[A-Za-z0-9-_]{20,}")
 NUMBER_RE = re.compile(r"\b\d{6,}\b")
 
+# Terminal violation cooldown
+_terminal_last_reported: Dict[str, float] = {}
+TERMINAL_REPORT_INTERVAL = 30  # seconds
+
+
+def should_report_terminal(employee_id: str) -> bool:
+    now = time.time()
+    last = _terminal_last_reported.get(employee_id, 0)
+    if now - last < TERMINAL_REPORT_INTERVAL:
+        return False
+    _terminal_last_reported[employee_id] = now
+    return True
+
 
 def _resolve_protected_paths(configured_paths: Iterable[str]) -> List[str]:
     paths = [str(path) for path in configured_paths if str(path).strip()]
@@ -543,6 +556,7 @@ class ProcessMonitor:
 
     def emit_process_event(self, process_name: str, event_type: str = "process_start") -> None:
         name = (process_name or "").lower()
+        employee_key = self.telemetry.auth.get_device_id() or DEVICE_ID
         payload = {
             "process_name": process_name,
             "risk_level": "low",
@@ -551,6 +565,8 @@ class ProcessMonitor:
         if name in TERMINAL_NAMES:
             payload["risk_level"] = "high"
             if not self._terminalReportedThisSession:
+                if not should_report_terminal(employee_key):
+                    return
                 self._terminalReportedThisSession = True
                 self.telemetry.enqueue(TelemetryEvent("terminal_detected", payload))
             return
@@ -625,6 +641,10 @@ class ProcessMonitor:
                     )
                 )
                 if active in TERMINAL_NAMES and not self._terminalReportedThisSession:
+                    employee_key = self.telemetry.auth.get_device_id() or DEVICE_ID
+                    if not should_report_terminal(employee_key):
+                        self.last_foreground = active
+                        return
                     self._terminalReportedThisSession = True
                     self.telemetry.enqueue(
                         TelemetryEvent(

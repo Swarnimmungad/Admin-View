@@ -17,6 +17,7 @@ const terminalViolationLastFired = new Map();
 const TERMINAL_VIOLATION_DEBOUNCE_MS = 30000;
 const policyViolationLastFired = new Map();
 const POLICY_VIOLATION_DEBOUNCE_MS = 60000;
+const _recentlyProcessed = new Set();
 
 class InngestWorkflowService {
   constructor() {
@@ -98,6 +99,13 @@ class InngestWorkflowService {
     });
 
     this.handlers.set("terminal.policy.violation", async (payload) => {
+      const key = `${payload?.employeeId}-terminal-${Math.floor(Date.now() / 30000)}`;
+      if (_recentlyProcessed.has(key)) {
+        return { skipped: true, reason: "duplicate within 30s window" };
+      }
+      _recentlyProcessed.add(key);
+      setTimeout(() => _recentlyProcessed.delete(key), 35000);
+
       if (global.adminKafkaService) {
         await global.adminKafkaService.publishActivity({
           type: "terminal_policy_violation",
