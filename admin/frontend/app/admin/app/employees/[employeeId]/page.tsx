@@ -493,16 +493,22 @@ export default function EmployeeDetailPage() {
       }
 
       if (res.agentOffline) {
-        showActionFeedback('warning', 'Desktop agent is offline. Employee must have the agent running.')
+        showActionFeedback('warning', `⚠️ ${res.error || 'Desktop agent is offline for this employee'}`)
         return
       }
 
-      showActionFeedback('error', res.error || 'Action failed')
+      showActionFeedback('error', `❌ ${res.error || 'Action failed'}`)
     } catch (err: any) {
       if (err?.status === 503) {
-        showActionFeedback('warning', 'Desktop agent is offline. Employee must have the agent running.')
+        showActionFeedback(
+          'warning',
+          `⚠️ ${err?.message || 'Desktop agent is offline. Employee must have the agent running.'}`
+        )
       } else {
-        showActionFeedback('error', err instanceof Error ? err.message : 'Could not reach admin server')
+        showActionFeedback(
+          'error',
+          `❌ ${err instanceof Error ? err.message : 'Could not reach admin server'}`
+        )
       }
     } finally {
       setActionLoading(null)

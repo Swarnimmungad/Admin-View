@@ -4,6 +4,7 @@ import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import ConfigService from "../services/ConfigService.js";
 import AuditService from "../services/AuditService.js";
+import DataSyncService from "../services/DataSync.js";
 
 const router = express.Router();
 import {
@@ -13,18 +14,53 @@ import {
 
 const configService = new ConfigService();
 const auditService = new AuditService();
-const AGENT_BASE = process.env.AGENT_URL || "http://127.0.0.1:17777";
+const dataSyncService = new DataSyncService();
 const AGENT_TIMEOUT = Number(process.env.AGENT_TIMEOUT_MS || 5000);
 
 const isAgentUnavailableError = (error) =>
+  error?.code === "AGENT_NOT_REGISTERED" ||
   error?.code === "ECONNREFUSED" ||
   error?.code === "ETIMEDOUT" ||
   error?.code === "ECONNABORTED" ||
   error?.response?.status === 404 ||
   error?.response?.status === 501;
 
-const postAgentAction = async (path, payload) => {
-  return axios.post(`${AGENT_BASE}${path}`, payload, { timeout: AGENT_TIMEOUT });
+const waitForDataSync = () =>
+  new Promise((resolve) => {
+    const checkReady = () => {
+      if (dataSyncService.employeeModels.Session) {
+        resolve(true);
+      } else {
+        setTimeout(checkReady, 100);
+      }
+    };
+    checkReady();
+  });
+
+const getAgentUrl = async (employeeId) => {
+  await waitForDataSync();
+  const Session = dataSyncService.employeeModels.Session;
+  const session = await Session.findOne(
+    { employeeId, status: "active" },
+    { agentIp: 1, agentPort: 1 }
+  )
+    .sort({ startTime: -1 })
+    .lean();
+
+  if (!session?.agentIp) return null;
+  return `http://${session.agentIp}:${session.agentPort || 17777}`;
+};
+
+const postAgentAction = async (employeeId, path, payload) => {
+  const agentUrl = await getAgentUrl(employeeId);
+  if (!agentUrl) {
+    const error = new Error(
+      "Desktop agent not registered. Agent must be running on employee machine."
+    );
+    error.code = "AGENT_NOT_REGISTERED";
+    throw error;
+  }
+  return axios.post(`${agentUrl}${path}`, payload, { timeout: AGENT_TIMEOUT });
 };
 
 const logAdminAction = async ({
@@ -62,7 +98,9 @@ const handleAgentFailure = async ({ err, res, req, employeeId, action, reason })
   return res.status(agentOffline ? 503 : 500).json({
     success: false,
     error: agentOffline
-      ? "Desktop agent is offline for this employee"
+      ? err.code === "AGENT_NOT_REGISTERED"
+        ? "Desktop agent not registered. Agent must be running on employee machine."
+        : "Agent is not responding on employee machine"
       : `Action failed: ${err.message}`,
     agentOffline,
   });
@@ -143,7 +181,7 @@ const sendAlertHandler = async (req, res) => {
 
     await alert.save();
 
-    const response = await postAgentAction("/action/alert", {
+    const response = await postAgentAction(employeeId, "/action/alert", {
       employeeId,
       message: message.trim(),
     });
@@ -246,7 +284,7 @@ router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, as
     const { employeeId } = req.params;
     const reason = req.body?.reason || "Admin initiated lock screen request";
 
-    const response = await postAgentAction("/action/lock", { employeeId });
+    const response = await postAgentAction(employeeId, "/action/lock", { employeeId });
 
     await logAdminAction({
       req,
@@ -301,7 +339,7 @@ router.post(
 
       await alert.save();
 
-      const response = await postAgentAction("/action/shutdown", { employeeId });
+      const response = await postAgentAction(employeeId, "/action/shutdown", { employeeId });
 
       await logAdminAction({
         req,

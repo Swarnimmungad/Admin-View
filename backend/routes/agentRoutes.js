@@ -492,6 +492,7 @@ router.post("/heartbeat", resolveAgentIdentity, async (req, res) => {
   try {
     const deviceId =
       req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId || "";
+    const { sessionId, agentIp, agentPort } = req.body || {};
     const consent = await consentService.getConsent({
       orgId: req.employee?.orgId || "default",
       userId: req.employee?.employeeId,
@@ -503,6 +504,18 @@ router.post("/heartbeat", resolveAgentIdentity, async (req, res) => {
         code: "CONSENT_REVOKED",
         message: "Consent revoked",
       });
+    }
+    if (sessionId) {
+      await Session.findOneAndUpdate(
+        { employeeId: req.employee.employeeId, sessionId, status: "active" },
+        {
+          $set: {
+            agentIp: agentIp || null,
+            agentPort: Number(agentPort) || 17777,
+            agentLastSeen: new Date(),
+          },
+        }
+      );
     }
     return res.json({
       success: true,
@@ -523,6 +536,7 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
   try {
     const deviceId =
       req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId;
+    const { agentIp, agentPort } = req.body || {};
 
     const consent = await consentService.getConsent({
       orgId: req.employee?.orgId || "default",
@@ -576,6 +590,23 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
     }));
 
     await AgentTelemetry.insertMany(docs, { ordered: false });
+
+    if (req.body?.sessionId) {
+      await Session.findOneAndUpdate(
+        {
+          employeeId: req.employee.employeeId,
+          sessionId: req.body.sessionId,
+          status: "active",
+        },
+        {
+          $set: {
+            agentIp: agentIp || null,
+            agentPort: Number(agentPort) || 17777,
+            agentLastSeen: new Date(),
+          },
+        }
+      );
+    }
 
     const terminalEvents = docs.filter((doc) =>
       ["terminal_detected", "process_activity"].includes(doc.eventType)

@@ -38,6 +38,12 @@ const sessionSchema = new Schema(
       deviceId: String,
     },
     deviceId: String,
+    agentIp: String,
+    agentPort: {
+      type: Number,
+      default: 17777,
+    },
+    agentLastSeen: Date,
     cameraAvailability: {
       camera_available: { type: Boolean, default: false },
       camera_disabled_reason: { type: String, default: "not_initialized" },

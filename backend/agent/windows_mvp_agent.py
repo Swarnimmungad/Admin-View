@@ -20,6 +20,8 @@ import queue
 import re
 import secrets
 import shutil
+import socket
+import subprocess
 import sys
 import threading
 import time
@@ -98,6 +100,18 @@ def should_report_terminal(employee_id: str) -> bool:
         return False
     _terminal_last_reported[employee_id] = now
     return True
+
+
+def get_local_ip() -> str:
+    """Get this machine's local network IP address."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
 
 
 def _resolve_protected_paths(configured_paths: Iterable[str]) -> List[str]:
@@ -377,6 +391,8 @@ class TelemetryClient:
         payload = {
             "sessionId": session_id,
             "deviceId": self.auth.get_device_id(),
+            "agentIp": get_local_ip(),
+            "agentPort": CONTROL_PORT,
             "events": events,
             "capabilities": capabilities or {},
             "aggregates": aggregates,
@@ -408,6 +424,8 @@ class TelemetryClient:
             payload = {
                 "sessionId": session_id,
                 "deviceId": self.auth.get_device_id(),
+                "agentIp": get_local_ip(),
+                "agentPort": CONTROL_PORT,
                 "ts": datetime.now(timezone.utc).isoformat(),
             }
             resp = requests.post(
@@ -883,6 +901,45 @@ class DesktopSecurityAgent:
         self._bootstrap_server: Optional[http.server.HTTPServer] = None
         self._bootstrap_thread: Optional[threading.Thread] = None
 
+    def perform_action(self, action: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        payload = payload or {}
+        if action == "alert":
+            return {
+                "success": True,
+                "action": action,
+                "message": payload.get("message", ""),
+                "delivered": True,
+            }
+
+        if os.getenv("AGENT_ENABLE_SYSTEM_ACTIONS", "false").lower() != "true":
+            return {
+                "success": True,
+                "action": action,
+                "dryRun": True,
+                "message": "System action not executed in development mode",
+            }
+
+        if action == "lock":
+            if os.name == "nt":
+                import ctypes
+
+                locked = bool(ctypes.windll.user32.LockWorkStation())
+                if not locked:
+                    raise RuntimeError("LockWorkStation returned false")
+                return {"success": True, "action": action, "locked": True}
+            raise RuntimeError("Lock is only supported on Windows")
+
+        if action == "shutdown":
+            if os.name == "nt":
+                subprocess.run(
+                    ["shutdown", "/s", "/t", "30", "/c", "Admin View security action"],
+                    check=True,
+                )
+                return {"success": True, "action": action, "scheduled": True}
+            raise RuntimeError("Shutdown is only supported on Windows")
+
+        raise RuntimeError(f"Unsupported action: {action}")
+
     def run(self) -> None:
         self.running = True
         self.start_bootstrap_listener()
@@ -1026,7 +1083,14 @@ class DesktopSecurityAgent:
 
             def do_POST(self) -> None:  # noqa: N802
                 parsed = urllib.parse.urlparse(self.path)
-                if parsed.path not in ("/bootstrap", "/start", "/stop"):
+                if parsed.path not in (
+                    "/bootstrap",
+                    "/start",
+                    "/stop",
+                    "/action/lock",
+                    "/action/shutdown",
+                    "/action/alert",
+                ):
                     self.send_response(404)
                     self._cors()
                     self.end_headers()
@@ -1041,6 +1105,19 @@ class DesktopSecurityAgent:
                         self.send_header("Content-Type", "application/json")
                         self.end_headers()
                         self.wfile.write(b'{"success":true,"state":"stopped"}')
+                        return
+
+                    if parsed.path.startswith("/action/"):
+                        length = int(self.headers.get("Content-Length", "0"))
+                        body = self.rfile.read(length) if length > 0 else b"{}"
+                        payload = json.loads(body.decode("utf-8", errors="ignore"))
+                        action = parsed.path.split("/")[-1]
+                        result = agent.perform_action(action, payload)
+                        self.send_response(200)
+                        self._cors()
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        self.wfile.write(json.dumps(result).encode("utf-8"))
                         return
 
                     length = int(self.headers.get("Content-Length", "0"))
