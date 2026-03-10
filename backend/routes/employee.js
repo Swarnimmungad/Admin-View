@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import employee from "../middleware/auth.js";
 
 import validation from "../middleware/validation.js";
@@ -10,6 +11,42 @@ import FullTrackingParameters from "../models/FullTrackingParameters.js";
 const { employeeAuth } = employee;
 const { validateQueryParams, validateEmployeePreferences } = validation;
 const router = Router();
+
+router.get("/alerts", employeeAuth, async (req, res) => {
+  try {
+    const { employeeId } = req.employee;
+    const db = mongoose.connection.db;
+
+    const alerts = await db
+      .collection("adminAlerts")
+      .find({
+        employeeId,
+        read: false,
+        sentAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      })
+      .sort({ sentAt: -1 })
+      .limit(5)
+      .toArray();
+
+    res.json({ success: true, alerts });
+  } catch (err) {
+    console.error("[Alerts] Failed to fetch alerts:", err.message);
+    res.json({ success: true, alerts: [] });
+  }
+});
+
+router.post("/alerts/:alertId/read", employeeAuth, async (req, res) => {
+  try {
+    const db = mongoose.connection.db;
+    await db.collection("adminAlerts").updateOne(
+      { _id: new mongoose.Types.ObjectId(req.params.alertId) },
+      { $set: { read: true, readAt: new Date() } }
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.json({ success: true });
+  }
+});
 
 // Get employee dashboard data (SAFE PARAMETERS ONLY)
 router.get("/dashboard", employeeAuth, async (req, res) => {
