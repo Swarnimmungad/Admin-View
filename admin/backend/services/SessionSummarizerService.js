@@ -158,29 +158,57 @@ class SessionSummarizerService {
     };
   }
 
-  async summarizeSession(employeeId, sessionId) {
-    const { workflowEvents, itsHistory, moodSignals } = await this.loadSessionData(employeeId, sessionId);
-
-    const prompt = this.buildPrompt(employeeId, sessionId, workflowEvents, itsHistory, moodSignals);
-    const parsed = await this.callSummarizer(prompt);
-
-    if (!parsed || typeof parsed !== "object") {
-      return this.buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory);
-    }
-
+  buildFallback(reason) {
     return {
-      employeeId,
-      sessionId,
-      summaryText: parsed.summaryText || "No summary generated.",
-      riskHighlights: Array.isArray(parsed.riskHighlights) ? parsed.riskHighlights.slice(0, 10) : [],
-      timelineEvents: Array.isArray(parsed.timelineEvents) ? parsed.timelineEvents.slice(0, 30) : [],
-      overallRiskAssessment: parsed.overallRiskAssessment || "No assessment generated.",
-      recommendedAction: ["monitor", "investigate", "escalate", "clear"].includes(parsed.recommendedAction)
-        ? parsed.recommendedAction
-        : "monitor",
+      summaryText: `Session summary temporarily unavailable - ${reason}`,
+      riskHighlights: [],
+      timelineEvents: [],
+      overallRiskAssessment: "unknown",
+      recommendedAction: "Review raw activity data in the tracking parameters table",
       generatedAt: new Date(),
-      generatedBy: "groq",
+      generatedBy: "fallback",
     };
+  }
+
+  async summarizeSession(employeeId, sessionId) {
+    try {
+      const { workflowEvents, itsHistory, moodSignals } = await this.loadSessionData(employeeId, sessionId);
+      const prompt = this.buildPrompt(employeeId, sessionId, workflowEvents, itsHistory, moodSignals);
+      const raw = await groqComplete(
+        `You are a professional insider threat security analyst. Write factual, objective briefings based only on behavioral data. Never speculate about intent. ITS score threshold for concern: ${Number.parseFloat(process.env.ITS_THRESHOLD ?? "0.7")}`,
+        prompt,
+        1000
+      );
+
+      if (!raw || !String(raw).trim()) {
+        console.error("[Summarizer] Groq returned empty content");
+        console.error("[Summarizer] Full response:", JSON.stringify(raw));
+        return this.buildFallback("AI returned empty response");
+      }
+
+      const parsed = parseSummaryJson(raw);
+      if (!parsed || typeof parsed !== "object") {
+        return this.buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory);
+      }
+
+      return {
+        employeeId,
+        sessionId,
+        summaryText: parsed.summaryText || "No summary generated.",
+        riskHighlights: Array.isArray(parsed.riskHighlights) ? parsed.riskHighlights.slice(0, 10) : [],
+        timelineEvents: Array.isArray(parsed.timelineEvents) ? parsed.timelineEvents.slice(0, 30) : [],
+        overallRiskAssessment: parsed.overallRiskAssessment || "No assessment generated.",
+        recommendedAction: ["monitor", "investigate", "escalate", "clear"].includes(parsed.recommendedAction)
+          ? parsed.recommendedAction
+          : "monitor",
+        generatedAt: new Date(),
+        generatedBy: "groq",
+      };
+    } catch (err) {
+      console.error("[Summarizer] Groq call failed:", err.message);
+      if (err?.status) console.error("[Summarizer] HTTP status:", err.status);
+      return this.buildFallback(err.message);
+    }
   }
 }
 

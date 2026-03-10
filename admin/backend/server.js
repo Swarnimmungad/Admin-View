@@ -35,6 +35,14 @@ import { logger } from "./utils/logger.js";
 
 dotenv.config();
 
+const groqKey = process.env.GROQ_API_KEY;
+if (!groqKey || !groqKey.startsWith("gsk_")) {
+  console.error("[Groq] CRITICAL: GROQ_API_KEY missing or invalid");
+  console.error("[Groq] Must start with gsk_ - check admin/backend/.env");
+} else {
+  console.log("[Groq] API key loaded OK, length:", groqKey.length);
+}
+
 const app = express();
 const PORT = process.env.ADMIN_PORT || 5001;
 const parseOrigins = (value) =>

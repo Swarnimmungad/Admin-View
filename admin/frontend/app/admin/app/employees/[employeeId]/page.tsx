@@ -204,6 +204,8 @@ export default function EmployeeDetailPage() {
   const [securitySummary, setSecuritySummary] = React.useState<any | null>(null)
   const [reportData, setReportData] = React.useState<any | null>(null)
   const [sessionSummary, setSessionSummary] = React.useState<any | null>(null)
+  const [summaryLoading, setSummaryLoading] = React.useState(true)
+  const [summaryError, setSummaryError] = React.useState('')
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
@@ -280,15 +282,26 @@ export default function EmployeeDetailPage() {
         if (sessionsRes.status === 'fulfilled') {
           const latestSessionId = (sessionsRes.value.sessions || [])[0]?.sessionId
           if (latestSessionId) {
+            setSummaryLoading(true)
+            setSummaryError('')
             try {
               const summaryRes = await adminApi.sessionSummary(employeeId, latestSessionId)
               setSessionSummary(summaryRes.data || null)
-            } catch {
+            } catch (err) {
               setSessionSummary(null)
+              setSummaryError(err instanceof Error ? err.message : 'Failed to generate session summary')
+            } finally {
+              setSummaryLoading(false)
             }
           } else {
             setSessionSummary(null)
+            setSummaryError('')
+            setSummaryLoading(false)
           }
+        } else {
+          setSessionSummary(null)
+          setSummaryError('')
+          setSummaryLoading(false)
         }
 
         const failedRequired = [
@@ -1087,7 +1100,11 @@ export default function EmployeeDetailPage() {
                   </span>
                 ) : null}
               </div>
-              {sessionSummary ? (
+              {summaryLoading ? (
+                <p className="text-sm text-[#888]">Generating session summary...</p>
+              ) : summaryError ? (
+                <p className="text-sm text-[#f59e0b]">⚠️ {summaryError}</p>
+              ) : sessionSummary ? (
                 <div className="space-y-4">
                   <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4">
                     <p className="text-sm leading-6 text-[#d1d5db]">{sessionSummary.summaryText}</p>
@@ -1106,7 +1123,7 @@ export default function EmployeeDetailPage() {
                   </p>
                 </div>
               ) : (
-                <p className="text-sm text-[#9ca3af]">Session replay summary will appear once a session summary is available.</p>
+                <p className="text-sm text-[#555]">No summary available for this session</p>
               )}
             </section>
           </>
