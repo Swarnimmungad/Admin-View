@@ -1,10 +1,14 @@
 import express from "express";
+import Groq from "groq-sdk";
 import mongoose from "mongoose";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { logger } from "../utils/logger.js";
-import { groqChat } from "../services/groqClient.js";
 
 const router = express.Router();
+const getGroqClient = () =>
+  new Groq({
+    apiKey: process.env.GROQ_API_KEY,
+  });
 
 const normalizeMessages = (messages) =>
   (Array.isArray(messages) ? messages : [])
@@ -96,26 +100,42 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
 - Never speculate about intent
 - If data is absent, say so clearly`;
 
-    const reply = await groqChat(
-      [
+    const completion = await getGroqClient().chat.completions.create({
+      model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+      messages: [
         { role: "system", content: systemPrompt },
         ...incomingMessages.map((message) => ({
           role: message.role,
           content: message.content,
         })),
       ],
-      1000
-    );
+      max_tokens: 1000,
+      temperature: 0.7,
+    });
+
+    const reply = completion.choices[0]?.message?.content;
+    if (!reply) {
+      return res.json({
+        message: "AI returned an empty response. Please try again.",
+        success: true,
+      });
+    }
 
     return res.json({
       success: true,
-      reply: reply || "AI assistant temporarily unavailable. Please try again.",
+      message: reply,
     });
   } catch (error) {
     logger.error("admin_ai_assistant_chat_failed", { error: error.message });
+    if (error?.status === 429) {
+      return res.json({
+        message: "AI rate limit reached. Please wait 30 seconds and try again.",
+        rateLimited: true,
+      });
+    }
     return res.json({
-      success: true,
       message: "AI assistant temporarily unavailable. Check GROQ_API_KEY.",
+      groqUnavailable: true,
     });
   }
 });
