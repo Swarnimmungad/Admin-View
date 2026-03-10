@@ -1,8 +1,9 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import dotenv from "dotenv"
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { securityLog } from "../utils/securityLogger.js";
-
+dotenv.config();
 const apiKey = process.env.GEMINI_API_KEY;
 
 if (!apiKey || apiKey.length < 20) {
