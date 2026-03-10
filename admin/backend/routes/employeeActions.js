@@ -167,7 +167,7 @@ const sendAlertHandler = async (req, res) => {
     const alert = new SystemAlert({
       alertId: `ADMIN-${Date.now()}`,
       severity,
-      category: "admin-notification",
+      category: "suspicious-activity",
       employeeId,
       title: "Admin Alert",
       description: message.trim(),

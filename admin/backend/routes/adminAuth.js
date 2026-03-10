@@ -422,6 +422,13 @@ router.put("/profile", adminAuthMiddleware, async (req, res) => {
     });
   } catch (error) {
     console.error("❌ Update admin profile error:", error);
+    if (error?.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: "Username or email already in use",
+        error: error.message,
+      });
+    }
     res.status(500).json({
       success: false,
       message: "Failed to update admin profile",
