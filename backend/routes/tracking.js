@@ -590,6 +590,7 @@ router.post(
       if (isMlUnavailable) {
         return res.status(503).json({
           success: false,
+          serviceDown: true,
           message: "ML scoring service unavailable. Please try again shortly.",
           code: "ML_MODEL_UNAVAILABLE",
           timestamp: new Date(),
