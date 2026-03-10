@@ -393,6 +393,21 @@ process.on("SIGTERM", () => {
 });
 
 const PORT = process.env.PORT || 5000;
+server.on("error", (error) => {
+  if (error?.code === "EADDRINUSE") {
+    logger.error("employee_backend_port_in_use", {
+      port: Number(PORT),
+      error: error.message,
+    });
+    console.error(
+      `[employee-backend] Port ${PORT} is already in use. Stop the existing backend process before running npm run start:all again.`,
+    );
+    process.exit(1);
+  }
+
+  throw error;
+});
+
 server.listen(PORT, () => {
   console.log(`Employee Backend: http://localhost:${PORT}`);
   console.log(`Employee Health: http://localhost:${PORT}/health`);
