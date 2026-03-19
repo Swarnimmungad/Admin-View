@@ -1,0 +1,10 @@
+{
+  "scaler_ms": 0.0354,
+  "model_inference_ms": 2.4329,
+  "full_pipeline_ms": 2.4683,
+  "warmup_calls": 200,
+  "benchmark_calls": 10000,
+  "paper_claim_ms": 0.73,
+  "method": "direct_model_call_no_http",
+  "n_jobs_used_for_benchmark": 1
+}
