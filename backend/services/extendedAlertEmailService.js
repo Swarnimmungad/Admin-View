@@ -1,8 +1,7 @@
 import { Resend } from "resend";
 import { logger } from "../utils/logger.js";
 import { resolveAdminEmail } from "../utils/resolveAdminEmail.js";
-
-const THRESHOLD = Number(process.env.ITS_THRESHOLD || 0.7);
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 const fromAddress =
   process.env.ALERTS_FROM_EMAIL || "Admin View <alerts@yourdomain.com>";
 
@@ -40,12 +39,13 @@ async function sendEmailSafe({ subject, html, event, metadata = {} }) {
 
 export async function sendForecastAlertEmail(data = {}) {
   const probability = Number(data?.probabilityOfBreach || 0);
+  const threshold = getBreachThreshold();
   const subject = "Predictive Alert: Employee likely to breach ITS threshold";
   const html = `
     <div style="font-family:sans-serif;background:#0d0d1a;color:#fff;padding:24px;border-radius:8px">
       <h2 style="color:#f59e0b">Predictive Risk Alert</h2>
       <p>Employee <strong>${data?.employeeId || "unknown"}</strong> has an estimated
-      <strong>${Math.round(probability * 100)}%</strong> chance of crossing threshold <strong>${THRESHOLD}</strong>.</p>
+      <strong>${Math.round(probability * 100)}%</strong> chance of crossing threshold <strong>${threshold}</strong>.</p>
       <p>Trend: <strong>${data?.trendDirection || "unknown"}</strong>,
       ETA: <strong>${data?.estimatedTimeToBreachMinutes ?? "unknown"} minutes</strong></p>
     </div>
@@ -118,4 +118,3 @@ export async function sendMoodAnomalyEmail(data = {}) {
     metadata: { employeeId: data?.employeeId },
   });
 }
-

@@ -1,8 +1,7 @@
 import ItsScoreHistory from "../models/ItsScoreHistory.js";
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import EmployeeBaseline from "../models/EmployeeBaseline.js";
-
-const THRESHOLD = Number(process.env.ITS_THRESHOLD || 0.7);
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 
 export async function updateEmployeeBaseline(employeeId) {
   const minObservations = 20;
@@ -93,10 +92,11 @@ export async function updateEmployeeBaseline(employeeId) {
 
 export async function adjustScoreForBaseline(employeeId, rawScore, currentTriggers = []) {
   const baseline = await EmployeeBaseline.findOne({ employeeId }).lean();
+  const threshold = getBreachThreshold();
   if (!baseline || Number(baseline.sampleCount || 0) < 20) {
     return {
       adjustedScore: Number(rawScore || 0),
-      isGenuineAnomaly: Number(rawScore || 0) >= THRESHOLD,
+      isGenuineAnomaly: Number(rawScore || 0) >= threshold,
       suppressedTriggers: [],
     };
   }

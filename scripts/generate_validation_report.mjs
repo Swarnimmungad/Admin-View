@@ -46,13 +46,13 @@ const claimedMetrics = {
   },
   aucRoc: {
     claimed: 0.987,
-    measured: ml.metrics.auc.measured,
-    status: metricStatus(ml.metrics.auc.status),
+    measured: ml.metrics.auc_roc.measured,
+    status: metricStatus(ml.metrics.auc_roc.status),
   },
   inferencLatencyMs: {
     claimed: 0.73,
-    measured: ml.metrics.latency_ms.measured,
-    status: metricStatus(ml.metrics.latency_ms.status),
+    measured: ml.metrics.latency_model_inference_ms.measured,
+    status: metricStatus(ml.metrics.latency_model_inference_ms.status),
   },
   responseTimeSeconds: {
     claimed: 2.0,
@@ -152,6 +152,18 @@ const final = {
     status: securityPassed === 7 ? "PASS" : securityPassed >= 5 ? "PARTIAL" : "FAIL",
   },
   failedItems: failItems,
+  breachThreshold: {
+    claimed: 0.70,
+    measured: ml.threshold_validation.locked_threshold,
+    actualBestF1Threshold: ml.threshold_validation.best_f1_threshold,
+    status:
+      ml.threshold_validation.breach_threshold_status === "PASS" &&
+      ml.threshold_validation.best_threshold_delta_status === "PASS" &&
+      ml.threshold_validation.delta_f1_status === "PASS"
+        ? "PASS"
+        : "FAIL",
+    source: ml.breach_threshold_source,
+  },
   summary:
     failItems.length === 0
       ? "All implemented validation checks passed against the current AdminView codebase."

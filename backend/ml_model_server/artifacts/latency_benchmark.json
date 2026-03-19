@@ -1,7 +1,7 @@
 {
-  "scaler_ms": 0.0354,
-  "model_inference_ms": 2.4329,
-  "full_pipeline_ms": 2.4683,
+  "scaler_ms": 0.0331,
+  "model_inference_ms": 2.5533,
+  "full_pipeline_ms": 2.5864,
   "warmup_calls": 200,
   "benchmark_calls": 10000,
   "paper_claim_ms": 0.73,

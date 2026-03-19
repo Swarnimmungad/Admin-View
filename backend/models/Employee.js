@@ -1,5 +1,6 @@
 import { Schema, model } from "mongoose";
 import pkg from "bcryptjs";
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 const { genSalt, hash, compare } = pkg;
 
 const employeeSchema = new Schema(
@@ -192,8 +193,9 @@ employeeSchema.methods.comparePassword = async function (candidatePassword) {
 // Update risk level based on ITS score
 employeeSchema.methods.updateRiskLevel = function () {
   const score = this.itsScore.current;
+  const breachThreshold = getBreachThreshold();
   if (score >= 0.85) this.riskLevel = "critical";
-  else if (score >= 0.7) this.riskLevel = "high";
+  else if (score >= breachThreshold) this.riskLevel = "high";
   else if (score >= 0.3) this.riskLevel = "medium";
   else this.riskLevel = "low";
   return this.riskLevel;

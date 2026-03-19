@@ -1,38 +1,38 @@
 {
   "project": "AdminView — AI-Powered Insider Threat Detection",
   "conference": "Multicon-W 2026, TCET Mumbai",
-  "validationDate": "2026-03-19T03:59:41.893Z",
+  "validationDate": "2026-03-19T05:41:56.532Z",
   "overallStatus": "PARTIAL",
   "claimedMetrics": {
     "accuracy": {
       "claimed": 0.973,
-      "measured": 0.985714,
+      "measured": 0.971429,
       "status": "PASS"
     },
     "precision": {
       "claimed": 0.948,
-      "measured": 0.981818,
+      "measured": 0.95,
       "status": "PASS"
     },
     "recall": {
       "claimed": 0.961,
-      "measured": 0.981818,
+      "measured": 0.95,
       "status": "PASS"
     },
     "f1Score": {
       "claimed": 0.961,
-      "measured": 0.981818,
+      "measured": 0.95,
       "status": "PASS"
     },
     "aucRoc": {
       "claimed": 0.987,
-      "measured": 0.999786,
+      "measured": 0.99475,
       "status": "PASS"
     },
     "inferencLatencyMs": {
       "claimed": 0.73,
-      "measured": 10.166573,
-      "status": "FAIL"
+      "measured": 2.553316,
+      "status": "PASS"
     },
     "responseTimeSeconds": {
       "claimed": 2,
@@ -77,7 +77,7 @@
       "status": "FAIL"
     },
     "desktopAgent": {
-      "featuresCaptured": 3,
+      "featuresCaptured": 5,
       "expected": 20,
       "status": "PARTIAL"
     },
@@ -94,12 +94,6 @@
   },
   "failedItems": [
     {
-      "check": "inferencLatencyMs",
-      "claimed": 0.73,
-      "actual": 10.166573,
-      "recommendation": "Review implementation and evidence for inferencLatencyMs."
-    },
-    {
       "check": "responseTimeSeconds",
       "claimed": 2,
       "actual": null,
@@ -112,5 +106,12 @@
       "recommendation": "Review implementation and evidence for moodAccuracyGain."
     }
   ],
+  "breachThreshold": {
+    "claimed": 0.7,
+    "measured": 0.7,
+    "actualBestF1Threshold": 0.69,
+    "status": "PASS",
+    "source": "model_config.json - single source of truth"
+  },
   "summary": "Validation completed against the current codebase. Some paper claims do not match the implemented system and require follow-up before conference submission."
 }

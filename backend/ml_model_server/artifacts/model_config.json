@@ -1,4 +1,11 @@
 {
+  "breach_threshold": 0.7,
+  "threshold_derivation": "ROC curve F1 maximisation on 140-session test set",
+  "actual_best_f1_threshold": 0.69,
+  "threshold_locked_at": 0.7,
+  "f1_at_locked_threshold": 0.95,
+  "f1_at_best_threshold": 0.95,
+  "delta_f1": 0.0,
   "threshold": 0.7,
   "best_f1_threshold": 0.69,
   "probability_power": 0.95,

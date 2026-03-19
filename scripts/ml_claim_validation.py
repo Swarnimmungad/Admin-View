@@ -276,8 +276,20 @@ def main() -> None:
         "threshold_validation": {
             "best_f1_threshold": round(best_threshold, 4),
             "best_f1_threshold_status": "PASS" if 0.63 <= best_threshold <= 0.77 else "FAIL",
-            "locked_threshold": float(model_config.get("threshold", 0.70)),
+            "locked_threshold": float(model_config.get("breach_threshold", model_config.get("threshold", 0.70))),
             "probability_power": probability_power,
+            "breach_threshold_status": "PASS"
+            if float(model_config.get("breach_threshold", model_config.get("threshold", 0.70))) == 0.70
+            else "FAIL",
+            "best_threshold_delta_from_locked": round(
+                abs(float(model_config.get("actual_best_f1_threshold", best_threshold)) - 0.70),
+                6,
+            ),
+            "best_threshold_delta_status": "PASS"
+            if abs(float(model_config.get("actual_best_f1_threshold", best_threshold)) - 0.70) < 0.06
+            else "FAIL",
+            "delta_f1": round(float(model_config.get("delta_f1", 999)), 6),
+            "delta_f1_status": "PASS" if float(model_config.get("delta_f1", 999)) < 0.005 else "FAIL",
             "rows": threshold_rows,
         },
         "baseline_behavior": {
@@ -291,6 +303,7 @@ def main() -> None:
             "roc_curve": str(ROC_CURVE_PATH),
             "latency_benchmark": str(LATENCY_BENCHMARK_PATH),
         },
+        "breach_threshold_source": "model_config.json - single source of truth",
     }
     REPORT_PATH.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
@@ -309,8 +322,17 @@ def main() -> None:
         f"target={CONFUSION_RANGES} {metrics['confusion_matrix']['status']}"
     )
     print(
-        f"THRESHOLD    best_f1={best_threshold:.4f} locked={model_config.get('threshold', 0.70):.2f} "
+        f"THRESHOLD    best_f1={best_threshold:.4f} "
+        f"locked={float(model_config.get('breach_threshold', model_config.get('threshold', 0.70))):.2f} "
         f"{report['threshold_validation']['best_f1_threshold_status']}"
+    )
+    print(
+        f"THRESHOLD_CFG breach_threshold={report['threshold_validation']['locked_threshold']:.2f} "
+        f"best_delta={report['threshold_validation']['best_threshold_delta_from_locked']:.6f} "
+        f"delta_f1={report['threshold_validation']['delta_f1']:.6f} "
+        f"{report['threshold_validation']['breach_threshold_status']}/"
+        f"{report['threshold_validation']['best_threshold_delta_status']}/"
+        f"{report['threshold_validation']['delta_f1_status']}"
     )
     print(
         f"LATENCY_MODEL measured={metrics['latency_model_inference_ms']['measured']:.6f} "

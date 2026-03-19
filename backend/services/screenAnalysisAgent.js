@@ -3,6 +3,7 @@ import dotenv from "dotenv"
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { securityLog } from "../utils/securityLogger.js";
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 dotenv.config();
 const apiKey = process.env.GEMINI_API_KEY;
 const GEMINI_VISION_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
@@ -56,7 +57,7 @@ const lastAnalysisTime = new Map();
 const lastFrameHash = new Map();
 
 function getAdaptiveIntervalMs(itsScore) {
-  if (itsScore > 0.7) return 30000;
+  if (itsScore > getBreachThreshold()) return 30000;
   if (itsScore < 0.4) return 120000;
   return 60000;
 }
@@ -96,7 +97,7 @@ export async function analyzeScreenFrame(
   lastAnalysisTime.set(employeeId, now);
   lastFrameHash.set(employeeId, frameHash);
 
-  const threshold = Number.parseFloat(process.env.ITS_THRESHOLD ?? "0.7");
+  const threshold = getBreachThreshold();
   const contextText =
     Array.isArray(recentWorkflowContext) && recentWorkflowContext.length > 0
       ? `Recent activity path: ${recentWorkflowContext.slice(-5).join(" -> ")}`

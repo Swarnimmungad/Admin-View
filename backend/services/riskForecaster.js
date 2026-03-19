@@ -1,5 +1,6 @@
 import ItsScoreHistory from "../models/ItsScoreHistory.js";
 import EmployeeBaseline from "../models/EmployeeBaseline.js";
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 
 const clamp01 = (value) => Math.min(1, Math.max(0, Number(value || 0)));
 
@@ -25,7 +26,7 @@ export async function forecastEmployeeRisk(employeeId) {
   const denominator = scores.reduce((sum, _, x) => sum + (x - xMean) ** 2, 0);
   const slope = denominator !== 0 ? numerator / denominator : 0;
 
-  const threshold = Number(process.env.ITS_THRESHOLD || 0.7);
+  const threshold = getBreachThreshold();
   const latestScore = scores[scores.length - 1];
   const predictedIn10Periods = latestScore + slope * 10;
   const predictedPeakScore = clamp01(predictedIn10Periods);

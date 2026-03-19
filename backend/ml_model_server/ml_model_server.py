@@ -86,7 +86,7 @@ def _load_model_bundle() -> tuple[Any, Any, List[str]]:
 
 MODEL, SCALER, LOADED_FEATURES = _load_model_bundle()
 MODEL_CONFIG = json.loads(MODEL_CONFIG_PATH.read_text(encoding="utf-8")) if MODEL_CONFIG_PATH.exists() else {}
-MODEL_THRESHOLD = float(MODEL_CONFIG.get("threshold", 0.70))
+MODEL_THRESHOLD = float(MODEL_CONFIG.get("breach_threshold", MODEL_CONFIG.get("threshold", 0.70)))
 MODEL_PROBABILITY_POWER = float(MODEL_CONFIG.get("probability_power", 1.0))
 print(f"[ML] Loaded model: {PROCESS_METRICS['model_path']}")
 print(f"[ML] Feature count: {len(LOADED_FEATURES)}")
@@ -95,7 +95,7 @@ print(f"[ML] Feature count: {len(LOADED_FEATURES)}")
 def _risk_level(score: float) -> str:
     if score >= 0.85:
         return "critical"
-    if score >= 0.70:
+    if score >= MODEL_THRESHOLD:
         return "high"
     if score >= 0.30:
         return "medium"
@@ -138,6 +138,7 @@ def predict_single(payload_or_features: Dict[str, Any]) -> Dict[str, Any]:
         "risk_class": 1 if its_score >= MODEL_THRESHOLD else 0,
         "breach": bool(its_score >= MODEL_THRESHOLD),
         "prediction": 1 if its_score >= MODEL_THRESHOLD else 0,
+        "threshold_used": MODEL_THRESHOLD,
         "confidence": round(max(0.5, abs(its_score - 0.5) * 2.0), 4),
         "feature_schema_version": FEATURE_SCHEMA["feature_schema_version"],
         "feature_names": LOADED_FEATURES,
@@ -347,6 +348,7 @@ def model_info():
             "feature_schema_version": FEATURE_SCHEMA["feature_schema_version"],
             "features": LOADED_FEATURES,
             "threshold": MODEL_THRESHOLD,
+            "breach_threshold_source": "model_config.json",
             "probability_power": MODEL_PROBABILITY_POWER,
             "description": "20-feature Random Forest insider threat model",
         }

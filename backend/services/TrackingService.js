@@ -6,6 +6,7 @@ import Employee from "../models/Employee.js";
 import ItsScoreHistory from "../models/ItsScoreHistory.js";
 import { adjustScoreForBaseline, updateEmployeeBaseline } from "./baselineLearner.js";
 import { detectBehavioralDrift } from "./driftDetector.js";
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 
 
 class TrackingService {
@@ -306,8 +307,9 @@ class TrackingService {
   }
 
   mapRiskLevel(score) {
+    const breachThreshold = getBreachThreshold();
     if (score >= 0.85) return "critical";
-    if (score >= 0.7) return "high";
+    if (score >= breachThreshold) return "high";
     if (score >= 0.3) return "medium";
     return "low";
   }

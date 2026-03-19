@@ -1,11 +1,12 @@
 import ItsScoreHistory from "../models/ItsScoreHistory.js";
 import WorkflowEvent from "../models/WorkflowEvent.js";
+import { getBreachThreshold } from "../utils/breachThreshold.js";
 
 export async function detectAnomalyClusters() {
   const clusters = [];
   const windowMs = 30 * 60 * 1000;
   const cutoff = new Date(Date.now() - windowMs);
-  const threshold = Number(process.env.ITS_THRESHOLD || 0.7);
+  const threshold = getBreachThreshold();
 
   const recentHighRisk = await ItsScoreHistory.find({
     itsScore: { $gte: threshold },

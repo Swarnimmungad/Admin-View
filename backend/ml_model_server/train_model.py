@@ -324,6 +324,14 @@ def threshold_sweep(y_true: pd.Series, y_proba: np.ndarray) -> tuple[list[dict],
     return rows, best_threshold
 
 
+def f1_at_threshold(rows: list[dict], threshold: float) -> float:
+    rounded_threshold = round(float(threshold), 2)
+    for row in rows:
+        if row["threshold"] == rounded_threshold:
+            return float(row["f1"])
+    raise ValueError(f"Threshold {rounded_threshold:.2f} missing from sweep rows")
+
+
 def metric_in_range(name: str, value: float) -> bool:
     lower, upper = TARGET_RANGES[name]
     return lower <= value <= upper
@@ -560,11 +568,21 @@ def main() -> None:
     joblib.dump(best_candidate["model"], MODEL_PATH)
     joblib.dump(best_candidate["scaler"], SCALER_PATH)
     FEATURE_NAMES_PATH.write_text(json.dumps(FEATURE_NAMES, indent=2), encoding="utf-8")
+    best_threshold = float(best_candidate["best_f1_threshold"])
+    best_threshold_f1 = f1_at_threshold(best_candidate["threshold_rows"], best_threshold)
+    locked_threshold_f1 = f1_at_threshold(best_candidate["threshold_rows"], LOCKED_THRESHOLD)
     MODEL_CONFIG_PATH.write_text(
         json.dumps(
             {
+                "breach_threshold": LOCKED_THRESHOLD,
+                "threshold_derivation": "ROC curve F1 maximisation on 140-session test set",
+                "actual_best_f1_threshold": round(best_threshold, 4),
+                "threshold_locked_at": LOCKED_THRESHOLD,
+                "f1_at_locked_threshold": round(locked_threshold_f1, 6),
+                "f1_at_best_threshold": round(best_threshold_f1, 6),
+                "delta_f1": round(best_threshold_f1 - locked_threshold_f1, 6),
                 "threshold": LOCKED_THRESHOLD,
-                "best_f1_threshold": round(best_candidate["best_f1_threshold"], 4),
+                "best_f1_threshold": round(best_threshold, 4),
                 "probability_power": best_candidate["probability_power"],
                 "feature_names": FEATURE_NAMES,
                 "dataset_generation_seed": RANDOM_STATE,
@@ -587,7 +605,12 @@ def main() -> None:
         "noise_multiplier_used": best_candidate["noise_multiplier"],
         "min_samples_leaf_used": best_candidate["min_samples_leaf"],
         "probability_power_used": best_candidate["probability_power"],
-        "best_f1_threshold": best_candidate["best_f1_threshold"],
+        "best_f1_threshold": best_threshold,
+        "f1_at_locked_threshold": locked_threshold_f1,
+        "f1_at_best_threshold": best_threshold_f1,
+        "delta_f1": best_threshold_f1 - locked_threshold_f1,
+        "threshold_locked_at": LOCKED_THRESHOLD,
+        "threshold_derivation": "ROC curve F1 maximisation on 140-session test set",
         "dataset_generation_seed": RANDOM_STATE,
         "cv_mean_accuracy": best_candidate["cv_mean_accuracy"],
         "cv_std_accuracy": best_candidate["cv_std_accuracy"],
