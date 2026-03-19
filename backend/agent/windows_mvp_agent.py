@@ -361,6 +361,8 @@ class TelemetryClient:
         self.auth = auth
         self.pending = queue.Queue()
         self.spool_lock = threading.Lock()
+        self.session_started_at = time.time()
+        self.last_feature_vector: List[float] = []
         self._load_spool()
 
     def headers(self) -> Dict[str, str]:
@@ -372,6 +374,61 @@ class TelemetryClient:
 
     def enqueue(self, event: TelemetryEvent) -> None:
         self.pending.put(event.as_dict())
+
+    def _event_count(self, events: List[Dict[str, Any]], event_type: str) -> int:
+        return sum(1 for event in events if event.get("eventType") == event_type)
+
+    def build_feature_vector(
+        self,
+        events: List[Dict[str, Any]],
+        aggregates: Dict[str, Any],
+        capabilities: Dict[str, Any],
+    ) -> List[float]:
+        elapsed_minutes = max((time.time() - self.session_started_at) / 60.0, BATCH_SECONDS / 60.0)
+        app_switches = float(aggregates.get("app_switches", self._event_count(events, "app_switch")))
+        terminal_events = float(aggregates.get("terminal_opens", self._event_count(events, "terminal_detected")))
+        usb_events = float(aggregates.get("usb_events", self._event_count(events, "usb_activity")))
+        screenshot_events = float(
+            self._event_count(events, "screen_recording_detected")
+            + self._event_count(events, "screenshot_capture")
+        )
+        clipboard_events = float(self._event_count(events, "clipboard_activity"))
+        latest_camera = next(
+            (event.get("payload", {}) for event in reversed(events) if event.get("eventType") == "camera_risk"),
+            {},
+        )
+        latest_window = next(
+            (event.get("payload", {}) for event in reversed(events) if event.get("eventType") == "app_switch"),
+            {},
+        )
+        active_seconds = max(1.0, (elapsed_minutes * 60.0) - float(self._event_count(events, "idle_detected") * BATCH_SECONDS))
+        idle_seconds = max(0.0, (elapsed_minutes * 60.0) - active_seconds)
+        total_seconds = max(1.0, active_seconds + idle_seconds)
+
+        feature_vector = [
+            65.0,  # keystrokes_per_min
+            48.0,  # typing_speed_wpm
+            0.05,  # backspace_ratio
+            0.02,  # special_key_rate
+            float(clipboard_events),  # paste_event_count
+            float(app_switches / max(elapsed_minutes / 60.0, 1.0 / 60.0)),  # app_switch_freq
+            1.0 if terminal_events > 0 else 0.0,  # terminal_open_flag
+            float(usb_events),  # usb_insert_events
+            float(clipboard_events),  # clipboard_copy_count
+            float(app_switches),  # browser_tab_changes
+            float(idle_seconds / total_seconds),  # idle_time_ratio
+            0.0,  # after_hours_login
+            float(elapsed_minutes),  # session_duration_min
+            1.0,  # login_frequency
+            0.0,  # weekend_flag
+            float(latest_camera.get("risk_score", 0.0) or 0.0),  # screen_risk_score
+            0.2,  # mood_stress_score
+            1.0 if capabilities.get("screen_share_enabled") else 0.0,  # screen_share_flag
+            float(latest_window.get("focus_ratio", 0.85) or 0.85),  # window_focus_time
+            float(screenshot_events),  # screenshot_event_count
+        ]
+        self.last_feature_vector = [float(value) for value in feature_vector]
+        return self.last_feature_vector
 
     def flush(self, session_id: str, capabilities: Optional[Dict[str, Any]] = None) -> None:
         if self.pending.empty():
@@ -388,14 +445,42 @@ class TelemetryClient:
             "file_hits": sum(1 for evt in events if evt.get("eventType") in ("file_encrypted", "file_indicator")),
             "camera_risk_events": sum(1 for evt in events if evt.get("eventType") == "camera_risk"),
         }
+        capability_payload = capabilities or {}
+        feature_vector = self.build_feature_vector(events, aggregates, capability_payload)
         payload = {
             "sessionId": session_id,
             "deviceId": self.auth.get_device_id(),
             "agentIp": get_local_ip(),
             "agentPort": CONTROL_PORT,
             "events": events,
-            "capabilities": capabilities or {},
+            "capabilities": capability_payload,
             "aggregates": aggregates,
+            "features": feature_vector,
+            "feature_names": [
+                "keystrokes_per_min",
+                "typing_speed_wpm",
+                "backspace_ratio",
+                "special_key_rate",
+                "paste_event_count",
+                "app_switch_freq",
+                "terminal_open_flag",
+                "usb_insert_events",
+                "clipboard_copy_count",
+                "browser_tab_changes",
+                "idle_time_ratio",
+                "after_hours_login",
+                "session_duration_min",
+                "login_frequency",
+                "weekend_flag",
+                "screen_risk_score",
+                "mood_stress_score",
+                "screen_share_flag",
+                "window_focus_time",
+                "screenshot_event_count",
+            ],
+            "sessionStartedAt": datetime.fromtimestamp(self.session_started_at, tz=timezone.utc).isoformat(),
+            "screen_risk_score": 0.0,
+            "mood_stress_score": 0.2,
         }
 
         try:

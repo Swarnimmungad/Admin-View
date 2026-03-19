@@ -1,13 +1,58 @@
 {
-  "created_at": "2026-02-25T12:51:37.688047+00:00",
-  "feature_schema_version": "v1",
-  "rf": {
-    "auc": 0.9999786519792284,
-    "accuracy": 0.9966666666666667
+  "dataset_rows": 700,
+  "train_rows": 560,
+  "test_rows": 140,
+  "label_distribution": {
+    "safe": 665,
+    "threat": 35
   },
-  "catboost": {
-    "trained": true,
-    "auc": 0.9999946629948071,
-    "accuracy": 0.9955555555555555
-  }
+  "feature_count": 20,
+  "feature_names": [
+    "keystrokes_per_min",
+    "typing_speed_wpm",
+    "backspace_ratio",
+    "special_key_rate",
+    "paste_event_count",
+    "app_switch_freq",
+    "terminal_open_flag",
+    "usb_insert_events",
+    "clipboard_copy_count",
+    "browser_tab_changes",
+    "idle_time_ratio",
+    "after_hours_login",
+    "session_duration_min",
+    "login_frequency",
+    "weekend_flag",
+    "screen_risk_score",
+    "mood_stress_score",
+    "screen_share_flag",
+    "window_focus_time",
+    "screenshot_event_count"
+  ],
+  "metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "auc": 1.0
+  },
+  "cross_validation": {
+    "mean_accuracy": 1.0,
+    "std_accuracy": 0.0,
+    "fold_scores": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "params": {
+    "n_estimators": 100,
+    "random_state": 42,
+    "class_weight": "balanced",
+    "max_features": "sqrt",
+    "min_samples_leaf": 2
+  },
+  "targets_met": true
 }

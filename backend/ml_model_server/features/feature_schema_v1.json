@@ -1,80 +1,47 @@
 {
-  "feature_schema_version": "v1",
+  "feature_schema_version": "v20",
   "ordered_features": [
-    "typing_speed",
-    "mouse_speed",
-    "usb_data_volume",
-    "file_access_frequency",
-    "session_duration",
-    "copy_paste_count",
-    "presence_status",
-    "suspicious_devices",
-    "anomaly_score"
+    "keystrokes_per_min",
+    "typing_speed_wpm",
+    "backspace_ratio",
+    "special_key_rate",
+    "paste_event_count",
+    "app_switch_freq",
+    "terminal_open_flag",
+    "usb_insert_events",
+    "clipboard_copy_count",
+    "browser_tab_changes",
+    "idle_time_ratio",
+    "after_hours_login",
+    "session_duration_min",
+    "login_frequency",
+    "weekend_flag",
+    "screen_risk_score",
+    "mood_stress_score",
+    "screen_share_flag",
+    "window_focus_time",
+    "screenshot_event_count"
   ],
   "features": {
-    "typing_speed": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 220.0,
-      "group": "behavior"
-    },
-    "mouse_speed": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1600.0,
-      "group": "behavior"
-    },
-    "usb_data_volume": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 10000.0,
-      "group": "external_device"
-    },
-    "file_access_frequency": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 500.0,
-      "group": "filesystem"
-    },
-    "session_duration": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1440.0,
-      "group": "session"
-    },
-    "copy_paste_count": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 2000.0,
-      "group": "behavior"
-    },
-    "presence_status": {
-      "type": "float",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 1.0,
-      "group": "camera"
-    },
-    "suspicious_devices": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 50.0,
-      "group": "external_device"
-    },
-    "anomaly_score": {
-      "type": "float",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1.0,
-      "group": "visual"
-    }
+    "keystrokes_per_min": { "type": "float", "default": 65.0, "min": 0.0, "max": 300.0, "group": "keyboard" },
+    "typing_speed_wpm": { "type": "float", "default": 48.0, "min": 0.0, "max": 180.0, "group": "keyboard" },
+    "backspace_ratio": { "type": "float", "default": 0.05, "min": 0.0, "max": 1.0, "group": "keyboard" },
+    "special_key_rate": { "type": "float", "default": 0.02, "min": 0.0, "max": 1.0, "group": "keyboard" },
+    "paste_event_count": { "type": "float", "default": 0.0, "min": 0.0, "max": 100.0, "group": "keyboard" },
+    "app_switch_freq": { "type": "float", "default": 4.0, "min": 0.0, "max": 120.0, "group": "application" },
+    "terminal_open_flag": { "type": "float", "default": 0.0, "min": 0.0, "max": 1.0, "group": "application" },
+    "usb_insert_events": { "type": "float", "default": 0.0, "min": 0.0, "max": 20.0, "group": "application" },
+    "clipboard_copy_count": { "type": "float", "default": 0.0, "min": 0.0, "max": 120.0, "group": "application" },
+    "browser_tab_changes": { "type": "float", "default": 0.0, "min": 0.0, "max": 100.0, "group": "application" },
+    "idle_time_ratio": { "type": "float", "default": 0.15, "min": 0.0, "max": 1.0, "group": "time" },
+    "after_hours_login": { "type": "float", "default": 0.0, "min": 0.0, "max": 1.0, "group": "time" },
+    "session_duration_min": { "type": "float", "default": 240.0, "min": 0.0, "max": 1440.0, "group": "time" },
+    "login_frequency": { "type": "float", "default": 1.0, "min": 0.0, "max": 20.0, "group": "time" },
+    "weekend_flag": { "type": "float", "default": 0.0, "min": 0.0, "max": 1.0, "group": "time" },
+    "screen_risk_score": { "type": "float", "default": 0.0, "min": 0.0, "max": 1.0, "group": "ai_signals" },
+    "mood_stress_score": { "type": "float", "default": 0.2, "min": 0.0, "max": 1.0, "group": "ai_signals" },
+    "screen_share_flag": { "type": "float", "default": 0.0, "min": 0.0, "max": 1.0, "group": "ai_signals" },
+    "window_focus_time": { "type": "float", "default": 0.85, "min": 0.0, "max": 1.0, "group": "ai_signals" },
+    "screenshot_event_count": { "type": "float", "default": 0.0, "min": 0.0, "max": 50.0, "group": "ai_signals" }
   }
 }
-
