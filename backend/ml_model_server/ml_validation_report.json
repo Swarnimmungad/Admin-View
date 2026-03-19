@@ -1,0 +1,331 @@
+{
+  "schema_version": "v1",
+  "feature_count": 9,
+  "paper_claim_feature_count": 20,
+  "paper_claim_session_count": 700,
+  "actual_dataset_rows": 700,
+  "test_rows": 140,
+  "metrics": {
+    "accuracy": {
+      "status": "PASS",
+      "measured": 0.985714,
+      "claimed": 0.973,
+      "delta": 0.012714
+    },
+    "precision": {
+      "status": "PASS",
+      "measured": 0.981818,
+      "claimed": 0.948,
+      "delta": 0.033818
+    },
+    "recall": {
+      "status": "PASS",
+      "measured": 0.981818,
+      "claimed": 0.961,
+      "delta": 0.020818
+    },
+    "f1": {
+      "status": "PASS",
+      "measured": 0.981818,
+      "claimed": 0.961,
+      "delta": 0.020818
+    },
+    "auc": {
+      "status": "PASS",
+      "measured": 0.999786,
+      "claimed": 0.987,
+      "delta": 0.012786
+    },
+    "confusion_matrix": {
+      "measured": {
+        "tn": 84,
+        "fp": 1,
+        "fn": 1,
+        "tp": 54
+      },
+      "claimed": {
+        "tn": 487,
+        "fp": 13,
+        "fn": 8,
+        "tp": 192
+      },
+      "status": "FAIL"
+    },
+    "cross_validation": {
+      "mean": {
+        "status": "PASS",
+        "measured": 0.988571,
+        "claimed": 0.971,
+        "delta": 0.017571
+      },
+      "std": {
+        "status": "PASS",
+        "measured": 0.005714,
+        "claimed": 0.01,
+        "delta": -0.004286
+      },
+      "folds": [
+        0.985714,
+        0.978571,
+        0.992857,
+        0.992857,
+        0.992857
+      ]
+    },
+    "latency_ms": {
+      "status": "FAIL",
+      "measured": 10.166573,
+      "claimed": 2.0,
+      "delta": 8.166573,
+      "claimed_paper": 0.73
+    }
+  },
+  "feature_importance": {
+    "ranked": [
+      {
+        "feature": "anomaly_score",
+        "importance": 0.63941
+      },
+      {
+        "feature": "suspicious_devices",
+        "importance": 0.299134
+      },
+      {
+        "feature": "usb_data_volume",
+        "importance": 0.026938
+      },
+      {
+        "feature": "mouse_speed",
+        "importance": 0.007367
+      },
+      {
+        "feature": "typing_speed",
+        "importance": 0.007134
+      },
+      {
+        "feature": "session_duration",
+        "importance": 0.006783
+      },
+      {
+        "feature": "presence_status",
+        "importance": 0.00594
+      },
+      {
+        "feature": "copy_paste_count",
+        "importance": 0.003669
+      },
+      {
+        "feature": "file_access_frequency",
+        "importance": 0.003623
+      }
+    ],
+    "claimed_top_6": [
+      {
+        "feature": "terminal_open_flag",
+        "claimed": 0.223,
+        "measured": 0.0,
+        "status": "FAIL"
+      },
+      {
+        "feature": "after_hours_login",
+        "claimed": 0.178,
+        "measured": 0.0,
+        "status": "FAIL"
+      },
+      {
+        "feature": "clipboard_copy_count",
+        "claimed": 0.142,
+        "measured": 0.0,
+        "status": "FAIL"
+      },
+      {
+        "feature": "app_switch_frequency",
+        "claimed": 0.119,
+        "measured": 0.0,
+        "status": "FAIL"
+      },
+      {
+        "feature": "usb_activity_flag",
+        "claimed": 0.098,
+        "measured": 0.0,
+        "status": "FAIL"
+      },
+      {
+        "feature": "idle_time_ratio",
+        "claimed": 0.081,
+        "measured": 0.0,
+        "status": "FAIL"
+      }
+    ]
+  },
+  "threshold_validation": {
+    "rows": [
+      {
+        "threshold": 0.4,
+        "accuracy": 0.985714,
+        "precision": 0.981818,
+        "recall": 0.981818,
+        "f1": 0.981818,
+        "fp_rate": 0.011765
+      },
+      {
+        "threshold": 0.45,
+        "accuracy": 0.985714,
+        "precision": 0.981818,
+        "recall": 0.981818,
+        "f1": 0.981818,
+        "fp_rate": 0.011765
+      },
+      {
+        "threshold": 0.5,
+        "accuracy": 0.985714,
+        "precision": 0.981818,
+        "recall": 0.981818,
+        "f1": 0.981818,
+        "fp_rate": 0.011765
+      },
+      {
+        "threshold": 0.55,
+        "accuracy": 0.985714,
+        "precision": 0.981818,
+        "recall": 0.981818,
+        "f1": 0.981818,
+        "fp_rate": 0.011765
+      },
+      {
+        "threshold": 0.6,
+        "accuracy": 0.985714,
+        "precision": 0.981818,
+        "recall": 0.981818,
+        "f1": 0.981818,
+        "fp_rate": 0.011765
+      },
+      {
+        "threshold": 0.65,
+        "accuracy": 0.992857,
+        "precision": 1.0,
+        "recall": 0.981818,
+        "f1": 0.990826,
+        "fp_rate": 0.0
+      },
+      {
+        "threshold": 0.7,
+        "accuracy": 0.992857,
+        "precision": 1.0,
+        "recall": 0.981818,
+        "f1": 0.990826,
+        "fp_rate": 0.0
+      },
+      {
+        "threshold": 0.75,
+        "accuracy": 0.992857,
+        "precision": 1.0,
+        "recall": 0.981818,
+        "f1": 0.990826,
+        "fp_rate": 0.0
+      },
+      {
+        "threshold": 0.8,
+        "accuracy": 0.992857,
+        "precision": 1.0,
+        "recall": 0.981818,
+        "f1": 0.990826,
+        "fp_rate": 0.0
+      },
+      {
+        "threshold": 0.85,
+        "accuracy": 0.985714,
+        "precision": 1.0,
+        "recall": 0.963636,
+        "f1": 0.981481,
+        "fp_rate": 0.0
+      },
+      {
+        "threshold": 0.9,
+        "accuracy": 0.978571,
+        "precision": 1.0,
+        "recall": 0.945455,
+        "f1": 0.971963,
+        "fp_rate": 0.0
+      },
+      {
+        "threshold": 0.95,
+        "accuracy": 0.978571,
+        "precision": 1.0,
+        "recall": 0.945455,
+        "f1": 0.971963,
+        "fp_rate": 0.0
+      }
+    ],
+    "best_threshold": 0.65,
+    "best_threshold_status": "FAIL",
+    "auc": {
+      "status": "PASS",
+      "measured": 0.999786,
+      "claimed": 0.987,
+      "delta": 0.012786
+    },
+    "threshold_0_60": {
+      "threshold": 0.6,
+      "accuracy": 0.985714,
+      "precision": 0.981818,
+      "recall": 0.981818,
+      "f1": 0.981818,
+      "fp_rate": 0.011765
+    }
+  },
+  "baseline_behavior": {
+    "clean_score": 0.045,
+    "clean_status": "FAIL",
+    "threat_score": 0.96,
+    "threat_status": "PASS",
+    "clean_noise_range": [
+      0.04,
+      0.05
+    ],
+    "clean_noise_status": "PASS",
+    "threat_noise_range": [
+      0.96,
+      0.96
+    ],
+    "threat_noise_status": "PASS"
+  },
+  "catboost_validation": {
+    "artifact_loaded": true,
+    "artifact_path": "C:\\Users\\swarn\\Documents\\Technology Learning Stuff\\Projects\\Admin View\\backend\\ml_model_server\\artifacts\\catboost_model.pkl",
+    "forecast_endpoint_available": false,
+    "watch_flag_behavior": {
+      "upward_history": [
+        0.18,
+        0.22,
+        0.28,
+        0.31,
+        0.39,
+        0.45,
+        0.52
+      ],
+      "forecast_24h": 0.6,
+      "forecast_48h": 0.68,
+      "watch_flag": true
+    },
+    "stable_history": {
+      "history": [
+        0.12,
+        0.14,
+        0.13,
+        0.15,
+        0.12,
+        0.11,
+        0.14
+      ],
+      "forecast_48h": 0.2,
+      "status": "PASS"
+    },
+    "notes": []
+  },
+  "generated_files": {
+    "report": "C:\\Users\\swarn\\Documents\\Technology Learning Stuff\\Projects\\Admin View\\backend\\ml_model_server\\ml_validation_report.json",
+    "feature_importance_chart": "C:\\Users\\swarn\\Documents\\Technology Learning Stuff\\Projects\\Admin View\\backend\\ml_model_server\\feature_importance_chart.png",
+    "roc_curve": "C:\\Users\\swarn\\Documents\\Technology Learning Stuff\\Projects\\Admin View\\backend\\ml_model_server\\roc_curve.png"
+  }
+}

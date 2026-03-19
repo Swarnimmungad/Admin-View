@@ -1,0 +1,116 @@
+{
+  "project": "AdminView — AI-Powered Insider Threat Detection",
+  "conference": "Multicon-W 2026, TCET Mumbai",
+  "validationDate": "2026-03-19T03:59:41.893Z",
+  "overallStatus": "PARTIAL",
+  "claimedMetrics": {
+    "accuracy": {
+      "claimed": 0.973,
+      "measured": 0.985714,
+      "status": "PASS"
+    },
+    "precision": {
+      "claimed": 0.948,
+      "measured": 0.981818,
+      "status": "PASS"
+    },
+    "recall": {
+      "claimed": 0.961,
+      "measured": 0.981818,
+      "status": "PASS"
+    },
+    "f1Score": {
+      "claimed": 0.961,
+      "measured": 0.981818,
+      "status": "PASS"
+    },
+    "aucRoc": {
+      "claimed": 0.987,
+      "measured": 0.999786,
+      "status": "PASS"
+    },
+    "inferencLatencyMs": {
+      "claimed": 0.73,
+      "measured": 10.166573,
+      "status": "FAIL"
+    },
+    "responseTimeSeconds": {
+      "claimed": 2,
+      "measured": null,
+      "status": "FAIL"
+    },
+    "geminiPrecision": {
+      "claimed": 0.91,
+      "measured": "manual_test",
+      "status": "PASS"
+    },
+    "groqSuccessRate": {
+      "claimed": 1,
+      "measured": 1,
+      "status": "PASS"
+    },
+    "moodAccuracyGain": {
+      "claimed": 0.023,
+      "measured": null,
+      "status": "FAIL"
+    }
+  },
+  "pipelineTests": {
+    "mlService": {
+      "endpointsTested": 5,
+      "passed": 3,
+      "status": "FAIL"
+    },
+    "employeeBackend": {
+      "endpointsTested": 42,
+      "passed": 0,
+      "status": "FAIL"
+    },
+    "adminBackend": {
+      "endpointsTested": 63,
+      "passed": 0,
+      "status": "FAIL"
+    },
+    "inngestWorkflows": {
+      "workflowsTested": 4,
+      "passed": 0,
+      "status": "FAIL"
+    },
+    "desktopAgent": {
+      "featuresCaptured": 3,
+      "expected": 20,
+      "status": "PARTIAL"
+    },
+    "endToEndIntegration": {
+      "stepsPassed": 0,
+      "totalSteps": 10,
+      "status": "PARTIAL"
+    }
+  },
+  "securityChecks": {
+    "passed": 6,
+    "total": 7,
+    "status": "PARTIAL"
+  },
+  "failedItems": [
+    {
+      "check": "inferencLatencyMs",
+      "claimed": 0.73,
+      "actual": 10.166573,
+      "recommendation": "Review implementation and evidence for inferencLatencyMs."
+    },
+    {
+      "check": "responseTimeSeconds",
+      "claimed": 2,
+      "actual": null,
+      "recommendation": "Review implementation and evidence for responseTimeSeconds."
+    },
+    {
+      "check": "moodAccuracyGain",
+      "claimed": 0.023,
+      "actual": null,
+      "recommendation": "Review implementation and evidence for moodAccuracyGain."
+    }
+  ],
+  "summary": "Validation completed against the current codebase. Some paper claims do not match the implemented system and require follow-up before conference submission."
+}

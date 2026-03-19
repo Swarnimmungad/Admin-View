@@ -1,0 +1,691 @@
+{
+  "generatedAt": "2026-03-19T03:59:41.892Z",
+  "routeInventory": {
+    "employee": [
+      {
+        "method": "POST",
+        "path": "/employee/login",
+        "file": "backend/routes/auth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/register/employee",
+        "file": "backend/routes/auth.js"
+      },
+      {
+        "method": "GET",
+        "path": "/verify",
+        "file": "backend/routes/auth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/refresh",
+        "file": "backend/routes/auth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/logout",
+        "file": "backend/routes/auth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/change-password",
+        "file": "backend/routes/auth.js"
+      },
+      {
+        "method": "GET",
+        "path": "/alerts",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "POST",
+        "path": "/alerts/:alertId/read",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/dashboard",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/visible-parameters",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/parameters/history",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/profile",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "PATCH",
+        "path": "/preferences",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/wellness",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/session/current",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/insights",
+        "file": "backend/routes/employee.js"
+      },
+      {
+        "method": "POST",
+        "path": "/submit",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/screenshot",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "GET",
+        "path": "/screenshots/:type",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/session/start",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/mood",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/session/end",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/heartbeat",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/session/pause",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/session/resume",
+        "file": "backend/routes/tracking.js"
+      },
+      {
+        "method": "POST",
+        "path": "/secure-login",
+        "file": "backend/routes/agentRoutes.js"
+      },
+      {
+        "method": "POST",
+        "path": "/bootstrap",
+        "file": "backend/routes/agentRoutes.js"
+      },
+      {
+        "method": "POST",
+        "path": "/refresh",
+        "file": "backend/routes/agentRoutes.js"
+      },
+      {
+        "method": "GET",
+        "path": "/policy",
+        "file": "backend/routes/agentRoutes.js"
+      },
+      {
+        "method": "POST",
+        "path": "/heartbeat",
+        "file": "backend/routes/agentRoutes.js"
+      },
+      {
+        "method": "POST",
+        "path": "/telemetry",
+        "file": "backend/routes/agentRoutes.js"
+      },
+      {
+        "method": "GET",
+        "path": "/status",
+        "file": "backend/routes/consent.js"
+      },
+      {
+        "method": "POST",
+        "path": "/enable",
+        "file": "backend/routes/consent.js"
+      },
+      {
+        "method": "POST",
+        "path": "/disable",
+        "file": "backend/routes/consent.js"
+      },
+      {
+        "method": "POST",
+        "path": "/update",
+        "file": "backend/routes/consent.js"
+      },
+      {
+        "method": "POST",
+        "path": "/capture",
+        "file": "backend/routes/artifacts.js"
+      },
+      {
+        "method": "POST",
+        "path": "/frame",
+        "file": "backend/routes/artifacts.js"
+      },
+      {
+        "method": "GET",
+        "path": "/monitoring/status",
+        "file": "backend/routes/security.js"
+      },
+      {
+        "method": "GET",
+        "path": "/security/decryption-key",
+        "file": "backend/routes/security.js"
+      },
+      {
+        "method": "POST",
+        "path": "/lock",
+        "file": "backend/routes/internalSession.js"
+      },
+      {
+        "method": "POST",
+        "path": "/terminate",
+        "file": "backend/routes/internalSession.js"
+      },
+      {
+        "method": "GET",
+        "path": "/status",
+        "file": "backend/routes/automation.js"
+      }
+    ],
+    "admin": [
+      {
+        "method": "POST",
+        "path": "/register",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/login",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "GET",
+        "path": "/verify",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/refresh",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/logout",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "GET",
+        "path": "/profile",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "PUT",
+        "path": "/profile",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "PUT",
+        "path": "/change-password",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "GET",
+        "path": "/system-stats",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "POST",
+        "path": "/setup",
+        "file": "admin/backend/routes/adminAuth.js"
+      },
+      {
+        "method": "GET",
+        "path": "/",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:employeeId",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:employeeId/tracking-data",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:employeeId/screenshots",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:employeeId/sessions",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:employeeId/security-events",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "PUT",
+        "path": "/:employeeId/settings",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:employeeId/alerts",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "POST",
+        "path": "/:employeeId/block",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "POST",
+        "path": "/:employeeId/unblock",
+        "file": "admin/backend/routes/employee.js"
+      },
+      {
+        "method": "POST",
+        "path": "/alert/:employeeId",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
+        "path": "/send-alert/:employeeId",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
+        "path": "/block-access/:employeeId",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
+        "path": "/employee/lock",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
+        "path": "/employee/terminate",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
+        "path": "/lock/:employeeId",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
+        "path": "/shutdown/:employeeId",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "GET",
+        "path": "/history/:employeeId",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "GET",
+        "path": "/dashboard",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/activity",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/system-health",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/active-sessions",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/high-risk",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/realtime-stats",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/department-analytics",
+        "file": "admin/backend/routes/monitoring.js"
+      },
+      {
+        "method": "GET",
+        "path": "/threat-summary",
+        "file": "admin/backend/routes/reports.js"
+      },
+      {
+        "method": "GET",
+        "path": "/employee/:employeeId",
+        "file": "admin/backend/routes/reports.js"
+      },
+      {
+        "method": "GET",
+        "path": "/",
+        "file": "admin/backend/routes/audit.js"
+      },
+      {
+        "method": "GET",
+        "path": "/",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:alertId",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "PATCH",
+        "path": "/:alertId/acknowledge",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "POST",
+        "path": "/bulk-acknowledge",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "POST",
+        "path": "/acknowledge-all",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "PATCH",
+        "path": "/:alertId/status",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "PATCH",
+        "path": "/:alertId/assign",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "PATCH",
+        "path": "/:alertId/resolve",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "GET",
+        "path": "/stats/overview",
+        "file": "admin/backend/routes/alerts.js"
+      },
+      {
+        "method": "GET",
+        "path": "/overview",
+        "file": "admin/backend/routes/analytics.js"
+      },
+      {
+        "method": "GET",
+        "path": "/chart-data",
+        "file": "admin/backend/routes/analytics.js"
+      },
+      {
+        "method": "GET",
+        "path": "/department-risk",
+        "file": "admin/backend/routes/analytics.js"
+      },
+      {
+        "method": "GET",
+        "path": "/employee/:employeeId",
+        "file": "admin/backend/routes/analytics.js"
+      },
+      {
+        "method": "GET",
+        "path": "/session-summary/:employeeId/:sessionId",
+        "file": "admin/backend/routes/sessionReplay.js"
+      },
+      {
+        "method": "POST",
+        "path": "/chat",
+        "file": "admin/backend/routes/aiAssistant.js"
+      },
+      {
+        "method": "GET",
+        "path": "/",
+        "file": "admin/backend/routes/config.js"
+      },
+      {
+        "method": "PUT",
+        "path": "/",
+        "file": "admin/backend/routes/config.js"
+      },
+      {
+        "method": "POST",
+        "path": "/:artifactId/request-access",
+        "file": "admin/backend/routes/evidence.js"
+      },
+      {
+        "method": "GET",
+        "path": "/",
+        "file": "admin/backend/routes/cases.js"
+      },
+      {
+        "method": "GET",
+        "path": "/:id",
+        "file": "admin/backend/routes/cases.js"
+      },
+      {
+        "method": "POST",
+        "path": "/:id/actions",
+        "file": "admin/backend/routes/cases.js"
+      },
+      {
+        "method": "GET",
+        "path": "/screenshot/:screenshotId",
+        "file": "admin/backend/routes/visual.js"
+      },
+      {
+        "method": "GET",
+        "path": "/screenshot-data/:screenshotId",
+        "file": "admin/backend/routes/visual.js"
+      },
+      {
+        "method": "GET",
+        "path": "/drift",
+        "file": "admin/backend/routes/metrics.js"
+      },
+      {
+        "method": "GET",
+        "path": "/alert-fatigue",
+        "file": "admin/backend/routes/metrics.js"
+      }
+    ]
+  },
+  "services": {
+    "employee-backend": {
+      "status": null,
+      "ok": false,
+      "error": "fetch failed"
+    },
+    "admin-backend": {
+      "status": null,
+      "ok": false,
+      "error": "fetch failed"
+    },
+    "ml-service": {
+      "status": null,
+      "ok": false,
+      "error": "fetch failed"
+    }
+  },
+  "staticChecks": {
+    "mlEndpoints": {
+      "health": true,
+      "predict": true,
+      "predictSingle": true,
+      "forecast": false,
+      "featureImportance": false
+    },
+    "geminiModel": {
+      "file": "backend/services/screenAnalysisAgent.js",
+      "usesGemini20Flash": true
+    },
+    "groq": {
+      "summarizerUsesSdk": true,
+      "summarizerHasRetry": true,
+      "aiAssistantUsesSdk": true,
+      "aiAssistantHandles429": true
+    }
+  },
+  "security": {
+    "jwtSecretsUseEnv": true,
+    "apiKeysLeakedInSource": "admin\\backend\\server.js:39:if (!groqKey || !groqKey.startsWith(\"gsk_\")) {\r\nadmin\\backend\\server.js:41:  console.error(\"[Groq] Must start with gsk_ - check admin/backend/.env\");\r\nbackend\\services\\screenAnalysisAgent.js:13:    \"[GeminiVision] Check backend/.env - key must start with AIzaSy\"",
+    "bcryptUsage": {
+      "employee": "backend\\package-lock.json:14:        \"bcryptjs\": \"^2.4.3\",\nbackend\\package-lock.json:3750:    \"node_modules/bcryptjs\": {\nbackend\\package-lock.json:3752:      \"resolved\": \"https://registry.npmjs.org/bcryptjs/-/bcryptjs-2.4.3.tgz\",\nbackend\\package.json:28:    \"bcryptjs\": \"^2.4.3\",\nbackend\\models\\Employee.js:2:import pkg from \"bcryptjs\";\r\nbackend\\services\\agentAuthService.js:3:import bcrypt from \"bcryptjs\";\r\nbackend\\services\\agentAuthService.js:23:    const isMatch = await bcrypt.compare(password, employee.password);",
+      "admin": "admin/backend\\package.json:12:    \"bcrypt\": \"^6.0.0\",\r\nadmin/backend\\package.json:13:    \"bcryptjs\": \"^2.4.3\",\r\nadmin/backend\\package-lock.json:12:        \"bcrypt\": \"^6.0.0\",\r\nadmin/backend\\package-lock.json:13:        \"bcryptjs\": \"^2.4.3\",\r\nadmin/backend\\package-lock.json:155:    \"node_modules/bcrypt\": {\r\nadmin/backend\\package-lock.json:157:      \"resolved\": \"https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz\",\r\nadmin/backend\\package-lock.json:169:    \"node_modules/bcryptjs\": {\r\nadmin/backend\\package-lock.json:171:      \"resolved\": \"https://registry.npmjs.org/bcryptjs/-/bcryptjs-2.4.3.tgz\",\r\nadmin/backend\\models\\AdminUser.js:2:import bcrypt from \"bcryptjs\";\r\nadmin/backend\\models\\AdminUser.js:90:  const salt = await bcrypt.genSalt(10);\r\nadmin/backend\\models\\AdminUser.js:91:  this.password = await bcrypt.hash(this.password, salt);\r\nadmin/backend\\models\\AdminUser.js:97:  return bcrypt.compare(candidatePassword, this.password);"
+    },
+    "corsConfigured": {
+      "employee": "backend/server.js:4:import cors from \"cors\";\nbackend/server.js:60:  cors: {\r\nbackend/server.js:121:  cors({\r\nbackend\\package.json:30:    \"cors\": \"^2.8.5\",\nbackend\\server.js:4:import cors from \"cors\";\nbackend\\server.js:60:  cors: {\r\nbackend\\server.js:121:  cors({\r\nbackend\\package-lock.json:16:        \"cors\": \"^2.8.5\",\nbackend\\package-lock.json:3065:    \"node_modules/@types/cors\": {\nbackend\\package-lock.json:3067:      \"resolved\": \"https://registry.npmjs.org/@types/cors/-/cors-2.8.19.tgz\",\nbackend\\package-lock.json:4372:    \"node_modules/cors\": {\nbackend\\package-lock.json:4374:      \"resolved\": \"https://registry.npmjs.org/cors/-/cors-2.8.5.tgz\",\nbackend\\package-lock.json:4683:        \"@types/cors\": \"^2.8.12\",\nbackend\\package-lock.json:4688:        \"cors\": \"~2.8.5\",\nbackend\\package-lock.json:9338:        \"cors\": \"~2.8.5\",\nbackend\\agent\\windows_mvp_agent.py:1032:            def _cors(self) -> None:\nbackend\\agent\\windows_mvp_agent.py:1039:                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1046:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1079:                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1095:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1104:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1117:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1132:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1138:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1161:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1167:                    self._cors()",
+      "admin": "admin/backend/server.js:3:import cors from \"cors\";\r\nadmin/backend/server.js:61:const corsOptions = {\r\nadmin/backend/server.js:133:app.use(cors(corsOptions));\r\nadmin/backend/server.js:134:app.options(\"*\", cors(corsOptions));\r\nadmin/backend\\package.json:14:    \"cors\": \"^2.8.5\",\r\nadmin/backend\\package-lock.json:14:        \"cors\": \"^2.8.5\",\r\nadmin/backend\\package-lock.json:369:    \"node_modules/cors\": {\r\nadmin/backend\\package-lock.json:371:      \"resolved\": \"https://registry.npmjs.org/cors/-/cors-2.8.5.tgz\",\r\nadmin/backend\\server.js:3:import cors from \"cors\";\r\nadmin/backend\\server.js:61:const corsOptions = {\r\nadmin/backend\\server.js:133:app.use(cors(corsOptions));\r\nadmin/backend\\server.js:134:app.options(\"*\", cors(corsOptions));"
+    },
+    "rateLimitConfigured": {
+      "employee": "backend\\package.json:33:    \"express-rate-limit\": \"^6.8.1\",\nbackend\\package-lock.json:19:        \"express-rate-limit\": \"^6.8.1\",\nbackend\\package-lock.json:5143:    \"node_modules/express-rate-limit\": {\nbackend\\package-lock.json:5145:      \"resolved\": \"https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-6.11.2.tgz\",\nbackend\\middleware\\auth.js:5:import rateLimit from \"express-rate-limit\";\r\nbackend\\middleware\\auth.js:161:  return rateLimit({\r\nbackend\\middleware\\auth.js:177:const rateLimiters = {\r\nbackend\\middleware\\auth.js:278:  rateLimiters,\r\nbackend\\routes\\tracking.js:24:const { employeeAuth, rateLimiters } = employee;\r\nbackend\\routes\\tracking.js:104:  rateLimiters.tracking,\r\nbackend\\routes\\auth.js:13:  rate.rateLimiters.login,\r\nbackend\\routes\\agentRoutes.js:34:const rateLimitBootstrap = (key) => {\nbackend\\routes\\agentRoutes.js:349:    const rate = rateLimitBootstrap(cacheKey);\nbackend\\routes\\artifacts.js:16:const { employeeAuth, rateLimiters } = employee;\r\nbackend\\routes\\artifacts.js:135:  rateLimiters.tracking,\r\nbackend\\routes\\artifacts.js:152:  rateLimiters.tracking,\r\nbackend\\server.js:6:import rateLimit from \"express-rate-limit\";\r\nbackend\\server.js:132:const limiter = rateLimit({",
+      "admin": "admin/backend\\package.json:17:    \"express-rate-limit\": \"^6.10.0\",\r\nadmin/backend\\package-lock.json:17:        \"express-rate-limit\": \"^6.10.0\",\r\nadmin/backend\\package-lock.json:584:    \"node_modules/express-rate-limit\": {\r\nadmin/backend\\package-lock.json:586:      \"resolved\": \"https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-6.11.2.tgz\",\r\nadmin/backend\\server.js:6:import rateLimit from \"express-rate-limit\";\r\nadmin/backend\\server.js:118:const authLimiter = rateLimit({\r\nadmin/backend\\routes\\adminAuth.js:3:import rateLimit from \"express-rate-limit\";\r\nadmin/backend\\routes\\adminAuth.js:13:const authLimit = rateLimit({\r\nadmin/backend\\routes\\adminAuth.js:24:const registerLimit = rateLimit({\r\nadmin/backend\\routes\\aiAssistant.js:133:        rateLimited: true,"
+    }
+  },
+  "environment": {
+    "examples": {
+      "backend/.env.example": true,
+      "admin/backend/.env.example": true,
+      "backend/ml_model_server/.env.example": true,
+      "frontend/.env.example": true,
+      "admin/frontend/.env.example": true
+    },
+    "gitignoreHasEnv": true,
+    "requiredVars": {
+      "backend": [
+        {
+          "key": "MONGODB_URI",
+          "present": true
+        },
+        {
+          "key": "JWT_SECRET",
+          "present": true
+        },
+        {
+          "key": "ML_MODEL_ENDPOINT",
+          "present": true
+        },
+        {
+          "key": "GEMINI_API_KEY",
+          "present": true
+        },
+        {
+          "key": "PORT",
+          "present": true
+        }
+      ],
+      "adminBackend": [
+        {
+          "key": "MONGODB_URI",
+          "present": true
+        },
+        {
+          "key": "JWT_SECRET",
+          "present": true
+        },
+        {
+          "key": "GROQ_API_KEY",
+          "present": true
+        },
+        {
+          "key": "RESEND_API_KEY",
+          "present": true
+        },
+        {
+          "key": "INNGEST_EVENT_KEY",
+          "present": true
+        },
+        {
+          "key": "INNGEST_SIGNING_KEY",
+          "present": true
+        },
+        {
+          "key": "PORT",
+          "present": true
+        }
+      ],
+      "mlService": [
+        {
+          "key": "PORT",
+          "present": false
+        }
+      ]
+    }
+  },
+  "frontend": {
+    "lightweightChartsInstalled": true,
+    "candlestickComponentExists": true,
+    "sessionSummaryPanel": true,
+    "moodAnalysisPanel": true,
+    "geminiScreenPanel": true,
+    "actionControls": true,
+    "employeeAlertBanner": true,
+    "adminPollingOrRealtime": true
+  },
+  "agent": {
+    "lockRoute": true,
+    "shutdownRoute": true,
+    "alertRoute": true,
+    "lockWorkStation": true,
+    "shutdownDelay30": true,
+    "retryHandling": true,
+    "signalPresence": {
+      "typing_speed": false,
+      "mouse_speed": false,
+      "copy_paste": false,
+      "terminal": true,
+      "usb": true,
+      "session_duration": false,
+      "presence": false,
+      "screenshot": true
+    }
+  },
+  "inngest": {
+    "hasLockWorkflow": false,
+    "hasShutdownWorkflow": false,
+    "hasEmailWorkflow": false,
+    "hasAuditWorkflow": false
+  },
+  "apiChecks": {}
+}
