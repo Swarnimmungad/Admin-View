@@ -1,0 +1,28 @@
+{
+  "threshold": 0.7,
+  "best_f1_threshold": 0.69,
+  "probability_power": 0.95,
+  "feature_names": [
+    "keystrokes_per_min",
+    "typing_speed_wpm",
+    "backspace_ratio",
+    "special_key_rate",
+    "paste_event_count",
+    "app_switch_freq",
+    "terminal_open_flag",
+    "usb_insert_events",
+    "clipboard_copy_count",
+    "browser_tab_changes",
+    "idle_time_ratio",
+    "after_hours_login",
+    "session_duration_min",
+    "login_frequency",
+    "weekend_flag",
+    "screen_risk_score",
+    "mood_stress_score",
+    "screen_share_flag",
+    "window_focus_time",
+    "screenshot_event_count"
+  ],
+  "dataset_generation_seed": 42
+}

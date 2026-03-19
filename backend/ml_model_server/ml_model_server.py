@@ -27,6 +27,7 @@ ARTIFACTS_DIR = BASE_DIR / "artifacts"
 MODEL_PATH = ARTIFACTS_DIR / "random_forest_20f.pkl"
 SCALER_PATH = ARTIFACTS_DIR / "scaler_20f.pkl"
 FEATURE_NAMES_PATH = ARTIFACTS_DIR / "feature_names.json"
+MODEL_CONFIG_PATH = ARTIFACTS_DIR / "model_config.json"
 LEGACY_MODEL_PATH = BASE_DIR / "insider_threat_rf_model.pkl"
 
 KAFKA_BROKERS = os.getenv("KAFKA_BROKERS", "localhost:9092")
@@ -84,6 +85,9 @@ def _load_model_bundle() -> tuple[Any, Any, List[str]]:
 
 
 MODEL, SCALER, LOADED_FEATURES = _load_model_bundle()
+MODEL_CONFIG = json.loads(MODEL_CONFIG_PATH.read_text(encoding="utf-8")) if MODEL_CONFIG_PATH.exists() else {}
+MODEL_THRESHOLD = float(MODEL_CONFIG.get("threshold", 0.70))
+MODEL_PROBABILITY_POWER = float(MODEL_CONFIG.get("probability_power", 1.0))
 print(f"[ML] Loaded model: {PROCESS_METRICS['model_path']}")
 print(f"[ML] Feature count: {len(LOADED_FEATURES)}")
 
@@ -122,17 +126,18 @@ def predict_single(payload_or_features: Dict[str, Any]) -> Dict[str, Any]:
     PROCESS_METRICS["records_total"] += 1
     PROCESS_METRICS["last_request_at"] = datetime.utcnow().isoformat() + "Z"
     frame, missing_features, unknown_features, ordered_dict = _to_frame(payload_or_features)
-    its_score = float(MODEL.predict_proba(frame)[0][1])
+    raw_score = float(MODEL.predict_proba(frame)[0][1])
+    its_score = float(raw_score ** MODEL_PROBABILITY_POWER)
     risk_level = _risk_level(its_score)
     return {
         "its_score": round(its_score, 4),
         "itsScore": round(its_score, 4),
         "risk_level": risk_level,
         "riskLevel": risk_level,
-        "risk_band": "breach" if its_score >= 0.70 else "normal",
-        "risk_class": 1 if its_score >= 0.70 else 0,
-        "breach": bool(its_score >= 0.70),
-        "prediction": 1 if its_score >= 0.70 else 0,
+        "risk_band": "breach" if its_score >= MODEL_THRESHOLD else "normal",
+        "risk_class": 1 if its_score >= MODEL_THRESHOLD else 0,
+        "breach": bool(its_score >= MODEL_THRESHOLD),
+        "prediction": 1 if its_score >= MODEL_THRESHOLD else 0,
         "confidence": round(max(0.5, abs(its_score - 0.5) * 2.0), 4),
         "feature_schema_version": FEATURE_SCHEMA["feature_schema_version"],
         "feature_names": LOADED_FEATURES,
@@ -143,6 +148,7 @@ def predict_single(payload_or_features: Dict[str, Any]) -> Dict[str, Any]:
         "model_version": "random_forest_20f",
         "top_risk_factors": [],
         "risk_factors": [],
+        "raw_probability": round(raw_score, 4),
     }
 
 
@@ -340,6 +346,8 @@ def model_info():
             "modelVersion": "random_forest_20f",
             "feature_schema_version": FEATURE_SCHEMA["feature_schema_version"],
             "features": LOADED_FEATURES,
+            "threshold": MODEL_THRESHOLD,
+            "probability_power": MODEL_PROBABILITY_POWER,
             "description": "20-feature Random Forest insider threat model",
         }
     )
