@@ -132,11 +132,10 @@ class SeedService {
     for (const seed of testAdminSeeds) {
       const existing = await AdminUser.findOne({ email: seed.email });
       if (!existing) {
-        const hashed = await bcrypt.hash(seed.password, 10);
         const createdAdmin = await AdminUser.create({
           username: seed.username,
           email: seed.email,
-          password: hashed,
+          password: seed.password,
           role: seed.role,
           status: seed.status,
           isActive: true,
@@ -144,19 +143,16 @@ class SeedService {
         });
         created[seed.email] = createdAdmin;
       } else {
-        await AdminUser.updateOne(
-          { _id: existing._id },
-          {
-            $set: {
-              username: seed.username,
-              role: seed.role,
-              status: seed.status,
-              isActive: true,
-              permissions: existing.permissions?.length ? existing.permissions : basePermissions,
-            },
-          },
-        );
-        created[seed.email] = await AdminUser.findById(existing._id);
+        existing.username = seed.username;
+        existing.password = seed.password;
+        existing.role = seed.role;
+        existing.status = seed.status;
+        existing.isActive = true;
+        existing.permissions = existing.permissions?.length
+          ? existing.permissions
+          : basePermissions;
+        await existing.save();
+        created[seed.email] = existing;
       }
     }
 

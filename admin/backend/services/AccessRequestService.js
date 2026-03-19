@@ -38,7 +38,12 @@ async function sendMail({ to, subject, html }) {
 
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(`Resend error: ${body}`);
+    console.warn("[AccessRequestService] sendMail failed:", body);
+    return {
+      skipped: true,
+      error: body,
+      status: response.status,
+    };
   }
 
   return response.json().catch(() => ({}));

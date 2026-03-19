@@ -4,6 +4,7 @@ const activityEventSchema = new Schema(
   {
     type: { type: String, default: "vision_analysis" },
     employeeId: { type: String, required: true },
+    workspaceId: { type: Schema.Types.ObjectId, ref: "Workspace", index: true },
     sessionId: { type: String },
     fileName: String,
     filePath: String,

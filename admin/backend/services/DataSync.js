@@ -208,6 +208,10 @@ class DataSyncService {
             lastLogin: Date,
             loginCount: { type: Number, default: 0 },
           },
+          workspaceId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Workspace",
+          },
           isActive: {
             type: Boolean,
             default: true,
@@ -1217,6 +1221,10 @@ class DataSyncService {
   ) {
     try {
       const FullTrackingParameters = this.employeeModels.FullTrackingParameters;
+      const Employee = this.employeeModels.Employee;
+      const employee = await Employee.findOne({ employeeId })
+        .select("workspaceId name")
+        .lean();
 
       const trackingData = await FullTrackingParameters.find({
         employeeId,
@@ -1255,6 +1263,7 @@ class DataSyncService {
 
       const analyticsRecord = {
         employeeId,
+        workspaceId: employee?.workspaceId || null,
         analysisWindow: timeWindow,
         windowStart,
         windowEnd,
@@ -1342,6 +1351,10 @@ class DataSyncService {
   }
 
   async generateAlertsFromAnalytics(employeeId, analytics) {
+    const Employee = this.employeeModels.Employee;
+    const employee = await Employee.findOne({ employeeId })
+      .select("workspaceId name department")
+      .lean();
     const alerts = [];
 
     if (analytics.threatMetrics.averageITSScore >= 0.05) {
@@ -1355,7 +1368,9 @@ class DataSyncService {
             : "medium",
         category: "high-its-score",
         employeeId,
-        employeeName: `Employee ${employeeId}`,
+        workspaceId: employee?.workspaceId || null,
+        employeeName: employee?.name || `Employee ${employeeId}`,
+        department: employee?.department || undefined,
         title: "High Average ITS Score Detected",
         description: `Employee ${employeeId} has an average ITS score of ${analytics.threatMetrics.averageITSScore.toFixed(
           3
@@ -1379,7 +1394,9 @@ class DataSyncService {
         severity: "medium",
         category: "behavioral-anomaly",
         employeeId,
-        employeeName: `Employee ${employeeId}`,
+        workspaceId: employee?.workspaceId || null,
+        employeeName: employee?.name || `Employee ${employeeId}`,
+        department: employee?.department || undefined,
         title: "Increasing Risk Trend Detected",
         description: `Employee ${employeeId} shows an increasing risk trend with ${analytics.trendAnalysis.confidenceLevel.toFixed(
           2

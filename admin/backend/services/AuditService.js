@@ -23,6 +23,7 @@ class AuditService {
     const prev = await this.model.findOne().sort({ createdAt: -1 }).lean();
     const prevHash = prev?.hash || "";
     const payload = {
+      type: entry.type || entry.action,
       action: entry.action,
       actorId: entry.actorId || null,
       actorRole: entry.actorRole || null,
@@ -37,6 +38,7 @@ class AuditService {
       .update(`${prevHash}|${stableStringify(payload)}`)
       .digest("hex");
     return this.model.create({
+      type: entry.type || entry.action,
       ...entry,
       prevHash,
       hash,

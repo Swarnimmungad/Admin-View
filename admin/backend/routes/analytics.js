@@ -1,10 +1,17 @@
 import express from "express";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { workspaceScope } from "../middleware/workspaceScope.js";
 import DataSyncService from "../services/DataSync.js";
 import ThreatAnalytics from "../models/ThreatAnalytics.js";
+import {
+  buildWorkspaceMatch,
+  ensureEmployeeWorkspaceAccess,
+  toWorkspaceObjectIds,
+} from "../services/workspaceQueries.js";
 
 const router = express.Router();
 const dataSyncService = new DataSyncService();
+router.use(adminAuthMiddleware, workspaceScope);
 
 const resolveEmployeeModels = () => {
   let Employee = dataSyncService.employeeModels.Employee;
@@ -76,6 +83,7 @@ router.get("/overview", adminAuthMiddleware, async (req, res) => {
 
     // Get analytics data
     const analyticsData = await ThreatAnalytics.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       analysisWindow: timeRange,
       windowStart: { $gte: startDate },
     }).sort({ windowStart: -1 });
@@ -213,6 +221,7 @@ router.get("/chart-data", adminAuthMiddleware, async (req, res) => {
 
     // Get REAL ThreatAnalytics data
     const analyticsData = await ThreatAnalytics.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       analysisWindow: timeRange,
       windowStart: { $gte: startDate },
     })
@@ -273,7 +282,7 @@ router.get("/department-risk", adminAuthMiddleware, async (req, res) => {
     }
 
     // Get all employees with their departments
-    const employees = await Employee.find({}).select(
+    const employees = await Employee.find(buildWorkspaceMatch(req.allowedWorkspaceIds)).select(
       "name department email status"
     );
     const departments = {};
@@ -365,15 +374,11 @@ router.get("/employee/:employeeId", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       dataSyncService.employeeModels.FullTrackingParameters;
     const Employee = dataSyncService.employeeModels.Employee;
-
-    // Get employee and their data
-    const [employee, trackingData] = await Promise.all([
-      Employee.findOne({ employeeId }).select("-password"),
-      FullTrackingParameters.find({
-        employeeId,
-        timestamp: { $gte: new Date(Date.now() - getTimeRangeMs(timeRange)) },
-      }).sort({ timestamp: 1 }),
-    ]);
+    const employee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
 
     if (!employee) {
       return res.status(404).json({
@@ -381,6 +386,11 @@ router.get("/employee/:employeeId", adminAuthMiddleware, async (req, res) => {
         message: "Employee not found",
       });
     }
+
+    const trackingData = await FullTrackingParameters.find({
+      employeeId,
+      timestamp: { $gte: new Date(Date.now() - getTimeRangeMs(timeRange)) },
+    }).sort({ timestamp: 1 });
 
     const analytics = {
       employee: {

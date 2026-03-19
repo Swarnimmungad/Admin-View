@@ -2,9 +2,12 @@ import express from "express";
 import ThreatAnalytics from "../models/ThreatAnalytics.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { workspaceScope } from "../middleware/workspaceScope.js";
 import { logger } from "../utils/logger.js";
+import { toWorkspaceObjectIds } from "../services/workspaceQueries.js";
 
 const router = express.Router();
+router.use(adminAuthMiddleware, workspaceScope);
 
 const safeAnalyzeRiskFactors = (analytics) => {
   if (typeof analyzeRiskFactors !== "function") {
@@ -46,12 +49,14 @@ router.get("/threat-summary", adminAuthMiddleware, async (req, res) => {
 
     // Get analytics data for the period
     const analyticsData = await ThreatAnalytics.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       windowStart: { $gte: start },
       windowEnd: { $lte: end },
     }).sort({ windowStart: -1 });
 
     // Get alerts for the period
     const alertsData = await SystemAlert.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       detectedAt: { $gte: start, $lte: end },
     }).sort({ detectedAt: -1 });
 
@@ -183,6 +188,7 @@ router.get("/employee/:employeeId", adminAuthMiddleware, async (req, res) => {
     // Get employee analytics
     const analytics = await ThreatAnalytics.find({
       employeeId,
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       windowStart: { $gte: start },
       windowEnd: { $lte: end },
     }).sort({ windowStart: -1 });
@@ -190,6 +196,7 @@ router.get("/employee/:employeeId", adminAuthMiddleware, async (req, res) => {
     // Get employee alerts
     const alerts = await SystemAlert.find({
       employeeId,
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       detectedAt: { $gte: start, $lte: end },
     }).sort({ detectedAt: -1 });
 

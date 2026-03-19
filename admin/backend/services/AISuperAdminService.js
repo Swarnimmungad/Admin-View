@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import dotenv from "dotenv";
 import Groq from "groq-sdk";
 import AuditLog from "../models/AuditLog.js";
 import AdminUser from "../models/AdminUser.js";
@@ -7,6 +8,8 @@ import DelegatedAccess from "../models/DelegatedAccess.js";
 import AccessRequest from "../models/AccessRequest.js";
 import DataSyncService from "./DataSync.js";
 import AuditService from "./AuditService.js";
+
+dotenv.config();
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 const dataSyncService = new DataSyncService();

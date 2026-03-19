@@ -2,6 +2,7 @@ import { Schema, model } from "mongoose";
 
 const auditLogSchema = new Schema(
   {
+    type: { type: String, index: true },
     action: { type: String, required: true },
     actorId: { type: String },
     actorRole: { type: String },

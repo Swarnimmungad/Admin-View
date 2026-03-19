@@ -38,6 +38,7 @@ REPORT_PATH = ML_DIR / "ml_validation_report.json"
 FEATURE_CHART_PATH = ML_DIR / "feature_importance_chart.png"
 ROC_CURVE_PATH = ML_DIR / "roc_curve.png"
 LATENCY_BENCHMARK_PATH = ARTIFACTS_DIR / "latency_benchmark.json"
+MOOD_ABLATION_PATH = ARTIFACTS_DIR / "mood_ablation.json"
 
 TARGET_RANGES = {
     "accuracy": (0.960, 0.980),
@@ -103,6 +104,7 @@ def main() -> None:
     feature_names = json.loads(FEATURE_NAMES_PATH.read_text(encoding="utf-8"))
     training_metrics = json.loads(TRAINING_METRICS_PATH.read_text(encoding="utf-8"))
     model_config = json.loads(MODEL_CONFIG_PATH.read_text(encoding="utf-8"))
+    mood_ablation = json.loads(MOOD_ABLATION_PATH.read_text(encoding="utf-8")) if MOOD_ABLATION_PATH.exists() else None
     dataset = pd.read_csv(DATASET_PATH)
 
     X = dataset[feature_names]
@@ -160,16 +162,22 @@ def main() -> None:
         for _ in range(200):
             benchmark_model.predict_proba(scaled)
 
-        benchmark_calls = 10_000
-        t0 = time.perf_counter_ns()
-        for _ in range(benchmark_calls):
-            benchmark_model.predict_proba(scaled)
-        model_elapsed_ms = (time.perf_counter_ns() - t0) / benchmark_calls / 1_000_000
+        benchmark_calls = 5_000
+        model_rounds = []
+        scaler_rounds = []
+        for _ in range(3):
+            t0 = time.perf_counter_ns()
+            for _ in range(benchmark_calls):
+                benchmark_model.predict_proba(scaled)
+            model_rounds.append((time.perf_counter_ns() - t0) / benchmark_calls / 1_000_000)
 
-        t1 = time.perf_counter_ns()
-        for _ in range(benchmark_calls):
-            benchmark_scaler.transform(test_vector)
-        scaler_elapsed_ms = (time.perf_counter_ns() - t1) / benchmark_calls / 1_000_000
+            t1 = time.perf_counter_ns()
+            for _ in range(benchmark_calls):
+                benchmark_scaler.transform(test_vector)
+            scaler_rounds.append((time.perf_counter_ns() - t1) / benchmark_calls / 1_000_000)
+
+        model_elapsed_ms = float(np.median(model_rounds))
+        scaler_elapsed_ms = float(np.median(scaler_rounds))
 
     latency_payload = {
         "scaler_ms": round(float(scaler_elapsed_ms), 4),
@@ -177,6 +185,9 @@ def main() -> None:
         "full_pipeline_ms": round(float(model_elapsed_ms + scaler_elapsed_ms), 4),
         "warmup_calls": 200,
         "benchmark_calls": benchmark_calls,
+        "benchmark_rounds": 3,
+        "model_rounds_ms": [round(float(value), 4) for value in model_rounds],
+        "scaler_rounds_ms": [round(float(value), 4) for value in scaler_rounds],
         "paper_claim_ms": 0.73,
         "method": "direct_model_call_no_http",
         "n_jobs_used_for_benchmark": int(getattr(benchmark_model, "n_jobs", 1)),
@@ -305,6 +316,8 @@ def main() -> None:
         },
         "breach_threshold_source": "model_config.json - single source of truth",
     }
+    if mood_ablation:
+        report["mood_ablation"] = mood_ablation
     REPORT_PATH.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print("ML Validation Report")
@@ -338,6 +351,15 @@ def main() -> None:
         f"LATENCY_MODEL measured={metrics['latency_model_inference_ms']['measured']:.6f} "
         f"target_max=5.0 {metrics['latency_model_inference_ms']['status']}"
     )
+    if mood_ablation:
+        print(
+            f"MOOD_GAIN    measured={mood_ablation['mood_accuracy_gain']:.6f} "
+            f"target>={mood_ablation['gain_pass_threshold']:.3f} {mood_ablation['mood_gain_status']}"
+        )
+        print(
+            f"MOOD_CORR    measured={mood_ablation['stress_behaviour_correlation']:.6f} "
+            f"target>={mood_ablation['correlation_pass_threshold']:.2f} {mood_ablation['correlation_status']}"
+        )
     print(f"Report written to {REPORT_PATH}")
 
 

@@ -1,8 +1,11 @@
 import express from "express";
 import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { workspaceScope } from "../middleware/workspaceScope.js";
+import { toWorkspaceObjectIds } from "../services/workspaceQueries.js";
 
 const router = express.Router();
+router.use(adminAuthMiddleware, workspaceScope);
 
 // Get all alerts with filtering
 router.get("/", adminAuthMiddleware, async (req, res) => {
@@ -17,7 +20,9 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     } = req.query;
 
     // Build filter query
-    const filter = {};
+    const filter = {
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+    };
     if (severity) filter.severity = severity;
     if (status) filter.status = status;
     if (category) filter.category = category;
@@ -55,7 +60,10 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
 // Get alert by ID
 router.get("/:alertId", adminAuthMiddleware, async (req, res) => {
   try {
-    const alert = await SystemAlert.findOne({ alertId: req.params.alertId })
+    const alert = await SystemAlert.findOne({
+      alertId: req.params.alertId,
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+    })
       .populate("assignedTo", "username role email")
       .populate("resolution.resolvedBy", "username");
 
@@ -79,6 +87,7 @@ router.patch("/:alertId/acknowledge", adminAuthMiddleware, async (req, res) => {
     // Find by both _id and alertId to handle different formats
     const alert = await SystemAlert.findOne({
       $or: [{ _id: alertId }, { alertId: alertId }],
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
     });
 
     if (!alert) {
@@ -164,6 +173,7 @@ router.post("/acknowledge-all", adminAuthMiddleware, async (req, res) => {
     const result = await SystemAlert.updateMany(
       {
         status: { $in: ["new", "pending"] },
+        workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
         acknowledged: { $ne: true },
       },
       {
@@ -215,7 +225,10 @@ router.patch("/:alertId/status", adminAuthMiddleware, async (req, res) => {
       updateData.$push = { investigationNotes: notes };
     }
 
-    const alert = await SystemAlert.findOneAndUpdate({ alertId }, updateData, {
+    const alert = await SystemAlert.findOneAndUpdate({
+      alertId,
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+    }, updateData, {
       new: true,
       runValidators: true,
     });
@@ -246,7 +259,10 @@ router.patch("/:alertId/assign", adminAuthMiddleware, async (req, res) => {
     const { alertId } = req.params;
 
     const alert = await SystemAlert.findOneAndUpdate(
-      { alertId },
+      {
+        alertId,
+        workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+      },
       {
         assignedTo,
         status: assignedTo ? "investigating" : "new",
@@ -278,7 +294,10 @@ router.patch("/:alertId/resolve", adminAuthMiddleware, async (req, res) => {
     const { alertId } = req.params;
 
     const alert = await SystemAlert.findOneAndUpdate(
-      { alertId },
+      {
+        alertId,
+        workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+      },
       {
         status: "resolved",
         "resolution.action": action,
@@ -333,6 +352,7 @@ router.get("/stats/overview", adminAuthMiddleware, async (req, res) => {
     const stats = await SystemAlert.aggregate([
       {
         $match: {
+          workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
           detectedAt: { $gte: startDate },
         },
       },
@@ -368,6 +388,7 @@ router.get("/stats/overview", adminAuthMiddleware, async (req, res) => {
     const topCategories = await SystemAlert.aggregate([
       {
         $match: {
+          workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
           detectedAt: { $gte: startDate },
         },
       },

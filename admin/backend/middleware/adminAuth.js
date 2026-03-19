@@ -19,7 +19,7 @@ const adminAuthMiddleware = async (req, res, next) => {
 
     const admin = await AdminUser.findById(decoded.adminId).select("-password");
 
-    if (!admin || !admin.isActive) {
+    if (!admin || !admin.isActive || admin.status !== "active") {
       return res.status(401).json({
         success: false,
         message: "Access denied. Invalid token or inactive account.",

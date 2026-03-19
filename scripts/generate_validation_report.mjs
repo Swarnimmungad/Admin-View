@@ -8,12 +8,16 @@ const ROOT = path.resolve(__dirname, "..");
 const REPORT_DIR = path.join(ROOT, "validation_report");
 const ML_REPORT = path.join(ROOT, "backend", "ml_model_server", "ml_validation_report.json");
 const PLATFORM_REPORT = path.join(REPORT_DIR, "platform_validation.json");
+const RESPONSE_TIME_REPORT = path.join(REPORT_DIR, "response_time_result.json");
 const FINAL_REPORT = path.join(REPORT_DIR, "AdminView_Validation_Report.json");
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
 const ml = fs.existsSync(ML_REPORT) ? readJson(ML_REPORT) : null;
 const platform = fs.existsSync(PLATFORM_REPORT) ? readJson(PLATFORM_REPORT) : null;
+const responseTime = fs.existsSync(RESPONSE_TIME_REPORT)
+  ? readJson(RESPONSE_TIME_REPORT)
+  : null;
 
 if (!ml || !platform) {
   console.error("Missing prerequisite reports. Run ml_claim_validation.py and playbook_validation.mjs first.");
@@ -56,8 +60,9 @@ const claimedMetrics = {
   },
   responseTimeSeconds: {
     claimed: 2.0,
-    measured: platform.services["ml-service"]?.ok ? 0 : null,
-    status: platform.services["ml-service"]?.ok ? "PASS" : "FAIL",
+    measured: responseTime?.elapsed_ms != null ? Number((responseTime.elapsed_ms / 1000).toFixed(3)) : null,
+    status: responseTime?.status || "FAIL",
+    note: "Time from breach event fire to audit log appearing in MongoDB",
   },
   geminiPrecision: {
     claimed: 0.91,
@@ -73,8 +78,9 @@ const claimedMetrics = {
   },
   moodAccuracyGain: {
     claimed: 0.023,
-    measured: null,
-    status: "FAIL",
+    measured: ml.mood_ablation?.mood_accuracy_gain ?? null,
+    note: "Ablation: 20-feature model vs 19-feature model without mood_stress_score",
+    status: ml.mood_ablation?.mood_gain_status || "FAIL",
   },
 };
 
@@ -164,6 +170,7 @@ const final = {
         : "FAIL",
     source: ml.breach_threshold_source,
   },
+  breach_threshold_source: ml.breach_threshold_source,
   summary:
     failItems.length === 0
       ? "All implemented validation checks passed against the current AdminView codebase."

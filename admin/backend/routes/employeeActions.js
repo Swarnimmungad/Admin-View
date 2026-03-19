@@ -3,17 +3,32 @@ import axios from "axios";
 import mongoose from "mongoose";
 import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { workspaceScope } from "../middleware/workspaceScope.js";
 import ConfigService from "../services/ConfigService.js";
 import AuditService from "../services/AuditService.js";
+import DataSyncService from "../services/DataSync.js";
+import { inngest } from "../inngest/functions.js";
 import {
   lockEmployee,
   terminateEmployee,
 } from "../services/employeeActions.js";
+import { ensureEmployeeWorkspaceAccess } from "../services/workspaceQueries.js";
 
 const router = express.Router();
 const configService = new ConfigService();
 const auditService = new AuditService();
+const dataSyncService = new DataSyncService();
 const AGENT_TIMEOUT = Number(process.env.AGENT_TIMEOUT_MS || 5000);
+const AGENT_SECRET =
+  process.env.AGENT_SECRET || "adminview-agent-2026";
+router.use(adminAuthMiddleware, workspaceScope);
+
+const waitForEmployeeModel = async () => {
+  while (!dataSyncService.employeeModels.Employee) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return dataSyncService.employeeModels.Employee;
+};
 
 const isAgentUnavailableError = (error) =>
   error?.code === "AGENT_NOT_REGISTERED" ||
@@ -27,7 +42,9 @@ const isAgentUnavailableError = (error) =>
 async function getAgentUrl(employeeId) {
   try {
     const db = mongoose.connection.db;
-    if (!db) return "http://127.0.0.1:17777";
+    if (!db) {
+      return `http://${process.env.AGENT_DEFAULT_HOST || "127.0.0.1"}:${process.env.AGENT_DEFAULT_PORT || 17777}`;
+    }
 
     const session = await db.collection("sessions").findOne(
       { employeeId, status: "active" },
@@ -41,10 +58,10 @@ async function getAgentUrl(employeeId) {
       return `http://${session.agentIp}:${session.agentPort || 17777}`;
     }
 
-    return "http://127.0.0.1:17777";
+    return `http://${process.env.AGENT_DEFAULT_HOST || "127.0.0.1"}:${process.env.AGENT_DEFAULT_PORT || 17777}`;
   } catch (err) {
     console.error("[AdminActions] getAgentUrl failed:", err.message);
-    return "http://127.0.0.1:17777";
+    return `http://${process.env.AGENT_DEFAULT_HOST || "127.0.0.1"}:${process.env.AGENT_DEFAULT_PORT || 17777}`;
   }
 }
 
@@ -128,6 +145,12 @@ const sendAlertHandler = async (req, res) => {
     const { message, severity = "warning" } = req.body;
     const adminId = req.admin._id;
     const db = mongoose.connection.db;
+    const Employee = await waitForEmployeeModel();
+    const employee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
 
     if (!message || typeof message !== "string" || message.trim().length === 0) {
       return res.status(400).json({
@@ -142,12 +165,19 @@ const sendAlertHandler = async (req, res) => {
         error: "Message too long (max 500 characters)",
       });
     }
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        error: "Employee not found",
+      });
+    }
 
     const alert = new SystemAlert({
       alertId: `ADMIN-${Date.now()}`,
       severity,
       category: "suspicious-activity",
       employeeId,
+      workspaceId: employee.workspaceId,
       title: "Admin Alert",
       description: message.trim(),
       status: "new",
@@ -162,6 +192,7 @@ const sendAlertHandler = async (req, res) => {
 
     const adminAlert = {
       employeeId,
+      workspaceId: employee.workspaceId,
       message: message.trim(),
       severity,
       sentBy: req.admin?.email || "admin",
@@ -230,12 +261,25 @@ router.post(
       const { employeeId } = req.params;
       const { reason = "Security concern" } = req.body;
       const adminId = req.admin._id;
+      const Employee = await waitForEmployeeModel();
+      const employee = await ensureEmployeeWorkspaceAccess(
+        Employee,
+        employeeId,
+        req.allowedWorkspaceIds,
+      );
+      if (!employee) {
+        return res.status(404).json({
+          success: false,
+          error: "Employee not found",
+        });
+      }
 
       const alert = new SystemAlert({
         alertId: `BLOCK-${Date.now()}`,
         severity: "high",
         category: "system-breach",
         employeeId,
+        workspaceId: employee.workspaceId,
         title: "Access Blocked by Admin",
         description: `Access blocked: ${reason}`,
         status: "resolved",
@@ -275,17 +319,83 @@ router.post(
 router.post("/employee/lock", lockEmployee);
 router.post("/employee/terminate", terminateEmployee);
 
+router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const { sessionId = "", itsScore, action = "threat.detected" } = req.body || {};
+    const Employee = await waitForEmployeeModel();
+    const employee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        error: "Employee not found",
+      });
+    }
+
+    const numericScore = Number(
+      itsScore ?? employee?.itsScore?.current ?? employee?.currentITSScore ?? 0,
+    );
+    await inngest.send({
+      name: "admin/threat.detected",
+      data: {
+        employeeId,
+        sessionId,
+        itsScore: Number.isFinite(numericScore) ? numericScore : 0,
+        action,
+        triggeredBy: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+        workspaceId: employee.workspaceId?.toString?.() || String(employee.workspaceId || ""),
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: "Threat workflow triggered",
+      employeeId,
+      sessionId,
+    });
+  } catch (error) {
+    console.error("[AdminActions] threat workflow trigger failed:", error.message);
+    return res.status(500).json({
+      success: false,
+      error: error.message,
+    });
+  }
+});
+
 router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, async (req, res) => {
   try {
     const { employeeId } = req.params;
     const reason = req.body?.reason || "Admin initiated lock screen request";
+    const Employee = await waitForEmployeeModel();
+    const employee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        error: "Employee not found",
+      });
+    }
     const agentUrl = await getAgentUrl(employeeId);
 
     console.log(`[AdminActions] Sending lock to ${agentUrl}`);
     const response = await axios.post(
       `${agentUrl}/action/lock`,
       { employeeId, initiatedBy: req.admin?.email },
-      { timeout: AGENT_TIMEOUT }
+      {
+        timeout: AGENT_TIMEOUT,
+        headers: {
+          "X-Agent-Secret": AGENT_SECRET,
+        },
+      }
     );
 
     await logAdminAction({
@@ -322,6 +432,18 @@ router.post(
       const { employeeId } = req.params;
       const { reason = "Security protocol", delay = 30 } = req.body;
       const adminId = req.admin._id;
+      const Employee = await waitForEmployeeModel();
+      const employee = await ensureEmployeeWorkspaceAccess(
+        Employee,
+        employeeId,
+        req.allowedWorkspaceIds,
+      );
+      if (!employee) {
+        return res.status(404).json({
+          success: false,
+          error: "Employee not found",
+        });
+      }
       const agentUrl = await getAgentUrl(employeeId);
 
       const alert = new SystemAlert({
@@ -329,6 +451,7 @@ router.post(
         severity: "critical",
         category: "system-breach",
         employeeId,
+        workspaceId: employee.workspaceId,
         title: "System Shutdown by Admin",
         description: `System shutdown initiated: ${reason}`,
         status: "resolved",
@@ -350,7 +473,12 @@ router.post(
           delay,
           initiatedBy: req.admin?.email,
         },
-        { timeout: AGENT_TIMEOUT }
+        {
+          timeout: AGENT_TIMEOUT,
+          headers: {
+            "X-Agent-Secret": AGENT_SECRET,
+          },
+        }
       );
 
       await logAdminAction({

@@ -8,6 +8,11 @@ const threatAnalyticsSchema = new Schema(
       required: true,
       index: true,
     },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      index: true,
+    },
 
     // Analytics time window
     analysisWindow: {

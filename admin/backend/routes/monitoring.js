@@ -1,10 +1,17 @@
 import express from "express";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { workspaceScope } from "../middleware/workspaceScope.js";
 import ThreatAnalytics from "../models/ThreatAnalytics.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import ActivityEvent from "../models/ActivityEvent.js";
+import {
+  buildWorkspaceMatch,
+  getAllowedEmployeeIds,
+  toWorkspaceObjectIds,
+} from "../services/workspaceQueries.js";
 
 const router = express.Router();
+router.use(adminAuthMiddleware, workspaceScope);
 
 // LAZY INITIALIZATION - Don't create DataSync at import time
 let dataSyncService = null;
@@ -91,14 +98,17 @@ router.get("/dashboard", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       syncService.employeeModels.FullTrackingParameters;
     const Session = syncService.employeeModels.Session;
+    const allowedWorkspaceFilter = buildWorkspaceMatch(req.allowedWorkspaceIds);
 
     // Get all active employees with enhanced data
-    const employees = await Employee.find({ isActive: true })
+    const employees = await Employee.find({ isActive: true, ...allowedWorkspaceFilter })
       .select("-password")
       .sort({ lastActivity: -1 })
       .limit(50);
+    const allowedEmployeeIds = employees.map((employee) => employee.employeeId);
     // Get active sessions
     const activeSessions = await Session.find({
+      employeeId: { $in: allowedEmployeeIds },
       status: "active",
       lastHeartbeat: { $gte: new Date(Date.now() - 15 * 60 * 1000) }, // Last 15 minutes
     }).populate("employeeId", "name department");
@@ -106,6 +116,7 @@ router.get("/dashboard", adminAuthMiddleware, async (req, res) => {
     // Get recent tracking data (last 24 hours)
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const recentActivity = await FullTrackingParameters.find({
+      employeeId: { $in: allowedEmployeeIds },
       timestamp: { $gte: yesterday },
     })
       .select(
@@ -115,18 +126,21 @@ router.get("/dashboard", adminAuthMiddleware, async (req, res) => {
       .limit(100);
     // Get system alerts with priority filtering
     const alerts = await SystemAlert.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       detectedAt: { $gte: yesterday },
     })
       .sort({ detectedAt: -1 })
       .limit(50);
     // Get threat analytics with enhanced metrics
     const analytics = await ThreatAnalytics.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       processedAt: { $gte: yesterday },
     })
       .sort({ processedAt: -1 })
       .limit(20);
 
     const recentVisionEvents = await ActivityEvent.find({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
       timestamp: { $gte: yesterday },
     })
       .sort({ timestamp: -1 })
@@ -294,6 +308,12 @@ router.get("/system-health", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       syncService.employeeModels.FullTrackingParameters;
     const Session = syncService.employeeModels.Session;
+    const allowedWorkspaceFilter = buildWorkspaceMatch(req.allowedWorkspaceIds);
+    const allowedEmployeeIds = await getAllowedEmployeeIds(
+      Employee,
+      req.allowedWorkspaceIds,
+      { isActive: true },
+    );
 
     // Check database connections and counts
     const [
@@ -306,23 +326,30 @@ router.get("/system-health", adminAuthMiddleware, async (req, res) => {
       analyticsCount,
       newAlertsCount,
     ] = await Promise.all([
-      Employee.countDocuments(),
-      Employee.countDocuments({ isActive: true }),
-      FullTrackingParameters.countDocuments(),
-      Session.countDocuments(),
-      Session.countDocuments({ status: "active" }),
-      SystemAlert.countDocuments(),
-      ThreatAnalytics.countDocuments(),
-      SystemAlert.countDocuments({ status: "new" }),
+      Employee.countDocuments(allowedWorkspaceFilter),
+      Employee.countDocuments({ isActive: true, ...allowedWorkspaceFilter }),
+      FullTrackingParameters.countDocuments({ employeeId: { $in: allowedEmployeeIds } }),
+      Session.countDocuments({ employeeId: { $in: allowedEmployeeIds } }),
+      Session.countDocuments({ status: "active", employeeId: { $in: allowedEmployeeIds } }),
+      SystemAlert.countDocuments({ workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) } }),
+      ThreatAnalytics.countDocuments({ workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) } }),
+      SystemAlert.countDocuments({
+        status: "new",
+        workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+      }),
     ]);
 
     // Get latest sync time
-    const latestAnalytics = await ThreatAnalytics.findOne().sort({
+    const latestAnalytics = await ThreatAnalytics.findOne({
+      workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+    }).sort({
       processedAt: -1,
     });
 
     // Get latest tracking data
-    const latestTracking = await FullTrackingParameters.findOne().sort({
+    const latestTracking = await FullTrackingParameters.findOne({
+      employeeId: { $in: allowedEmployeeIds },
+    }).sort({
       timestamp: -1,
     });
 
@@ -411,6 +438,10 @@ router.get("/active-sessions", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       syncService.employeeModels.FullTrackingParameters;
     const Session = syncService.employeeModels.Session;
+    const allowedEmployeeIds = await getAllowedEmployeeIds(
+      Employee,
+      req.allowedWorkspaceIds,
+    );
 
     // Get sessions with recent activity (configurable threshold)
     const { threshold = 15 } = req.query; // minutes
@@ -418,6 +449,7 @@ router.get("/active-sessions", adminAuthMiddleware, async (req, res) => {
 
     // Method 1: Get from Session collection if available
     const sessionsFromDB = await Session.find({
+      employeeId: { $in: allowedEmployeeIds },
       status: "active",
       lastHeartbeat: { $gte: thresholdTime },
     }).populate("employeeId", "name department position");
@@ -426,6 +458,7 @@ router.get("/active-sessions", adminAuthMiddleware, async (req, res) => {
     const sessionsFromTracking = await FullTrackingParameters.aggregate([
       {
         $match: {
+          employeeId: { $in: allowedEmployeeIds },
           timestamp: { $gte: thresholdTime },
         },
       },
@@ -579,12 +612,12 @@ router.get("/high-risk", adminAuthMiddleware, async (req, res) => {
     const Employee = syncService.employeeModels.Employee;
     const FullTrackingParameters =
       syncService.employeeModels.FullTrackingParameters;
-
-    // Build query filters
     const filters = {
       "itsScore.current": { $gte: parseFloat(threshold) },
+      ...buildWorkspaceMatch(req.allowedWorkspaceIds),
     };
 
+    // Build query filters
     if (!includeInactive) {
       filters.isActive = true;
     }
@@ -690,6 +723,11 @@ router.get("/realtime-stats", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       syncService.employeeModels.FullTrackingParameters;
     const Session = syncService.employeeModels.Session;
+    const allowedWorkspaceFilter = buildWorkspaceMatch(req.allowedWorkspaceIds);
+    const allowedEmployeeIds = await getAllowedEmployeeIds(
+      Employee,
+      req.allowedWorkspaceIds,
+    );
 
     const now = new Date();
     const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
@@ -706,20 +744,25 @@ router.get("/realtime-stats", adminAuthMiddleware, async (req, res) => {
       highRiskCount,
       avgITSScore,
     ] = await Promise.all([
-      Employee.countDocuments({ isActive: true }),
-      Employee.countDocuments({ status: "active" }),
-      Session.countDocuments({ status: "active" }),
-      Session.countDocuments({ startTime: { $gte: oneHourAgo } }),
+      Employee.countDocuments({ isActive: true, ...allowedWorkspaceFilter }),
+      Employee.countDocuments({ status: "active", ...allowedWorkspaceFilter }),
+      Session.countDocuments({ status: "active", employeeId: { $in: allowedEmployeeIds } }),
+      Session.countDocuments({ startTime: { $gte: oneHourAgo }, employeeId: { $in: allowedEmployeeIds } }),
       FullTrackingParameters.countDocuments({
+        employeeId: { $in: allowedEmployeeIds },
         timestamp: { $gte: oneHourAgo },
       }),
-      SystemAlert.countDocuments({ detectedAt: { $gte: oneHourAgo } }),
+      SystemAlert.countDocuments({
+        detectedAt: { $gte: oneHourAgo },
+        workspaceId: { $in: toWorkspaceObjectIds(req.allowedWorkspaceIds) },
+      }),
       Employee.countDocuments({
         "itsScore.current": { $gte: 0.7 },
         isActive: true,
+        ...allowedWorkspaceFilter,
       }),
       Employee.aggregate([
-        { $match: { isActive: true } },
+        { $match: { isActive: true, ...allowedWorkspaceFilter } },
         { $group: { _id: null, avgScore: { $avg: "$itsScore.current" } } },
       ]),
     ]);
@@ -772,7 +815,7 @@ router.get("/department-analytics", adminAuthMiddleware, async (req, res) => {
     const Employee = syncService.employeeModels.Employee;
 
     const departmentStats = await Employee.aggregate([
-      { $match: { isActive: true } },
+      { $match: { isActive: true, ...buildWorkspaceMatch(req.allowedWorkspaceIds) } },
       {
         $group: {
           _id: "$department",

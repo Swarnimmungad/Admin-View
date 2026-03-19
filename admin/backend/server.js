@@ -22,6 +22,12 @@ import auditRoutes from "./routes/audit.js";
 import sessionReplayRoutes from "./routes/sessionReplay.js";
 import aiAssistantRoutes from "./routes/aiAssistant.js";
 import employeeActionsRoutes from "./routes/employeeActions.js";
+import testRoutes from "./routes/test.js";
+import workspaceAccessRoutes from "./routes/workspaceAccess.js";
+import workspaceRoutes from "./routes/workspaces.js";
+import { serve } from "inngest/express";
+import { allFunctions, inngest } from "./inngest/functions.js";
+import { runExpiredAccessCleanup } from "./jobs/expiredAccessCleanup.js";
 
 // Import Services
 import SchedulerService from "./services/Scheduler.js";
@@ -300,10 +306,16 @@ app.use("/api/config", configRoutes);
 app.use("/api/evidence", evidenceRoutes);
 app.use("/api/metrics", metricsRoutes);
 app.use("/api/audit", auditRoutes);
+app.use("/api/admin/audit-trail", auditRoutes);
 app.use("/api/session-replay", sessionReplayRoutes);
 app.use("/api/ai-assistant", aiAssistantRoutes);
 app.use("/api/employee-actions", employeeActionsRoutes);
 app.use("/api/admin/actions", employeeActionsRoutes);
+app.use("/api/admin/test", testRoutes);
+app.use("/api/admin", employeeActionsRoutes);
+app.use("/api/inngest", serve({ client: inngest, functions: allFunctions }));
+app.use(workspaceAccessRoutes);
+app.use(workspaceRoutes);
 
 // Format uptime helper
 function formatUptime(uptime) {
@@ -661,6 +673,20 @@ const startServer = async () => {
     await connectToMongoDB();
 
     await seedService.ensureDefaults();
+    if (process.env.NODE_ENV !== "production") {
+      await seedService.seedTestAdmins().catch((error) => {
+        console.error("[SeedTestAdmins] Failed:", error.message);
+      });
+    }
+    await runExpiredAccessCleanup().catch((error) => {
+      console.error("[WorkspaceCleanup] Startup failed:", error.message);
+    });
+
+    setInterval(() => {
+      runExpiredAccessCleanup().catch((error) => {
+        console.error("[WorkspaceCleanup] Failed:", error.message);
+      });
+    }, 15 * 60 * 1000);
 
     retentionService.start();
     monitoringJobs.start();

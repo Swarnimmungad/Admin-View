@@ -39,7 +39,9 @@ async function main() {
       })
     : 0;
   console.log(
-    `SEED CHECK: Test employees  count=${employeeCount}     workspaceId=${alphaWorkspace?.name || "N/A"}`,
+    `SEED CHECK: Test employees  count=${employeeCount}     workspaceId=${
+      alphaWorkspace ? "AlphaWorkspace" : "N/A"
+    }`,
   );
   console.log("CREDENTIALS FILE: scripts/testCredentials.mjs  exists=YES");
   console.log("ENV DEPENDENCY: ADMIN_EMAIL / ADMIN_PASSWORD  removed=YES");

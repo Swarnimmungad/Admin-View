@@ -154,7 +154,7 @@ router.post("/login", authLimit, async (req, res) => {
       email: email.toLowerCase(),
     });
 
-    if (!admin || !admin.isActive) {
+    if (!admin || !admin.isActive || admin.status !== "active") {
       return res.status(401).json({
         success: false,
         message: "Invalid credentials",
@@ -232,7 +232,7 @@ router.get("/verify", async (req, res) => {
       "-password"
     );
 
-    if (!admin || !admin.isActive) {
+    if (!admin || !admin.isActive || admin.status !== "active") {
       return res.status(401).json({
         success: false,
         message: "Invalid token",
@@ -273,7 +273,7 @@ router.post("/refresh", async (req, res) => {
 
     const admin = await AdminUser.findById(decoded.id || decoded.adminId);
 
-    if (!admin || !admin.isActive) {
+    if (!admin || !admin.isActive || admin.status !== "active") {
       return res.status(401).json({
         success: false,
         message: "Invalid refresh token or account disabled",

@@ -33,6 +33,11 @@ const systemAlertsSchema = new Schema(
       type: String,
       required: true,
     },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      index: true,
+    },
 
     employeeName: String,
     department: String,

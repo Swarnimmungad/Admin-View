@@ -1,12 +1,18 @@
 import express from "express";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
+import { workspaceScope } from "../middleware/workspaceScope.js";
 import DataSyncService from "../services/DataSync.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
+import {
+  buildWorkspaceMatch,
+  ensureEmployeeWorkspaceAccess,
+} from "../services/workspaceQueries.js";
 
 const router = express.Router();
 const dataSyncService = new DataSyncService();
+router.use(adminAuthMiddleware, workspaceScope);
 
 // Wait for DataSync to be ready
 const waitForDataSync = () => {
@@ -36,7 +42,10 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     const Session = dataSyncService.employeeModels.Session;
 
     // Build query filters
-    const filters = { isActive: true };
+    const filters = {
+      isActive: true,
+      ...buildWorkspaceMatch(req.allowedWorkspaceIds),
+    };
 
     if (search) {
       filters.$or = [
@@ -110,7 +119,11 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       dataSyncService.employeeModels.FullTrackingParameters;
 
-    const employee = await Employee.findOne({ employeeId }).select("-password");
+    const employee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
 
     if (!employee) {
       return res.status(404).json({
@@ -204,6 +217,18 @@ router.get(
       await waitForDataSync();
       const FullTrackingParameters =
         dataSyncService.employeeModels.FullTrackingParameters;
+
+      const allowedEmployee = await ensureEmployeeWorkspaceAccess(
+        dataSyncService.employeeModels.Employee,
+        employeeId,
+        req.allowedWorkspaceIds,
+      );
+      if (!allowedEmployee) {
+        return res.status(404).json({
+          success: false,
+          message: "Employee not found",
+        });
+      }
 
       // Build query filters
       const filters = { employeeId };
@@ -299,6 +324,20 @@ router.get(
       const pageNum = Math.max(1, parseInt(page, 10) || 1);
       const skip = (pageNum - 1) * limitNum;
 
+      await waitForDataSync();
+      const Employee = dataSyncService.employeeModels.Employee;
+      const allowedEmployee = await ensureEmployeeWorkspaceAccess(
+        Employee,
+        employeeId,
+        req.allowedWorkspaceIds,
+      );
+      if (!allowedEmployee) {
+        return res.status(404).json({
+          success: false,
+          message: "Employee not found",
+        });
+      }
+
       const filters = {
         user_id: employeeId,
       };
@@ -383,7 +422,20 @@ router.get("/:employeeId/sessions", adminAuthMiddleware, async (req, res) => {
     const { limit = 20, status = "", timeRange = "7d" } = req.query;
 
     await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
     const Session = dataSyncService.employeeModels.Session;
+
+    const allowedEmployee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
+    if (!allowedEmployee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
 
     // Build query filters
     const filters = { employeeId };
@@ -435,6 +487,20 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
     const { employeeId } = req.params;
     const { limit = 50 } = req.query;
     const limitNum = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+    const allowedEmployee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
+    if (!allowedEmployee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
 
     const events = await Event.find({
       user_id: employeeId,
@@ -518,7 +584,10 @@ router.put("/:employeeId/settings", adminAuthMiddleware, async (req, res) => {
     });
 
     const employee = await Employee.findOneAndUpdate(
-      { employeeId },
+      {
+        employeeId,
+        ...buildWorkspaceMatch(req.allowedWorkspaceIds),
+      },
       { $set: updateData },
       { new: true }
     ).select("-password");
@@ -550,7 +619,21 @@ router.get("/:employeeId/alerts", adminAuthMiddleware, async (req, res) => {
     const { employeeId } = req.params;
     const { limit = 20, status = "", severity = "" } = req.query;
 
-    const filters = { employeeId };
+    await waitForDataSync();
+    const Employee = dataSyncService.employeeModels.Employee;
+    const allowedEmployee = await ensureEmployeeWorkspaceAccess(
+      Employee,
+      employeeId,
+      req.allowedWorkspaceIds,
+    );
+    if (!allowedEmployee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+
+    const filters = { employeeId, workspaceId: allowedEmployee.workspaceId };
 
     if (status) {
       filters.status = status;
@@ -590,7 +673,10 @@ router.post("/:employeeId/block", adminAuthMiddleware, async (req, res) => {
 
     // Update employee status
     const employee = await Employee.findOneAndUpdate(
-      { employeeId },
+      {
+        employeeId,
+        ...buildWorkspaceMatch(req.allowedWorkspaceIds),
+      },
       {
         status: "blocked",
         blockedAt: new Date(),
@@ -660,7 +746,10 @@ router.post("/:employeeId/unblock", adminAuthMiddleware, async (req, res) => {
     const Employee = dataSyncService.employeeModels.Employee;
 
     const employee = await Employee.findOneAndUpdate(
-      { employeeId },
+      {
+        employeeId,
+        ...buildWorkspaceMatch(req.allowedWorkspaceIds),
+      },
       {
         status: "active",
         $unset: {
