@@ -72,6 +72,15 @@ const adminUserSchema = new Schema(
         ],
       },
     ],
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+    },
+    status: {
+      type: String,
+      enum: ["active", "inactive", "suspended"],
+      default: "active",
+    },
     lastLogin: Date,
     isActive: {
       type: Boolean,
