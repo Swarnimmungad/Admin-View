@@ -4,6 +4,10 @@
   "scripts": {
     "guard:styles": "node scripts/style-guard.js",
     "validate:env": "node scripts/validate-env.js",
+    "validate:ml": "python scripts/ml_claim_validation.py",
+    "validate:playbook": "node scripts/playbook_validation.mjs",
+    "validate:report": "node scripts/generate_validation_report.mjs",
+    "validate:all": "npm run validate:ml && npm run validate:playbook && npm run validate:report",
     "kafka:up": "docker compose up -d",
     "ml:dev": "python backend/ml_model_server/ml_model_server.py",
     "predev:apps": "kill-port 5000 5001 8000 8080 8081",
