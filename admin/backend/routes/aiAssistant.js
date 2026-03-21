@@ -3,8 +3,10 @@ import Groq from "groq-sdk";
 import mongoose from "mongoose";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { logger } from "../utils/logger.js";
+import DataSyncService from "../services/DataSync.js";
 
 const router = express.Router();
+const dataSyncService = new DataSyncService();
 const getGroqClient = () =>
   new Groq({
     apiKey: process.env.GROQ_API_KEY,
@@ -18,9 +20,22 @@ const normalizeMessages = (messages) =>
       content: String(m.content || ""),
     }));
 
+const waitForEmployeeModels = async () => {
+  while (!dataSyncService.employeeModels.Employee) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return dataSyncService.employeeModels;
+};
+
 router.post("/chat", adminAuthMiddleware, async (req, res) => {
   try {
-    const incomingMessages = normalizeMessages(req.body?.messages);
+    const fallbackMessage =
+      typeof req.body?.message === "string" && req.body.message.trim()
+        ? [{ role: "user", content: req.body.message.trim() }]
+        : [];
+    const incomingMessages = normalizeMessages(req.body?.messages).length
+      ? normalizeMessages(req.body?.messages)
+      : fallbackMessage;
     const contextEmployeeId = req.body?.contextEmployeeId;
     const adminEmail = req.admin?.email || "unknown-admin";
     const threshold = Number.parseFloat(process.env.ITS_THRESHOLD ?? "0.7");
@@ -40,14 +55,16 @@ router.post("/chat", adminAuthMiddleware, async (req, res) => {
       });
     }
 
+    const employeeModels = await waitForEmployeeModels();
+    const EmployeeModel = employeeModels.Employee;
+
     const [employees, recentAlerts, recentForecasts, recentClusters, recentDrift, workflowContext] =
       await Promise.all([
-        db
-          .collection("employees")
-          .find({})
-          .project({ employeeId: 1, name: 1, itsScore: 1 })
+        EmployeeModel.find({})
+          .select("employeeId name email itsScore riskLevel status")
+          .sort({ "itsScore.current": -1, lastActivity: -1 })
           .limit(20)
-          .toArray(),
+          .lean(),
         db.collection("admin_notifications").find({ read: false }).sort({ createdAt: -1 }).limit(10).toArray(),
         db
           .collection("admin_notifications")
@@ -123,6 +140,7 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
 
     return res.json({
       success: true,
+      reply,
       message: reply,
     });
   } catch (error) {

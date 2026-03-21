@@ -61,6 +61,8 @@ SPOOL_FILE = Path(os.getenv("AGENT_SPOOL_FILE", "backend/agent/telemetry_spool.j
 CONFIG_FILE = Path(os.getenv("AGENT_SECURITY_CONFIG", "backend/agent/security_config.json"))
 TOKEN_CACHE_FILE = Path(os.getenv("AGENT_TOKEN_CACHE_FILE", "backend/agent/agent_token_cache.json"))
 CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
+CONTROL_BIND_HOST = os.getenv("AGENT_BIND_HOST", "0.0.0.0")
+AGENT_SECRET = os.getenv("AGENT_SECRET", "adminview-agent-2026")
 CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
 CAMERA_IN_AGENT = os.getenv("CAMERA_IN_AGENT", "false").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
@@ -447,6 +449,28 @@ class TelemetryClient:
         }
         capability_payload = capabilities or {}
         feature_vector = self.build_feature_vector(events, aggregates, capability_payload)
+        metrics = {
+            "keystrokes_per_min": float(feature_vector[0] if len(feature_vector) > 0 else 0),
+            "typing_speed_wpm": float(feature_vector[1] if len(feature_vector) > 1 else 0),
+            "backspace_ratio": float(feature_vector[2] if len(feature_vector) > 2 else 0),
+            "special_key_rate": float(feature_vector[3] if len(feature_vector) > 3 else 0),
+            "paste_event_count": float(feature_vector[4] if len(feature_vector) > 4 else 0),
+            "app_switch_freq": float(feature_vector[5] if len(feature_vector) > 5 else 0),
+            "terminal_open_flag": float(feature_vector[6] if len(feature_vector) > 6 else 0),
+            "usb_insert_events": float(feature_vector[7] if len(feature_vector) > 7 else 0),
+            "clipboard_copy_count": float(feature_vector[8] if len(feature_vector) > 8 else 0),
+            "browser_tab_changes": float(feature_vector[9] if len(feature_vector) > 9 else 0),
+            "idle_time_ratio": float(feature_vector[10] if len(feature_vector) > 10 else 0),
+            "after_hours_login": float(feature_vector[11] if len(feature_vector) > 11 else 0),
+            "session_duration_min": float(feature_vector[12] if len(feature_vector) > 12 else 0),
+            "login_frequency": float(feature_vector[13] if len(feature_vector) > 13 else 0),
+            "weekend_flag": float(feature_vector[14] if len(feature_vector) > 14 else 0),
+            "screen_risk_score": float(feature_vector[15] if len(feature_vector) > 15 else 0),
+            "mood_stress_score": float(feature_vector[16] if len(feature_vector) > 16 else 0),
+            "screen_share_flag": float(feature_vector[17] if len(feature_vector) > 17 else 0),
+            "window_focus_time": float(feature_vector[18] if len(feature_vector) > 18 else 0),
+            "screenshot_event_count": float(feature_vector[19] if len(feature_vector) > 19 else 0),
+        }
         payload = {
             "sessionId": session_id,
             "deviceId": self.auth.get_device_id(),
@@ -455,6 +479,7 @@ class TelemetryClient:
             "events": events,
             "capabilities": capability_payload,
             "aggregates": aggregates,
+            "metrics": metrics,
             "features": feature_vector,
             "feature_names": [
                 "keystrokes_per_min",
@@ -487,8 +512,13 @@ class TelemetryClient:
             if not self.auth.login_if_needed():
                 self._spool(events)
                 return
+            print(
+                f"[Agent] Sending behavioral data - "
+                f"terminal={metrics['terminal_open_flag']} "
+                f"clipboard={metrics['clipboard_copy_count']}"
+            )
             resp = requests.post(
-                f"{API_BASE}/agent/telemetry",
+                f"{API_BASE}/tracking/submit",
                 headers=self.headers(),
                 data=json.dumps(payload),
                 timeout=8,
@@ -499,6 +529,13 @@ class TelemetryClient:
                 return
             if resp.status_code >= 300:
                 self._spool(events)
+                return
+            response_data = {}
+            try:
+                response_data = resp.json()
+            except Exception:
+                response_data = {}
+            print(f"[Agent] Data queued - eventId={response_data.get('eventId')}")
         except Exception:
             self._spool(events)
 
@@ -1114,27 +1151,45 @@ class DesktopSecurityAgent:
         agent = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            def _finish_json(
+                self,
+                status_code: int,
+                payload: Dict[str, Any],
+            ) -> None:
+                body = json.dumps(payload).encode("utf-8")
+                try:
+                    self.send_response(status_code)
+                    self._cors()
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    return
+
             def _cors(self) -> None:
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
             def do_OPTIONS(self) -> None:
-                self.send_response(204)
-                self._cors()
-                self.end_headers()
+                try:
+                    self.send_response(204)
+                    self._cors()
+                    self.end_headers()
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    return
 
             def do_GET(self) -> None:  # noqa: N802
                 parsed = urllib.parse.urlparse(self.path)
                 if parsed.path != "/status":
-                    self.send_response(404)
-                    self._cors()
-                    self.end_headers()
+                    self._finish_json(404, {"error": "Not found"})
                     return
                 camera_cap = agent.camera.capabilities()
                 if not CAMERA_IN_AGENT:
                     camera_cap["camera_enabled"] = False
-                body = json.dumps(
+                self._finish_json(
+                    200,
                     {
                         "success": True,
                         "running": agent.running,
@@ -1158,13 +1213,8 @@ class DesktopSecurityAgent:
                             "camera_allowed": agent.policy.camera_allowed,
                             "screen_allowed": agent.policy.screen_allowed,
                         },
-                    }
-                ).encode("utf-8")
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(body)
+                    },
+                )
 
             def do_POST(self) -> None:  # noqa: N802
                 parsed = urllib.parse.urlparse(self.path)
@@ -1176,20 +1226,14 @@ class DesktopSecurityAgent:
                     "/action/shutdown",
                     "/action/alert",
                 ):
-                    self.send_response(404)
-                    self._cors()
-                    self.end_headers()
+                    self._finish_json(404, {"error": "Not found"})
                     return
                 try:
                     if parsed.path == "/stop":
                         agent.capture_active = False
                         agent.camera.stop()
                         auth.invalidate()
-                        self.send_response(200)
-                        self._cors()
-                        self.send_header("Content-Type", "application/json")
-                        self.end_headers()
-                        self.wfile.write(b'{"success":true,"state":"stopped"}')
+                        self._finish_json(200, {"success": True, "state": "stopped"})
                         return
 
                     if parsed.path.startswith("/action/"):
@@ -1197,12 +1241,12 @@ class DesktopSecurityAgent:
                         body = self.rfile.read(length) if length > 0 else b"{}"
                         payload = json.loads(body.decode("utf-8", errors="ignore"))
                         action = parsed.path.split("/")[-1]
+                        if action in ("lock", "shutdown"):
+                            if self.headers.get("X-Agent-Secret") != AGENT_SECRET:
+                                self._finish_json(401, {"error": "Unauthorized"})
+                                return
                         result = agent.perform_action(action, payload)
-                        self.send_response(200)
-                        self._cors()
-                        self.send_header("Content-Type", "application/json")
-                        self.end_headers()
-                        self.wfile.write(json.dumps(result).encode("utf-8"))
+                        self._finish_json(200, result)
                         return
 
                     length = int(self.headers.get("Content-Length", "0"))
@@ -1213,17 +1257,13 @@ class DesktopSecurityAgent:
                     expires_in_sec = int(payload.get("expires_in_sec") or 900)
                     start_device_id = payload.get("deviceId") or payload.get("device_id") or ""
                     if not token:
-                        self.send_response(400)
-                        self._cors()
-                        self.end_headers()
-                        self.wfile.write(b'{\"success\":false,\"message\":\"token required\"}')
+                        self._finish_json(400, {"success": False, "message": "token required"})
                         return
                     if auth.get_token() == token and agent.capture_active:
-                        self.send_response(200)
-                        self._cors()
-                        self.send_header("Content-Type", "application/json")
-                        self.end_headers()
-                        self.wfile.write(b'{\"success\":true,\"state\":\"started\",\"duplicate\":true}')
+                        self._finish_json(
+                            200,
+                            {"success": True, "state": "started", "duplicate": True},
+                        )
                         return
                     if start_device_id:
                         auth.set_device_id(start_device_id)
@@ -1242,20 +1282,14 @@ class DesktopSecurityAgent:
                         agent.capture_active = False
                     if CAMERA_IN_AGENT and agent.policy.consent_active and agent.policy.camera_allowed:
                         agent.camera.start()
-                    self.send_response(200)
-                    self._cors()
-                    self.send_header("Content-Type", "application/json")
-                    self.end_headers()
-                    self.wfile.write(b'{\"success\":true,\"state\":\"started\"}')
-                except Exception:
-                    self.send_response(500)
-                    self._cors()
-                    self.end_headers()
+                    self._finish_json(200, {"success": True, "state": "started"})
+                except Exception as exc:
+                    self._finish_json(500, {"success": False, "error": str(exc)})
 
             def log_message(self, _format: str, *_args: Any) -> None:
                 return
 
-        self._bootstrap_server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self._bootstrap_server = http.server.ThreadingHTTPServer((CONTROL_BIND_HOST, port), Handler)
         self._bootstrap_thread = threading.Thread(
             target=self._bootstrap_server.serve_forever,
             daemon=True,

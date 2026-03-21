@@ -232,12 +232,17 @@ export const adminApi = {
     )
   },
 
-  aiAssistantChat(payload: { message: string; context?: string }) {
+  aiAssistantChat(payload: { message: string; context?: string; contextEmployeeId?: string }) {
     return adminRequest<{ success?: boolean; reply?: string; message?: string; content?: string }>(
       '/ai-assistant/chat',
       {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          message: payload.message,
+          context: payload.context,
+          contextEmployeeId: payload.contextEmployeeId,
+          messages: [{ role: 'user', content: payload.message }],
+        }),
       }
     )
   },

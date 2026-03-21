@@ -35,6 +35,18 @@ const scoreValueClass = (score: number) => {
   return 'text-[#1a9e6e]'
 }
 
+const scoreBadgeClass = (score: number) => {
+  if (score >= 0.7) return 'border-red-500/30 bg-red-500/20 text-red-400'
+  if (score >= 0.3) return 'border-amber-500/30 bg-amber-500/20 text-amber-400'
+  return 'border-green-500/30 bg-green-500/20 text-green-400'
+}
+
+const scoreBadgeLabel = (score: number) => {
+  if (score >= 0.7) return 'BREACH'
+  if (score >= 0.3) return 'ELEVATED'
+  return 'SAFE'
+}
+
 const scoreRiskLevel = (score: number): RiskLevel => {
   if (score > 0.85) return 'critical'
   if (score > 0.7) return 'high'
@@ -537,7 +549,7 @@ export default function EmployeeDetailPage() {
             Back
           </Button>
           <h1 className="text-3xl font-bold text-foreground">
-            Employee Detail {employee ? `• ${employee.employeeId}` : ''}
+            {employee?.employeeId || employeeId}
           </h1>
         </div>
 
@@ -953,7 +965,7 @@ export default function EmployeeDetailPage() {
                 <div className="mt-4 overflow-hidden rounded-xl border border-white/10 bg-[#12121f]">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-[#1e1e32] text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">
+                      <thead className="bg-[#1a1a26] text-[11px] uppercase tracking-[0.08em] text-white/40">
                         <tr>
                           <th className="px-4 py-3 text-left">Time</th>
                           <th className="px-4 py-3 text-left">ITS</th>
@@ -966,10 +978,19 @@ export default function EmployeeDetailPage() {
                         {historyRows.map((item, index) => {
                           const itsScore = Number(item?.itsScore?.value || 0)
                           return (
-                            <tr key={item._id || `${item.timestamp}-${index}`} className={index % 2 === 0 ? 'bg-transparent' : 'bg-white/[0.02]'}>
+                            <tr
+                              key={item._id || `${item.timestamp}-${index}`}
+                              className={`transition-colors hover:bg-white/[0.04] ${index % 2 === 0 ? 'bg-[#1a1a26]' : 'bg-white/[0.02]'}`}
+                            >
                               <td className="border-t border-white/5 px-4 py-3 text-white">{formatDateTime(item.timestamp)}</td>
-                              <td className={`border-t border-white/5 px-4 py-3 font-semibold ${scoreValueClass(itsScore)}`}>
-                                {Math.round(itsScore * 100)}%
+                              <td className="border-t border-white/5 px-4 py-3">
+                                <span
+                                  className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${scoreBadgeClass(
+                                    itsScore
+                                  )}`}
+                                >
+                                  {scoreBadgeLabel(itsScore)} {itsScore.toFixed(3)}
+                                </span>
                               </td>
                               <td className="border-t border-white/5 px-4 py-3 text-white">
                                 {Math.round(Number(item?.keystrokeDynamics?.typingSpeed || 0))}
