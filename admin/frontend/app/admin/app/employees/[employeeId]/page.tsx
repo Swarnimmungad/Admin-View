@@ -505,7 +505,14 @@ export default function EmployeeDetailPage() {
       const res = await adminApi.adminAction(action, employeeId, payload)
 
       if (res.success) {
-        showActionFeedback('success', res.message || getSuccessMessage(action))
+        const resultPayload = res.result as Record<string, unknown> | undefined
+        const isDryRun = Boolean(resultPayload?.dryRun)
+        showActionFeedback(
+          isDryRun ? 'warning' : 'success',
+          isDryRun
+            ? `⚠️ ${res.message || 'Action acknowledged in development mode only'}`
+            : res.message || getSuccessMessage(action)
+        )
         if (action === 'alert') setAlertMessage('')
         return
       }

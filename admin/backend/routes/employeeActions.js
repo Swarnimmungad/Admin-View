@@ -23,6 +23,13 @@ const AGENT_SECRET =
   process.env.AGENT_SECRET || "adminview-agent-2026";
 router.use(adminAuthMiddleware, workspaceScope);
 
+const normalizeAlertSeverity = (severity) => {
+  const value = String(severity || "medium").toLowerCase();
+  if (value === "warning") return "medium";
+  if (["low", "medium", "high", "critical"].includes(value)) return value;
+  return "medium";
+};
+
 const waitForEmployeeModel = async () => {
   while (!dataSyncService.employeeModels.Employee) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -143,6 +150,7 @@ const sendAlertHandler = async (req, res) => {
   try {
     const { employeeId } = req.params;
     const { message, severity = "warning" } = req.body;
+    const normalizedSeverity = normalizeAlertSeverity(severity);
     const adminId = req.admin._id;
     const db = mongoose.connection.db;
     const Employee = await waitForEmployeeModel();
@@ -174,7 +182,7 @@ const sendAlertHandler = async (req, res) => {
 
     const alert = new SystemAlert({
       alertId: `ADMIN-${Date.now()}`,
-      severity,
+      severity: normalizedSeverity,
       category: "suspicious-activity",
       employeeId,
       workspaceId: employee.workspaceId,
@@ -194,7 +202,7 @@ const sendAlertHandler = async (req, res) => {
       employeeId,
       workspaceId: employee.workspaceId,
       message: message.trim(),
-      severity,
+      severity: normalizedSeverity,
       sentBy: req.admin?.email || "admin",
       sentAt: new Date(),
       read: false,
@@ -211,7 +219,7 @@ const sendAlertHandler = async (req, res) => {
         {
           employeeId,
           message: message.trim(),
-          severity,
+          severity: normalizedSeverity,
           initiatedBy: req.admin?.email,
         },
         { timeout: 3000 }
@@ -229,7 +237,7 @@ const sendAlertHandler = async (req, res) => {
       reason: message.trim(),
       payload: {
         alertId: adminAlert._id.toString(),
-        severity,
+        severity: normalizedSeverity,
         agentResponse,
       },
     });
@@ -238,6 +246,7 @@ const sendAlertHandler = async (req, res) => {
       success: true,
       message: "Alert sent to employee",
       alertId: adminAlert._id.toString(),
+      severity: normalizedSeverity,
       result: agentResponse,
     });
   } catch (error) {
@@ -408,7 +417,9 @@ router.post("/lock/:employeeId", adminAuthMiddleware, enforceSensitiveAction, as
 
     return res.json({
       success: true,
-      message: "Lock command sent",
+      message: response.data?.dryRun
+        ? "Lock command acknowledged in development mode (agent dry run)"
+        : "Lock command sent",
       result: response.data,
     });
   } catch (error) {
@@ -494,7 +505,9 @@ router.post(
 
       res.json({
         success: true,
-        message: "Shutdown scheduled",
+        message: response.data?.dryRun
+          ? "Shutdown acknowledged in development mode (agent dry run)"
+          : "Shutdown scheduled",
         alertId: alert.alertId,
         result: response.data,
       });
