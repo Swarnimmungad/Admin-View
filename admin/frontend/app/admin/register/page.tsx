@@ -4,7 +4,6 @@ import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle, Lock, Mail, User } from 'lucide-react'
 import { adminApi } from '@/lib/api'
-import { MAIN_WEBSITE_URL } from '@/lib/urls'
 
 const DEPARTMENTS = [
   'IT Security',
@@ -50,9 +49,9 @@ export default function AdminRegisterPage() {
 
     const token =
       typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
-    if (token || isFromMain) return
-
-    window.location.assign(MAIN_WEBSITE_URL)
+    if (token) {
+      router('/admin/app/dashboard', { replace: true })
+    }
   }, [router])
 
   const toggleDepartment = (department: string) => {

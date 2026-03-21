@@ -4,7 +4,6 @@ import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, AlertCircle } from 'lucide-react'
 import { adminApi } from '@/lib/api'
-import { MAIN_WEBSITE_URL } from '@/lib/urls'
 
 const overlayClass =
   'min-h-screen bg-[#05070b] flex items-center justify-center p-4'
@@ -40,9 +39,9 @@ export default function LoginPage() {
 
     const token =
       typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
-    if (token || isFromMain) return
-
-    window.location.assign(MAIN_WEBSITE_URL)
+    if (token) {
+      router('/admin/app/dashboard', { replace: true })
+    }
   }, [router])
 
   const handleSubmit = async (e: React.FormEvent) => {

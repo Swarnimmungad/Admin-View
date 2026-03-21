@@ -119,7 +119,7 @@ export default function AdminProfilePage() {
   const handleLogout = () => {
     localStorage.removeItem('adminToken')
     localStorage.removeItem('adminUser')
-    window.location.assign('/admin/login')
+    window.location.assign('/admin/login?from=main')
   }
 
   return (

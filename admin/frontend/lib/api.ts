@@ -26,7 +26,7 @@ const handleUnauthorized = () => {
   authRedirectInProgress = true
   localStorage.removeItem('adminToken')
   localStorage.removeItem('adminUser')
-  window.location.replace('/admin/login')
+  window.location.replace('/admin/login?from=main')
 }
 
 async function adminRequest<T>(path: string, options: AdminRequestOptions = {}): Promise<T> {
@@ -140,6 +140,18 @@ export const adminApi = {
     return adminRequest<{ success: boolean; data: any }>('/monitoring/dashboard')
   },
 
+  systemHealth() {
+    return adminRequest<{
+      success: boolean
+      services: {
+        ml?: { online?: boolean }
+        employeeBackend?: { online?: boolean }
+        adminBackend?: { online?: boolean }
+        inngest?: { online?: boolean }
+      }
+    }>('/system/health')
+  },
+
   chartData(timeRange = 'daily', limit = 30) {
     return adminRequest<{ success: boolean; data: Array<{ time: string; threatScore: number; alerts: number; sessions?: number }> }>(
       `/analytics/chart-data?timeRange=${encodeURIComponent(timeRange)}&limit=${limit}`
@@ -186,9 +198,19 @@ export const adminApi = {
     })
   },
 
-  audit(params: { action?: string; actorId?: string; resourceType?: string; page?: number; limit?: number } = {}) {
+  audit(
+    params: {
+      action?: string
+      type?: string
+      actorId?: string
+      resourceType?: string
+      page?: number
+      limit?: number
+    } = {}
+  ) {
     const query = new URLSearchParams()
     if (params.action) query.set('action', params.action)
+    if (params.type) query.set('type', params.type)
     if (params.actorId) query.set('actorId', params.actorId)
     if (params.resourceType) query.set('resourceType', params.resourceType)
     if (params.page) query.set('page', String(params.page))
