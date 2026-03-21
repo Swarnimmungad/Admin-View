@@ -10,6 +10,8 @@
     "validate:workspace": "node scripts/test_workspace_access.mjs",
     "validate:ai-super-admin": "node scripts/test_ai_super_admin.mjs",
     "validate:report": "node scripts/generate_validation_report.mjs",
+    "smoke:test": "node scripts/smoke_test.mjs",
+    "test:ai-reasoning": "node scripts/test_ai_reasoning.mjs",
     "validate:all": "npm --prefix admin/backend run seed:test && npm run validate:ml && npm run validate:playbook && npm run validate:response-time && npm run validate:workspace && npm run validate:report",
     "kafka:up": "docker compose up -d",
     "ml:dev": "python backend/ml_model_server/ml_model_server.py",

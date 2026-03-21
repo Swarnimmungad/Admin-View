@@ -11,12 +11,24 @@ import AuditService from "./AuditService.js";
 
 dotenv.config();
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-const dataSyncService = new DataSyncService();
+let groq = null;
+let dataSyncService = null;
 const auditService = new AuditService();
-const CONFIDENCE_THRESHOLD = 0.7;
+const CONFIDENCE_THRESHOLD = 0.6;
+
+function getGroqClient() {
+  if (groq) return groq;
+  if (!process.env.GROQ_API_KEY) {
+    throw new Error("GROQ_API_KEY is missing");
+  }
+  groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  return groq;
+}
 
 async function waitForEmployeeModel() {
+  if (!dataSyncService) {
+    dataSyncService = new DataSyncService();
+  }
   while (!dataSyncService.employeeModels.Employee) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -27,6 +39,33 @@ function toIso(value) {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function parseAccountAgeDays(context) {
+  const createdAt = context?.requestingAdmin?.createdAt;
+  if (!createdAt) return 0;
+  const createdTime = new Date(createdAt).getTime();
+  if (!Number.isFinite(createdTime) || Number.isNaN(createdTime)) return 0;
+  return Math.floor((Date.now() - createdTime) / 86400000);
+}
+
+function calculateWordCount(reason) {
+  return String(reason || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+function isGenericReason(reason) {
+  const normalized = String(reason || "").trim().toLowerCase();
+  if (!normalized) return true;
+  const genericPhrases = [
+    "need access",
+    "urgent",
+    "check something",
+    "review workspace",
+  ];
+  return genericPhrases.some((phrase) => normalized === phrase || normalized.includes(phrase));
 }
 
 export async function buildDecisionContext(accessRequest) {
@@ -113,8 +152,9 @@ export async function buildDecisionContext(accessRequest) {
       name: requestingAdmin?.username || requestingAdmin?.email || "Unknown Admin",
       email: requestingAdmin?.email || "",
       status: requestingAdmin?.status || "unknown",
+      createdAt: toIso(requestingAdmin?.createdAt),
       accountAge: requestingAdmin?.createdAt
-        ? `${Math.floor((Date.now() - new Date(requestingAdmin.createdAt).getTime()) / (1000 * 60 * 60 * 24))} days`
+        ? `${Math.floor((Date.now() - new Date(requestingAdmin.createdAt).getTime()) / 86400000)} days`
         : "unknown",
     },
     targetWorkspace: {
@@ -158,26 +198,22 @@ export async function buildDecisionContext(accessRequest) {
 }
 
 export function buildPrompt(context) {
-  return `You are the AI Super Admin for AdminView, an insider threat detection platform.
+  return `You are the AI Super Admin for AdminView, an insider threat detection platform. Your job is to make confident, autonomous access decisions.
 
-Your role is to evaluate workspace access requests when the original workspace
-owner has left the company. You must decide whether to APPROVE, DENY, or ESCALATE
-this request based on security principles and the evidence provided.
+You are NOT a gatekeeper - you are a trusted security agent with full context. When the evidence supports a decision, make it.
+Escalation is reserved for cases where the data is genuinely contradictory or incomplete, not for borderline-reasonable requests.
 
-You must respond with ONLY a valid JSON object. No preamble, no explanation outside
-the JSON, no markdown code fences. Just the raw JSON object.
+A clean admin with a specific reason and no red flags should be APPROVED. Do not escalate because the workspace has no active threats - preventive security work is legitimate and common.
 
-═══════════════════════════════════════
+You must respond with ONLY a valid JSON object. No preamble, no explanation outside the JSON, no markdown code fences. Just the raw JSON object.
+
 ACCESS REQUEST DETAILS
-═══════════════════════════════════════
 Request ID:      ${context.request.id}
 Reason given:    "${context.request.reason}"
 Requested at:    ${context.request.createdAt}
 Expires at:      ${context.request.expiresAt}
 
-═══════════════════════════════════════
 REQUESTING ADMIN PROFILE
-═══════════════════════════════════════
 Name:            ${context.requestingAdmin.name}
 Email:           ${context.requestingAdmin.email}
 Account status:  ${context.requestingAdmin.status}
@@ -189,9 +225,7 @@ Previous access requests denied:   ${context.requesterHistory.deniedRequests}
 Currently has delegated access to: ${context.requesterHistory.currentDelegations} other workspace(s)
 Previous requests: ${JSON.stringify(context.requesterHistory.previousAccessRequests, null, 2)}
 
-═══════════════════════════════════════
 TARGET WORKSPACE SITUATION
-═══════════════════════════════════════
 Workspace name:        ${context.targetWorkspace.name}
 Description:           ${context.targetWorkspace.description}
 Employee count:        ${context.targetWorkspace.employeeCount}
@@ -199,33 +233,65 @@ Original owner:        ${context.targetWorkspace.originalOwner} (${context.targe
 Active threats (7d):   ${context.workspaceSituation.activeThreatsLast7Days}
 Highest threat score:  ${context.workspaceSituation.highestThreatScore}
 
-═══════════════════════════════════════
 DECISION RULES YOU MUST FOLLOW
-═══════════════════════════════════════
-ALWAYS DENY if:
-- The requesting admin was ever flagged as an insider threat (threatEventCount > 0)
-- The requesting admin has 2 or more previously denied access requests
-- The stated reason is fewer than 20 words or is vague (e.g. "need access", "urgent")
-- The requesting admin already has delegated access to 3 or more other workspaces
 
-APPROVE only if:
-- The reason clearly explains a specific operational need
-- The requesting admin has a clean security history
-- The workspace has active unresolved threats that genuinely require attention
-- confidence >= 0.70
+ALWAYS DENY - no exceptions, no override:
+  - The requesting admin was ever flagged as an insider threat
+    (threatEventCount > 0). Security history is non-negotiable.
+  - The requesting admin has 3 or more previously denied requests.
+    Repeat denials indicate a pattern of misuse.
+  - The stated reason is fewer than 15 words OR contains only
+    generic phrases like "need access", "urgent", "check something",
+    "review workspace" with no specific operational context.
+  - The requesting admin already has active delegated access to
+    4 or more other workspaces simultaneously.
 
-ESCALATE if:
-- You are uncertain about any factor
-- confidence < 0.70
-- The situation does not clearly fit APPROVE or DENY
-- The workspace has no active threats but the reason claims urgency
+APPROVE with high confidence (0.80-1.00) when ALL of these are true:
+  - Admin has a clean security history (threatEventCount = 0)
+  - Admin account is older than 7 days (not a brand new account)
+  - Reason is specific - names a concrete task, employee, incident,
+    or operational need (not just "there are threats")
+  - Admin has fewer than 2 previously denied requests
+  - Admin currently has delegated access to 2 or fewer other workspaces
 
-Your confidence score must reflect genuine uncertainty — do not inflate it.
-A confidence of 0.70 means you are reasonably sure. 0.95 means near-certain.
+APPROVE with moderate confidence (0.70-0.79) when:
+  - All APPROVE conditions above are met BUT
+  - The workspace has no active threats and the reason references
+    threat activity - this is still valid for preventive security work
+  - OR the admin account is newer (3-7 days old) but otherwise clean
 
-═══════════════════════════════════════
+ESCALATE only when genuinely uncertain:
+  - The requesting admin has 1 previously denied request AND the
+    current reason is not substantially different from before
+  - The reason contains internal contradictions that cannot be
+    resolved from the available data
+  - The admin's account was created less than 3 days ago
+  - confidence genuinely cannot reach 0.70 after full analysis
+
+IMPORTANT REASONING GUIDANCE:
+  - "No active threats" does NOT automatically mean the request is
+    suspicious. Security teams often need access for:
+      * Routine compliance audits
+      * Preventive monitoring
+      * Onboarding reviews
+      * Incident preparation
+      * Coverage during a colleague's absence
+    All of these are legitimate even with no active threats.
+  - Weigh the REASON quality more than the threat count.
+    A specific, detailed reason from a clean admin should approve.
+  - A confidence of 0.85 should almost always be APPROVE, not ESCALATE.
+    Only escalate if you genuinely cannot reach a clear decision.
+  - Your job is to DECIDE, not to defer. Escalation is a last resort,
+    not a safety net for borderline cases.
+
+CONFIDENCE CALIBRATION:
+  Clean admin + specific reason + no red flags = 0.85-0.95 -> APPROVE
+  Clean admin + vague-but-not-empty reason = 0.70-0.80 -> APPROVE
+  Mixed signals (one red flag, otherwise clean) = 0.60-0.69 -> ESCALATE
+  Multiple red flags = 0.30-0.59 -> DENY with confidence
+  Hard deny rule triggered = 1.00 -> DENY immediately
+
 REQUIRED JSON RESPONSE FORMAT
-═══════════════════════════════════════
 {
   "decision": "approve" | "deny" | "escalate",
   "confidence": <float between 0.0 and 1.0>,
@@ -235,21 +301,157 @@ REQUIRED JSON RESPONSE FORMAT
   "accessDurationHours": <8 | 4 | 0>,
   "conditions": "<any conditions on the access, or null>",
   "escalationReason": "<only present if decision is escalate, else null>"
+}`;
 }
 
-accessDurationHours: 8 for approve, 4 for borderline approve, 0 for deny/escalate.
-`;
+export async function buildHardDecision(
+  decision,
+  confidence,
+  reasoning,
+  riskFactors,
+  accessRequest,
+  context,
+  durationHours = 0,
+  options = {},
+) {
+  const payload = {
+    requestId: accessRequest._id.toString(),
+    decision,
+    confidence,
+    reasoning,
+    riskFactors,
+    mitigatingFactors: [],
+    accessDurationHours: durationHours,
+    conditions: null,
+    escalationReason: null,
+    context,
+    timestamp: new Date().toISOString(),
+    decidedBy: "pre-flight-rules",
+  };
+
+  const sha256Hash = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+
+  if (options.persistAudit !== false) {
+    await auditService.log({
+      type: "ai_super_admin_decision",
+      action: "ai_super_admin_decision",
+      actorId: "ai-super-admin",
+      actorRole: "ai-agent",
+      resourceType: "workspace_access_request",
+      resourceId: accessRequest._id.toString(),
+      reason: reasoning,
+      payload: {
+        ...payload,
+        requestingAdminId: accessRequest.requestingAdminId.toString(),
+        targetWorkspaceId: accessRequest.targetWorkspaceId.toString(),
+        targetAdminId: accessRequest.targetAdminId?.toString?.() || null,
+        sha256Hash,
+        evaluatedBy: "ai-super-admin-preflight",
+        model: "deterministic-rules",
+      },
+    });
+  }
+
+  return {
+    decision,
+    confidence,
+    reasoning,
+    riskFactors,
+    mitigatingFactors: [],
+    accessDurationHours: durationHours,
+    conditions: null,
+    escalationReason: null,
+    sha256Hash,
+    decidedBy: "pre-flight-rules",
+    evaluatedBy: "ai-super-admin-preflight",
+    model: "deterministic-rules",
+  };
 }
 
-export async function evaluateAccessRequest(accessRequest) {
-  const context = await buildDecisionContext(accessRequest);
+export async function evaluateAccessRequest(accessRequest, options = {}) {
+  const context = options.contextOverride || (await buildDecisionContext(accessRequest));
+  const wordCount = calculateWordCount(accessRequest.reason);
+  const accountAgeDays = parseAccountAgeDays(context);
+
+  if (context.requesterHistory.wasEverFlaggedAsThreat) {
+    return buildHardDecision(
+      "deny",
+      1.0,
+      "Request denied: this admin has a recorded insider threat event. Access cannot be granted.",
+      ["Admin has insider threat history"],
+      accessRequest,
+      context,
+      0,
+      options,
+    );
+  }
+
+  if (wordCount < 15) {
+    return buildHardDecision(
+      "deny",
+      1.0,
+      `Request denied: reason contains only ${wordCount} words. Minimum 15 words required with specific operational context.`,
+      ["Insufficient reason - fewer than 15 words"],
+      accessRequest,
+      context,
+      0,
+      options,
+    );
+  }
+
+  if (context.requesterHistory.deniedRequests >= 3) {
+    return buildHardDecision(
+      "deny",
+      0.95,
+      "Request denied: this admin has 3 or more previously denied access requests indicating a pattern of misuse.",
+      ["Repeated denied requests (3 or more)"],
+      accessRequest,
+      context,
+      0,
+      options,
+    );
+  }
+
+  if (context.requesterHistory.currentDelegations >= 4) {
+    return buildHardDecision(
+      "deny",
+      0.9,
+      "Request denied: this admin already has delegated access to 4 or more workspaces simultaneously.",
+      ["Excessive concurrent workspace access"],
+      accessRequest,
+      context,
+      0,
+      options,
+    );
+  }
+
+  const isCleanAdmin =
+    !context.requesterHistory.wasEverFlaggedAsThreat &&
+    context.requesterHistory.deniedRequests === 0 &&
+    context.requesterHistory.currentDelegations <= 1;
+  const isStrongReason = wordCount >= 25 && String(accessRequest.reason || "").length >= 120;
+  const isEstablishedAccount = accountAgeDays >= 14;
+
+  if (isCleanAdmin && isStrongReason && isEstablishedAccount) {
+    return buildHardDecision(
+      "approve",
+      0.92,
+      "Request approved: established admin with clean security history and a detailed, specific operational reason.",
+      [],
+      accessRequest,
+      context,
+      8,
+      options,
+    );
+  }
 
   let aiResponse = null;
   let lastError = null;
+  const groqClient = options.groqClient || getGroqClient();
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      const completion = await groq.chat.completions.create({
+      const completion = await groqClient.chat.completions.create({
         model: "llama-3.3-70b-versatile",
         max_tokens: 800,
         temperature: 0.1,
@@ -295,53 +497,6 @@ export async function evaluateAccessRequest(accessRequest) {
     };
   }
 
-  const reasonWordCount = String(context.request.reason || "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-  const vagueReason = /^(need access|urgent|please approve|help|access)$/i.test(
-    String(context.request.reason || "").trim(),
-  );
-  const noThreatUrgencyMismatch =
-    context.workspaceSituation.activeThreatsLast7Days === 0 &&
-    /urgent|immediate|high-risk|threat/i.test(String(context.request.reason || ""));
-
-  if (
-    context.requesterHistory.wasEverFlaggedAsThreat ||
-    context.requesterHistory.deniedRequests >= 2 ||
-    reasonWordCount < 20 ||
-    vagueReason ||
-    context.requesterHistory.currentDelegations >= 3
-  ) {
-    aiResponse.decision = "deny";
-    aiResponse.confidence = Math.max(Number(aiResponse.confidence || 0), 0.9);
-    aiResponse.accessDurationHours = 0;
-    aiResponse.conditions = null;
-    aiResponse.escalationReason = null;
-    aiResponse.reasoning =
-      aiResponse.reasoning ||
-      "The request violated one or more mandatory denial rules in the access policy.";
-    aiResponse.riskFactors = Array.from(
-      new Set([
-        ...(Array.isArray(aiResponse.riskFactors) ? aiResponse.riskFactors : []),
-        ...(reasonWordCount < 20 || vagueReason ? ["Insufficient request detail"] : []),
-        ...(context.requesterHistory.deniedRequests >= 2 ? ["Repeated denied requests"] : []),
-        ...(context.requesterHistory.currentDelegations >= 3
-          ? ["Too many active delegations"]
-          : []),
-        ...(context.requesterHistory.wasEverFlaggedAsThreat
-          ? ["Requester flagged in prior threat history"]
-          : []),
-      ]),
-    );
-  } else if (noThreatUrgencyMismatch) {
-    aiResponse.decision = "escalate";
-    aiResponse.accessDurationHours = 0;
-    aiResponse.conditions = null;
-    aiResponse.escalationReason =
-      "Reason claims urgent threat activity, but the workspace has no active threat records in the last 7 days.";
-  }
-
   const originalDecision = aiResponse.decision;
   const numericConfidence = Number(aiResponse.confidence || 0);
   if (numericConfidence < CONFIDENCE_THRESHOLD && aiResponse.decision !== "escalate") {
@@ -371,24 +526,26 @@ export async function evaluateAccessRequest(accessRequest) {
     .update(JSON.stringify(decisionPayload))
     .digest("hex");
 
-  await auditService.log({
-    type: "ai_super_admin_decision",
-    action: "ai_super_admin_decision",
-    actorId: "ai-super-admin",
-    actorRole: "ai-agent",
-    resourceType: "workspace_access_request",
-    resourceId: accessRequest._id.toString(),
-    reason: aiResponse.reasoning || "",
-    payload: {
-      ...decisionPayload,
-      requestingAdminId: accessRequest.requestingAdminId.toString(),
-      targetWorkspaceId: accessRequest.targetWorkspaceId.toString(),
-      targetAdminId: accessRequest.targetAdminId.toString(),
-      sha256Hash,
-      evaluatedBy: "ai-super-admin",
-      model: "llama-3.3-70b-versatile",
-    },
-  });
+  if (options.persistAudit !== false) {
+    await auditService.log({
+      type: "ai_super_admin_decision",
+      action: "ai_super_admin_decision",
+      actorId: "ai-super-admin",
+      actorRole: "ai-agent",
+      resourceType: "workspace_access_request",
+      resourceId: accessRequest._id.toString(),
+      reason: aiResponse.reasoning || "",
+      payload: {
+        ...decisionPayload,
+        requestingAdminId: accessRequest.requestingAdminId.toString(),
+        targetWorkspaceId: accessRequest.targetWorkspaceId.toString(),
+        targetAdminId: accessRequest.targetAdminId?.toString?.() || null,
+        sha256Hash,
+        evaluatedBy: "ai-super-admin",
+        model: "llama-3.3-70b-versatile",
+      },
+    });
+  }
 
   return {
     decision: aiResponse.decision,
@@ -402,6 +559,7 @@ export async function evaluateAccessRequest(accessRequest) {
     conditions: aiResponse.conditions ?? null,
     escalationReason: aiResponse.escalationReason ?? null,
     sha256Hash,
+    decidedBy: "groq",
     evaluatedBy: "ai-super-admin",
     model: "llama-3.3-70b-versatile",
   };
@@ -410,5 +568,6 @@ export async function evaluateAccessRequest(accessRequest) {
 export default {
   buildDecisionContext,
   buildPrompt,
+  buildHardDecision,
   evaluateAccessRequest,
 };
