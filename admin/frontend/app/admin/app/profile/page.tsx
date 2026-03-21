@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { User, Save, LogOut, KeyRound } from 'lucide-react'
+import { User, Save, LogOut, KeyRound, BriefcaseBusiness } from 'lucide-react'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,8 @@ export default function AdminProfilePage() {
   const [loading, setLoading] = React.useState(true)
   const [profile, setProfile] = React.useState<any>(null)
   const [systemStats, setSystemStats] = React.useState<any>(null)
+  const [workspace, setWorkspace] = React.useState<any>(null)
+  const [workspaceEmployeeCount, setWorkspaceEmployeeCount] = React.useState(0)
   const [displayName, setDisplayName] = React.useState('')
   const [currentPassword, setCurrentPassword] = React.useState('')
   const [newPassword, setNewPassword] = React.useState('')
@@ -33,25 +35,38 @@ export default function AdminProfilePage() {
     let cancelled = false
     const fallback = decodeAdminToken()
 
-    Promise.allSettled([adminApi.adminProfile(), adminApi.systemStats()]).then(
-      ([profileRes, statsRes]) => {
-        if (cancelled) return
-        if (profileRes.status === 'fulfilled') {
-          setProfile(profileRes.value.admin)
-          setDisplayName(
-            profileRes.value.admin?.username || profileRes.value.admin?.email || ''
-          )
-        } else if (fallback) {
-          setProfile(fallback)
-          setDisplayName(fallback?.username || fallback?.name || fallback?.email || '')
-        }
-
-        if (statsRes.status === 'fulfilled') {
-          setSystemStats(statsRes.value.stats)
-        }
-        setLoading(false)
+    Promise.allSettled([
+      adminApi.adminProfile(),
+      adminApi.systemStats(),
+      adminApi.workspacesMine(),
+      adminApi.employees({ limit: 200 }),
+    ]).then(([profileRes, statsRes, workspaceRes, employeeRes]) => {
+      if (cancelled) return
+      if (profileRes.status === 'fulfilled') {
+        setProfile(profileRes.value.admin)
+        setDisplayName(
+          profileRes.value.admin?.username || profileRes.value.admin?.email || ''
+        )
+      } else if (fallback) {
+        setProfile(fallback)
+        setDisplayName(fallback?.username || fallback?.name || fallback?.email || '')
       }
-    )
+
+      if (statsRes.status === 'fulfilled') {
+        setSystemStats(statsRes.value.stats)
+      }
+
+      if (workspaceRes.status === 'fulfilled') {
+        const workspaces = workspaceRes.value.workspaces || []
+        setWorkspace(workspaces[0] || null)
+      }
+
+      if (employeeRes.status === 'fulfilled') {
+        setWorkspaceEmployeeCount(Number(employeeRes.value.total || (employeeRes.value.employees || []).length || 0))
+      }
+
+      setLoading(false)
+    })
 
     return () => {
       cancelled = true
@@ -140,7 +155,7 @@ export default function AdminProfilePage() {
             <GlassCard className="border-white/10 bg-[#12121f] p-6">
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <div className="flex items-center gap-4">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1a9e6e]/20 text-2xl font-bold text-[#1a9e6e]">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-500/20 text-2xl font-bold text-blue-300">
                     {(displayName || profile?.username || profile?.email || 'A')
                       .charAt(0)
                       .toUpperCase()}
@@ -166,13 +181,28 @@ export default function AdminProfilePage() {
               </div>
             </GlassCard>
 
+            <GlassCard className="bg-[#1a1a26] border border-white/8 rounded-xl p-5">
+              <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-white/60">Your Workspace</h3>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-semibold text-white">{workspace?.name || 'Workspace not assigned yet'}</p>
+                  <p className="mt-0.5 text-xs text-white/40">
+                    {workspaceEmployeeCount} employees monitored
+                  </p>
+                </div>
+                <span className="rounded-full border border-green-500/20 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                  Primary Admin
+                </span>
+              </div>
+            </GlassCard>
+
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <GlassCard className="border-white/10 bg-[#12121f] p-6">
                 <p className="text-xs uppercase tracking-[0.08em] text-[#888]">
                   Employees Monitored
                 </p>
                 <p className="mt-3 text-3xl font-bold text-foreground">
-                  {systemStats?.totalEmployees ?? '--'}
+                  {systemStats?.totalEmployees ?? workspaceEmployeeCount ?? '--'}
                 </p>
               </GlassCard>
               <GlassCard className="border-white/10 bg-[#12121f] p-6">
@@ -203,12 +233,12 @@ export default function AdminProfilePage() {
                   <Input
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="border-white/10 bg-[#1e1e32] text-white"
+                    className="border-white/10 bg-[#1a1a26] text-white"
                   />
                 </div>
                 <Button
                   onClick={handleSaveProfile}
-                  className="bg-[linear-gradient(135deg,#1a9e6e,#0d7a54)] text-white hover:opacity-90"
+                  className="btn-primary bg-[linear-gradient(135deg,#4f8ef7,#335fcb)] text-white hover:opacity-90"
                 >
                   <Save className="mr-2 h-4 w-4" />
                   Save
@@ -219,7 +249,7 @@ export default function AdminProfilePage() {
                 <Input
                   value={profile?.email || ''}
                   readOnly
-                  className="border-white/10 bg-[#1e1e32] text-white opacity-80"
+                  className="border-white/10 bg-[#1a1a26] text-white opacity-80"
                 />
               </div>
               <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -229,7 +259,7 @@ export default function AdminProfilePage() {
                     type="password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="border-white/10 bg-[#1e1e32] text-white"
+                    className="border-white/10 bg-[#1a1a26] text-white"
                   />
                 </div>
                 <div>
@@ -238,14 +268,14 @@ export default function AdminProfilePage() {
                     type="password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="border-white/10 bg-[#1e1e32] text-white"
+                    className="border-white/10 bg-[#1a1a26] text-white"
                   />
                 </div>
               </div>
               <Button
                 onClick={handleChangePassword}
                 variant="outline"
-                className="mt-4 border-[#1a9e6e]/40 bg-[#1a9e6e]/10 text-[#8ee0ba] hover:bg-[#1a9e6e]/20"
+                className="mt-4 border-blue-500/30 bg-blue-500/10 text-blue-200 hover:bg-blue-500/20"
               >
                 <KeyRound className="mr-2 h-4 w-4" />
                 Change Password

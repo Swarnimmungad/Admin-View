@@ -1,7 +1,7 @@
-﻿'use client'
+'use client'
 
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { SeverityBadge } from '@/components/severity-badge'
@@ -17,6 +17,7 @@ import { Search, ArrowRight } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 
 export default function CasesPage() {
+  const router = useNavigate()
   const [searchQuery, setSearchQuery] = useState('')
   const [severityFilter, setSeverityFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -67,7 +68,7 @@ export default function CasesPage() {
     )
   }
 
-  const totalPages = Math.ceil(filteredCases.length / itemsPerPage)
+  const totalPages = Math.max(1, Math.ceil(filteredCases.length / itemsPerPage))
   const displayedCases = filteredCases.slice(
     (pageNum - 1) * itemsPerPage,
     pageNum * itemsPerPage
@@ -79,12 +80,12 @@ export default function CasesPage() {
         <div>
           <h1 className="text-4xl font-bold text-foreground">Cases</h1>
           <p className="text-muted-foreground mt-2">
-            Manage and investigate insider threat cases
+            Confirmed investigations and response workflows
           </p>
         </div>
 
         <GlassCard className="p-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
             <Input
               placeholder="Search by case ID or employee..."
               value={searchQuery}
@@ -92,7 +93,7 @@ export default function CasesPage() {
                 setSearchQuery(e.target.value)
                 setPageNum(1)
               }}
-              className="bg-card/50 border-border/40 text-foreground placeholder:text-muted-foreground focus:border-primary"
+              className="border-white/10 bg-white/[0.03] text-white placeholder:text-white/45 focus:border-blue-500"
               icon={<Search className="w-4 h-4" />}
             />
 
@@ -103,10 +104,10 @@ export default function CasesPage() {
                 setPageNum(1)
               }}
             >
-              <SelectTrigger className="bg-card/50 border-border/40 text-foreground">
+              <SelectTrigger className="border-white/10 bg-[#1a1a26] text-white focus:border-blue-500">
                 <SelectValue placeholder="Severity" />
               </SelectTrigger>
-              <SelectContent className="bg-card border-border/40">
+              <SelectContent className="border-white/10 bg-[#1a1a26] text-white">
                 <SelectItem value="all">All Severities</SelectItem>
                 <SelectItem value="low">Low</SelectItem>
                 <SelectItem value="medium">Medium</SelectItem>
@@ -122,10 +123,10 @@ export default function CasesPage() {
                 setPageNum(1)
               }}
             >
-              <SelectTrigger className="bg-card/50 border-border/40 text-foreground">
+              <SelectTrigger className="border-white/10 bg-[#1a1a26] text-white focus:border-blue-500">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
-              <SelectContent className="bg-card border-border/40">
+              <SelectContent className="border-white/10 bg-[#1a1a26] text-white">
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="open">Open</SelectItem>
                 <SelectItem value="investigating">Investigating</SelectItem>
@@ -133,10 +134,8 @@ export default function CasesPage() {
               </SelectContent>
             </Select>
 
-            <div className="text-right flex items-center justify-end">
-              <span className="text-sm text-muted-foreground">
-                {filteredCases.length} cases
-              </span>
+            <div className="flex items-center justify-end text-sm text-white/45">
+              {filteredCases.length} cases
             </div>
           </div>
         </GlassCard>
@@ -151,14 +150,11 @@ export default function CasesPage() {
         <div className="space-y-3">
           {displayedCases.map((caseItem) => (
             <Link key={caseItem.caseId || caseItem.id} to={`/admin/app/cases/${caseItem.caseId || caseItem.id}`}>
-              <GlassCard
-                hover
-                className="p-4 flex items-center justify-between group"
-              >
+              <GlassCard hover className="p-4 flex items-center justify-between group">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-1">
+                  <div className="mb-1 flex items-center gap-3">
                     <SeverityBadge severity={caseItem.severity as any} />
-                    <p className="font-semibold text-foreground text-sm">
+                    <p className="text-sm font-semibold text-foreground">
                       {caseItem.caseId || caseItem.id}
                     </p>
                   </div>
@@ -166,21 +162,31 @@ export default function CasesPage() {
                     {caseItem.user_id || caseItem.employee || 'Unknown'} - {caseItem.department || '-'} - {caseItem.description || 'Investigation event'}
                   </p>
                 </div>
-                <div className="text-right ml-4">
+                <div className="ml-4 text-right">
                   <p className="text-xs text-muted-foreground">{caseItem.createdAt ? new Date(caseItem.createdAt).toLocaleString() : caseItem.time}</p>
                   <SeverityBadge status={caseItem.status as any} />
                 </div>
-                <ArrowRight className="w-4 h-4 ml-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                <ArrowRight className="ml-4 h-4 w-4 text-muted-foreground transition-colors group-hover:text-primary" />
               </GlassCard>
             </Link>
           ))}
         </div>
 
-        {displayedCases.length === 0 && (
-          <GlassCard className="p-12 text-center">
-            <p className="text-muted-foreground">
-              No cases found matching your filters
+        {!loading && displayedCases.length === 0 && (
+          <GlassCard className="py-20 text-center">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-blue-500/20 bg-blue-500/10 text-3xl">
+              ???
+            </div>
+            <h3 className="mb-2 text-lg font-semibold text-white">No cases yet</h3>
+            <p className="mx-auto max-w-sm text-sm text-white/40">
+              Cases are created when a threat breach is confirmed. Monitor the dashboard for high-risk employees and create cases directly from threat alerts.
             </p>
+            <button
+              onClick={() => router('/admin/app/dashboard')}
+              className="btn-primary mt-6 rounded-lg bg-blue-600 px-4 py-2 text-sm text-white transition-colors hover:bg-blue-500"
+            >
+              Go to Dashboard
+            </button>
           </GlassCard>
         )}
 
@@ -189,7 +195,7 @@ export default function CasesPage() {
             <button
               onClick={() => setPageNum(Math.max(1, pageNum - 1))}
               disabled={pageNum === 1}
-              className="px-3 py-2 rounded-lg border border-border/40 text-foreground hover:bg-card/50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              className="rounded-lg border border-white/10 px-3 py-2 text-white/70 transition-all hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Previous
             </button>
@@ -198,10 +204,10 @@ export default function CasesPage() {
                 <button
                   key={page}
                   onClick={() => setPageNum(page)}
-                  className={`w-8 h-8 rounded-lg transition-all ${
+                  className={`h-8 w-8 rounded-lg transition-all ${
                     pageNum === page
-                      ? 'bg-primary text-primary-foreground'
-                      : 'border border-border/40 text-foreground hover:bg-card/50'
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-white/10 text-white/70 hover:bg-white/5'
                   }`}
                 >
                   {page}
@@ -211,7 +217,7 @@ export default function CasesPage() {
             <button
               onClick={() => setPageNum(Math.min(totalPages, pageNum + 1))}
               disabled={pageNum === totalPages}
-              className="px-3 py-2 rounded-lg border border-border/40 text-foreground hover:bg-card/50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              className="rounded-lg border border-white/10 px-3 py-2 text-white/70 transition-all hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Next
             </button>
@@ -221,5 +227,3 @@ export default function CasesPage() {
     </AppShell>
   )
 }
-
-

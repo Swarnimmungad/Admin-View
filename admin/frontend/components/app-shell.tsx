@@ -1,7 +1,6 @@
-﻿'use client'
+'use client'
 
 import React from 'react'
-import AIAssistant from './AIAssistant'
 import { Link } from 'react-router-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -15,9 +14,9 @@ import {
   User,
   Settings,
   BarChart3,
+  Bot,
 } from 'lucide-react'
 import { GlassCard } from './glass-card'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { MAIN_WEBSITE_URL } from '@/lib/urls'
@@ -41,7 +40,6 @@ export function AppShell({ children }: AppShellProps) {
   const router = useNavigate()
   const [sidebarOpen, setSidebarOpen] = React.useState(true)
   const [adminLabel, setAdminLabel] = React.useState('Admin View')
-  const [chatOpen, setChatOpen] = React.useState(false)
   const authCheckedRef = React.useRef(false)
 
   React.useEffect(() => {
@@ -65,16 +63,19 @@ export function AppShell({ children }: AppShellProps) {
   }, [router])
 
   return (
-    <div className="flex h-screen bg-background">
-      {/* Sidebar */}
+    <div className="flex h-screen bg-background text-foreground">
       <aside
         className={cn(
-          'glass border-r border-border/40 transition-all duration-300 flex flex-col',
-          sidebarOpen ? 'w-20' : 'w-0'
+          'glass border-r border-border/40 transition-all duration-300 flex flex-col overflow-hidden',
+          sidebarOpen ? 'w-72' : 'w-0'
         )}
       >
-        <div className="p-4 flex items-center justify-center border-b border-border/40">
-          <SecurityLogo className="w-10 h-10" />
+        <div className="p-5 flex items-center gap-3 border-b border-border/40">
+          <SecurityLogo className="w-10 h-10 shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-white">AdminView</p>
+            <p className="text-xs text-white/55">Security Console</p>
+          </div>
         </div>
 
         <nav className="flex-1 p-4 space-y-2">
@@ -85,17 +86,33 @@ export function AppShell({ children }: AppShellProps) {
                 key={item.path}
                 to={item.path}
                 className={cn(
-                  'flex items-center justify-center w-full h-12 rounded-xl transition-all duration-200',
+                  'nav-item flex items-center gap-3 w-full min-h-12 rounded-xl transition-all duration-200 border-l-2',
                   isActive
-                    ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/25'
-                    : 'text-muted-foreground hover:bg-card/50 hover:text-foreground'
+                    ? 'active border-blue-500 bg-blue-500/10 text-blue-400'
+                    : 'border-transparent text-white/55 hover:text-white hover:bg-white/5'
                 )}
                 title={item.label}
               >
-                <item.icon className="w-5 h-5" />
+                <item.icon className="h-5 w-5 shrink-0" />
+                <span className="text-sm font-medium">{item.label}</span>
               </Link>
             )
           })}
+
+          <div className="my-3 border-t border-white/8" />
+
+          <Link
+            to="/admin/app/ai-assistant"
+            className={cn(
+              'flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all border text-sm font-medium',
+              pathname === '/admin/app/ai-assistant'
+                ? 'bg-purple-500/15 border-purple-500/25 text-purple-300'
+                : 'border-transparent text-purple-400 hover:text-purple-300 hover:bg-purple-500/10 hover:border-purple-500/20'
+            )}
+          >
+            <Bot className="h-5 w-5 shrink-0" />
+            <span>AI Assistant</span>
+          </Link>
         </nav>
 
         <div className="p-4 border-t border-border/40">
@@ -105,17 +122,16 @@ export function AppShell({ children }: AppShellProps) {
               localStorage.removeItem('adminUser')
               window.location.assign(MAIN_WEBSITE_URL)
             }}
-            className="flex items-center justify-center w-full h-12 rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-all duration-200"
+            className="nav-item flex items-center gap-3 w-full min-h-12 rounded-xl border-l-2 border-transparent text-white/55 hover:text-white hover:bg-white/5"
             title="Logout"
           >
-            <LogOut className="w-5 h-5" />
+            <LogOut className="w-5 h-5 shrink-0" />
+            <span className="text-sm font-medium">Logout</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Topbar */}
         <header className="glass border-b border-border/40 h-16 flex items-center justify-between px-6">
           <div className="flex items-center gap-4 flex-1">
             <button
@@ -128,7 +144,7 @@ export function AppShell({ children }: AppShellProps) {
             <div className="hidden md:flex flex-1 max-w-md">
               <Input
                 placeholder="Search cases, departments..."
-                className="bg-card/50 border-border/40 text-foreground placeholder:text-muted-foreground focus:border-primary h-9"
+                className="h-9 border-white/10 bg-white/[0.03] text-white placeholder:text-white/45 focus:border-blue-500"
                 icon={<Search className="w-4 h-4" />}
               />
             </div>
@@ -136,45 +152,28 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="flex items-center gap-4">
             <div className="hidden md:flex items-center gap-3">
-              <GlassCard className="px-3 py-1.5 text-xs text-green-300">
+              <GlassCard className="px-3 py-1.5 text-xs text-emerald-300">
                 <span className="font-semibold">Live Monitoring</span>
               </GlassCard>
             </div>
 
-            <button className="p-2 hover:bg-card/50 rounded-lg transition-colors text-muted-foreground hover:text-foreground">
+            <button className="rounded-lg p-2 text-white/55 transition-colors hover:bg-white/5 hover:text-white">
               <Bell className="w-5 h-5" />
             </button>
 
             <GlassCard className="flex items-center gap-2 px-2 py-1.5">
-              <div className="w-7 h-7 rounded-full bg-primary/30 flex items-center justify-center text-primary text-xs font-bold">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-500/20 text-xs font-bold text-blue-300">
                 {adminLabel.charAt(0).toUpperCase()}
               </div>
-              <span className="text-xs font-medium hidden sm:inline">{adminLabel}</span>
+              <span className="hidden text-xs font-medium text-white sm:inline">{adminLabel}</span>
             </GlassCard>
           </div>
         </header>
 
-        {/* Content Area */}
-        <main className="flex-1 overflow-auto p-6">
+        <main className="flex-1 overflow-auto p-6 animate-in fade-in duration-200">
           {children}
         </main>
       </div>
-
-      <button
-        className="ai-chat-fab"
-        onClick={() => setChatOpen(!chatOpen)}
-        title="AI Assistant - Powered by Groq"
-      >
-        {chatOpen ? '✕' : '🤖'}
-      </button>
-
-      {chatOpen && (
-        <div className="ai-chat-drawer">
-          <AIAssistant onClose={() => setChatOpen(false)} />
-        </div>
-      )}
     </div>
   )
 }
-
-

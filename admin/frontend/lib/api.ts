@@ -1,4 +1,4 @@
-﻿const ADMIN_API_BASE =
+﻿export const ADMIN_API_BASE =
   import.meta.env.VITE_ADMIN_API_URL ||
   (typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_ADMIN_API_URL : undefined) ||
   "http://localhost:5001/api";
@@ -195,6 +195,28 @@ export const adminApi = {
     if (params.limit) query.set('limit', String(params.limit))
     return adminRequest<{ success: boolean; items: Array<any>; total?: number }>(
       `/audit${query.toString() ? `?${query.toString()}` : ''}`
+    )
+  },
+
+
+
+  workspacesMine() {
+    return adminRequest<{ success: boolean; workspaces: Array<any> }>('/workspaces/mine')
+  },
+
+  aiDecisions(limit = 20) {
+    return adminRequest<{ success: boolean; decisions: Array<any> }>(
+      `/workspace-access/ai-decisions?limit=${encodeURIComponent(String(limit))}`
+    )
+  },
+
+  aiAssistantChat(payload: { message: string; context?: string }) {
+    return adminRequest<{ success?: boolean; reply?: string; message?: string; content?: string }>(
+      '/ai-assistant/chat',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
     )
   },
 

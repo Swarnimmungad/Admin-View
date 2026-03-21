@@ -6,26 +6,130 @@ import { StatCard } from '@/components/stat-card'
 import { SeverityBadge } from '@/components/severity-badge'
 import { GlassCard } from '@/components/glass-card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { AlertTriangle, ArrowRight } from 'lucide-react'
-import { adminApi } from '@/lib/api'
+import {
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  ReferenceLine,
+  Cell,
+} from 'recharts'
+import { AlertTriangle, Activity, ShieldAlert, Users, FileText } from 'lucide-react'
+import { ADMIN_API_BASE, adminApi } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
 import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
+type ServiceStatus = {
+  name: string
+  online: boolean
+}
+
+function extractArray(response: any) {
+  if (Array.isArray(response)) return response
+  if (response?.items) return response.items
+  if (response?.data) return response.data
+  if (response?.employees) return response.employees
+  if (response?.workspaces) return response.workspaces
+  if (response?.decisions) return response.decisions
+  return []
+}
+
+function getEmployeeScore(employee: any) {
+  return Number(
+    employee?.itsScore?.current ??
+      employee?.currentITSScore ??
+      employee?.its_score ??
+      employee?.score ??
+      0
+  )
+}
+
+function getEmployeeStatus(employee: any) {
+  return String(employee?.status || employee?.riskLevel || '').toLowerCase()
+}
+
+function timeAgo(date?: string) {
+  if (!date) return 'just now'
+  const seconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000)
+  if (seconds < 60) return `${Math.max(seconds, 0)}s ago`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
+  return `${Math.floor(seconds / 86400)}d ago`
+}
+
+function ActionBadge({ type }: { type: string }) {
+  const key = String(type || '').toLowerCase()
+  const style = key === 'threat_detected'
+    ? 'bg-red-500/20 text-red-400 border-red-500/30'
+    : key === 'workspace_access_granted'
+      ? 'bg-green-500/20 text-green-400 border-green-500/30'
+      : key === 'workspace_access_denied'
+        ? 'bg-red-500/20 text-red-400 border-red-500/30'
+        : key === 'ai_super_admin_decision'
+          ? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
+          : key.startsWith('workspace_access_')
+            ? 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+            : 'bg-white/10 text-white/60 border-white/10'
+
+  return (
+    <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${style}`}>
+      {key.replace(/_/g, ' ') || 'activity'}
+    </span>
+  )
+}
+
+function EmptyTrendState() {
+  return (
+    <div className="flex h-64 flex-col items-center justify-center text-white/30">
+      <div className="mb-3 text-4xl">??</div>
+      <p className="text-sm">No score history yet</p>
+      <p className="mt-1 text-xs">Scores will appear as employees are monitored</p>
+    </div>
+  )
+}
+
 export default function DashboardPage() {
   const [timeRange, setTimeRange] = useState('daily')
   const [chartData, setChartData] = useState<any[]>([])
-  const [departments, setDepartments] = useState<any[]>([])
-  const [cases, setCases] = useState<any[]>([])
-  const [stats, setStats] = useState<any>({})
-  const [employeeSearch, setEmployeeSearch] = useState('')
   const [employees, setEmployees] = useState<any[]>([])
+  const [employeeTotal, setEmployeeTotal] = useState(0)
+  const [auditItems, setAuditItems] = useState<any[]>([])
+  const [auditTotal, setAuditTotal] = useState(0)
+  const [employeeSearch, setEmployeeSearch] = useState('')
   const [employeesLoading, setEmployeesLoading] = useState(false)
+  const [services, setServices] = useState<ServiceStatus[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const inFlightRef = React.useRef(false)
+
+  const loadServiceStatus = React.useCallback(async () => {
+    const checks = [
+      { name: 'ML Model', url: 'http://localhost:8000/health' },
+      { name: 'Employee Backend', url: 'http://localhost:5000/health' },
+      { name: 'Admin Backend', url: 'http://localhost:5001/health' },
+      { name: 'Inngest', url: 'http://localhost:8288' },
+    ]
+
+    const next = await Promise.all(
+      checks.map(async (service) => {
+        try {
+          const res = await fetch(service.url, { method: 'GET' })
+          return { name: service.name, online: res.ok }
+        } catch {
+          return { name: service.name, online: false }
+        }
+      })
+    )
+
+    setServices(next)
+  }, [])
 
   const loadDashboardData = React.useCallback(async (background = false) => {
     if (inFlightRef.current) return
@@ -34,17 +138,33 @@ export default function DashboardPage() {
       setLoading(true)
       setError('')
     }
+
     try {
-      const [chartRes, deptRes, caseRes, dashRes] = await Promise.all([
+      const [employeeRes, auditRes, chartRes] = await Promise.all([
+        adminApi.employees({ limit: 100 }),
+        adminApi.audit({ limit: 10 }),
         adminApi.chartData(timeRange, 20),
-        adminApi.departments(),
-        adminApi.cases({}),
-        adminApi.dashboard(),
       ])
-      setChartData(chartRes.data || [])
-      setDepartments(deptRes.departments || [])
-      setCases(caseRes.items || [])
-      setStats(dashRes.data?.stats || dashRes.statistics || dashRes.stats || {})
+
+      const nextEmployees = extractArray(employeeRes)
+      const nextAudit = extractArray(auditRes)
+      const nextChart = extractArray(chartRes)
+
+      if (!Array.isArray(nextEmployees)) {
+        console.debug('Dashboard employees raw response', employeeRes)
+      }
+      if (!Array.isArray(nextAudit)) {
+        console.debug('Dashboard audit raw response', auditRes)
+      }
+      if (!Array.isArray(nextChart)) {
+        console.debug('Dashboard chart raw response', chartRes)
+      }
+
+      setEmployees(Array.isArray(nextEmployees) ? nextEmployees : [])
+      setEmployeeTotal(Number(employeeRes?.total || (Array.isArray(nextEmployees) ? nextEmployees.length : 0)))
+      setAuditItems(Array.isArray(nextAudit) ? nextAudit : [])
+      setAuditTotal(Number(auditRes?.total || (Array.isArray(nextAudit) ? nextAudit.length : 0)))
+      setChartData(Array.isArray(nextChart) ? nextChart : [])
     } catch (err) {
       if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load dashboard')
@@ -57,24 +177,30 @@ export default function DashboardPage() {
 
   React.useEffect(() => {
     void loadDashboardData(false)
-  }, [loadDashboardData])
+    void loadServiceStatus()
+  }, [loadDashboardData, loadServiceStatus])
 
   React.useEffect(() => {
     const pollMs = Number(import.meta.env.VITE_ADMIN_REALTIME_POLL_MS || 15000)
     const id = setInterval(() => {
       void loadDashboardData(true)
+      void loadServiceStatus()
     }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
     return () => clearInterval(id)
-  }, [loadDashboardData])
+  }, [loadDashboardData, loadServiceStatus])
 
   React.useEffect(() => {
     let cancelled = false
     const timer = setTimeout(() => {
       setEmployeesLoading(true)
       adminApi
-        .employees({ search: employeeSearch, limit: 12 })
+        .employees({ search: employeeSearch, limit: 100 })
         .then((res) => {
-          if (!cancelled) setEmployees(res.employees || [])
+          if (!cancelled) {
+            const nextEmployees = extractArray(res)
+            setEmployees(Array.isArray(nextEmployees) ? nextEmployees : [])
+            setEmployeeTotal(Number(res?.total || (Array.isArray(nextEmployees) ? nextEmployees.length : 0)))
+          }
         })
         .catch(() => {
           if (!cancelled) setEmployees([])
@@ -90,18 +216,101 @@ export default function DashboardPage() {
     }
   }, [employeeSearch])
 
-  const severityBars = React.useMemo(
-    () =>
-      ['low', 'medium', 'high', 'critical'].map((level) => ({
-        level,
-        alerts: cases.filter((c) => c.severity === level).length,
-      })),
-    [cases]
-  )
+  const severityBars = React.useMemo(() => {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+    employees.forEach((employee) => {
+      const score = getEmployeeScore(employee)
+      if (score >= 0.7) counts.critical += 1
+      else if (score >= 0.5) counts.high += 1
+      else if (score >= 0.3) counts.medium += 1
+      else counts.low += 1
+    })
+
+    return [
+      { level: 'critical', alerts: counts.critical },
+      { level: 'high', alerts: counts.high },
+      { level: 'medium', alerts: counts.medium },
+      { level: 'low', alerts: counts.low },
+    ]
+  }, [employees])
+
   const employeeCards = React.useMemo(
     () => filterEmployeesForCards(employees, employeeSearch),
     [employees, employeeSearch]
   )
+
+  const highRiskEmployees = React.useMemo(
+    () =>
+      [...employees]
+        .filter((employee) => getEmployeeScore(employee) >= 0.5)
+        .sort((a, b) => getEmployeeScore(b) - getEmployeeScore(a))
+        .slice(0, 5),
+    [employees]
+  )
+
+  const highRiskAlerts = React.useMemo(
+    () => employees.filter((employee) => getEmployeeScore(employee) >= 0.7).length,
+    [employees]
+  )
+
+  const activeIncidents = React.useMemo(
+    () =>
+      employees.filter((employee) => {
+        const status = getEmployeeStatus(employee)
+        return status === 'breached' || status === 'high_risk'
+      }).length,
+    [employees]
+  )
+
+  const chartTheme = {
+    grid: 'rgba(255,255,255,0.05)',
+    ticks: '#a0a0b8',
+    tooltipBg: '#1a1a26',
+    tooltipBorder: 'rgba(255,255,255,0.1)',
+    line: '#4f8ef7',
+    threshold: '#ef4444',
+    severity: {
+      critical: '#ef4444',
+      high: '#f59e0b',
+      medium: '#4f8ef7',
+      low: '#22c55e',
+    },
+  }
+
+  const metricCards = [
+    {
+      label: 'Total Cases',
+      value: auditTotal,
+      subtext: 'Audit-backed volume',
+      trend: 'up' as const,
+      accent: 'blue' as const,
+      icon: <FileText className="h-5 w-5" />,
+    },
+    {
+      label: 'High Risk Alerts',
+      value: highRiskAlerts,
+      subtext: 'ITS score >= 0.70',
+      trend: highRiskAlerts > 0 ? ('up' as const) : ('neutral' as const),
+      accent: 'red' as const,
+      icon: <ShieldAlert className="h-5 w-5" />,
+    },
+    {
+      label: 'Active Incidents',
+      value: activeIncidents,
+      subtext: 'Breached or high-risk',
+      trend: activeIncidents > 0 ? ('up' as const) : ('neutral' as const),
+      accent: 'amber' as const,
+      icon: <Activity className="h-5 w-5" />,
+    },
+    {
+      label: 'Employees',
+      value: employeeTotal,
+      subtext: 'Currently monitored',
+      trend: 'up' as const,
+      accent: 'green' as const,
+      icon: <Users className="h-5 w-5" />,
+    },
+  ]
 
   return (
     <AppShell>
@@ -115,12 +324,25 @@ export default function DashboardPage() {
           <GlassCard className="p-4 border-red-500/30 bg-red-500/10 text-sm text-red-300">{error}</GlassCard>
         ) : null}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label="Total Cases" value={cases.length} subtext="Current" trend="up" />
-          <StatCard label="High Risk Alerts" value={cases.filter((c) => ['high', 'critical'].includes(c.severity)).length} subtext="Require action" trend="up" />
-          <StatCard label="Active Incidents" value={cases.filter((c) => c.status !== 'closed').length} subtext="Under investigation" trend="neutral" />
-          <StatCard label="Employees" value={stats.totalEmployees || 0} subtext="Synced" trend="down" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {metricCards.map((card) => (
+            <StatCard key={card.label} {...card} />
+          ))}
         </div>
+
+        <GlassCard className="px-4 py-3">
+          <div className="flex flex-wrap gap-6">
+            {services.map((service) => (
+              <div key={service.name} className="flex items-center gap-2">
+                <div className={`h-2 w-2 rounded-full ${service.online ? 'bg-green-400 animate-pulse' : 'bg-red-400'}`} />
+                <span className="text-xs text-white/60">{service.name}</span>
+                <span className={`text-xs ${service.online ? 'text-green-400' : 'text-red-400'}`}>
+                  {service.online ? 'Online' : 'Offline'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
 
         {loading ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -130,69 +352,125 @@ export default function DashboardPage() {
           </div>
         ) : null}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <GlassCard glow className="lg:col-span-2 p-6">
-            <div className="flex items-center justify-between mb-6">
+            <div className="mb-6 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-foreground">Risk Score Trend</h2>
               <Tabs value={timeRange} onValueChange={setTimeRange} className="w-auto">
-                <TabsList className="bg-card/50 border border-border/40">
-                  <TabsTrigger value="hourly" className="text-xs">Hour</TabsTrigger>
-                  <TabsTrigger value="daily" className="text-xs">Day</TabsTrigger>
-                  <TabsTrigger value="weekly" className="text-xs">Week</TabsTrigger>
+                <TabsList className="border border-white/10 bg-white/[0.03]">
+                  <TabsTrigger value="hourly" className="text-xs text-white/60 data-[state=active]:bg-blue-500/15 data-[state=active]:text-blue-300">Hour</TabsTrigger>
+                  <TabsTrigger value="daily" className="text-xs text-white/60 data-[state=active]:bg-blue-500/15 data-[state=active]:text-blue-300">Day</TabsTrigger>
+                  <TabsTrigger value="weekly" className="text-xs text-white/60 data-[state=active]:bg-blue-500/15 data-[state=active]:text-blue-300">Week</TabsTrigger>
                 </TabsList>
               </Tabs>
             </div>
 
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" />
-                <YAxis stroke="hsl(var(--muted-foreground))" />
-                <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
-                <Line type="monotone" dataKey="threatScore" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ fill: 'hsl(var(--primary))' }} />
-              </LineChart>
-            </ResponsiveContainer>
+            {chartData.length === 0 ? (
+              <EmptyTrendState />
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} />
+                  <XAxis dataKey="time" stroke={chartTheme.ticks} tick={{ fill: chartTheme.ticks, fontSize: 11 }} />
+                  <YAxis domain={[0, 1]} stroke={chartTheme.ticks} tick={{ fill: chartTheme.ticks, fontSize: 11 }} />
+                  <Tooltip
+                    contentStyle={{
+                      background: chartTheme.tooltipBg,
+                      border: `1px solid ${chartTheme.tooltipBorder}`,
+                      borderRadius: '8px',
+                      color: '#ffffff',
+                    }}
+                    labelStyle={{ color: '#ffffff' }}
+                  />
+                  <ReferenceLine y={0.7} stroke={chartTheme.threshold} strokeDasharray="4 4" label={{ value: 'Breach', fill: chartTheme.threshold, fontSize: 11 }} />
+                  <Line type="monotone" dataKey="threatScore" stroke={chartTheme.line} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: chartTheme.line }} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </GlassCard>
 
           <GlassCard glow className="p-6">
             <h2 className="text-lg font-semibold text-foreground mb-6">Alerts by Severity</h2>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={severityBars}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="level" stroke="hsl(var(--muted-foreground))" />
-                <YAxis stroke="hsl(var(--muted-foreground))" />
-                <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
-                <Bar dataKey="alerts" fill="hsl(var(--primary))" />
+                <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} />
+                <XAxis dataKey="level" stroke={chartTheme.ticks} tick={{ fill: chartTheme.ticks, fontSize: 11 }} />
+                <YAxis stroke={chartTheme.ticks} tick={{ fill: chartTheme.ticks, fontSize: 11 }} />
+                <Tooltip
+                  contentStyle={{
+                    background: chartTheme.tooltipBg,
+                    border: `1px solid ${chartTheme.tooltipBorder}`,
+                    borderRadius: '8px',
+                    color: '#ffffff',
+                  }}
+                  labelStyle={{ color: '#ffffff' }}
+                />
+                <Bar dataKey="alerts" radius={[8, 8, 0, 0]}>
+                  {severityBars.map((entry) => (
+                    <Cell key={entry.level} fill={chartTheme.severity[entry.level as keyof typeof chartTheme.severity]} />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </GlassCard>
         </div>
 
-        <div>
-          <h2 className="text-lg font-semibold text-foreground mb-4">Departments</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            {departments.map((dept) => (
-              <GlassCard key={dept.name} hover className="p-4 cursor-pointer group">
-                <h3 className="font-semibold text-foreground mb-3 group-hover:text-primary transition-colors">{dept.name}</h3>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">Risk Score</span><span className="font-semibold text-primary">{Math.round((dept.avgThreatScore || 0) * 100)}%</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Alerts</span><span className="font-semibold">{dept.activeAlerts}</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Employees</span><span className="font-semibold">{dept.employees}</span></div>
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.35fr_0.9fr]">
+          <GlassCard className="p-6">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-foreground">Recent Activity Feed</h2>
+                <p className="mt-1 text-sm text-white/40">Latest audit and workflow activity across the platform</p>
+              </div>
+              <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-white/50">
+                {auditItems.length} items
+              </span>
+            </div>
+            <div className="space-y-2">
+              {auditItems.map((item) => (
+                <div key={item._id} className="flex items-center gap-3 rounded-lg bg-white/[0.03] px-4 py-3 transition-colors hover:bg-white/[0.05]">
+                  <ActionBadge type={item.type || item.action || 'activity'} />
+                  <span className="flex-1 text-sm text-white/80">
+                    {String(item.triggeredBy || item.actorId || 'system')} ? {String(item.employeeId || item.resourceId || 'platform')}
+                  </span>
+                  <span className="text-xs text-white/40">{timeAgo(item.timestamp || item.at || item.createdAt)}</span>
                 </div>
-              </GlassCard>
-            ))}
-          </div>
+              ))}
+              {!auditItems.length ? (
+                <div className="rounded-lg border border-white/8 bg-white/[0.02] px-4 py-8 text-center text-sm text-white/35">
+                  No audit activity yet.
+                </div>
+              ) : null}
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-6">
+            <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
+              <AlertTriangle className="w-5 h-5 text-red-400" />
+              High-Risk Users
+            </h2>
+            <div className="space-y-3">
+              {highRiskEmployees.map((employee) => (
+                <EmployeeSummaryCard key={employee.employeeId} employee={employee} />
+              ))}
+              {!highRiskEmployees.length ? (
+                <div className="rounded-lg border border-white/8 bg-white/[0.02] px-4 py-8 text-center text-sm text-white/35">
+                  No employees are above 0.50 right now.
+                </div>
+              ) : null}
+            </div>
+          </GlassCard>
         </div>
 
         <GlassCard className="p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-foreground">Employee Search</h2>
             <div className="w-full md:w-80">
               <Input
                 value={employeeSearch}
                 onChange={(e) => setEmployeeSearch(e.target.value)}
                 placeholder="Search by employee ID or name"
-                className="bg-card/50 border-border/40 text-foreground placeholder:text-muted-foreground focus:border-primary"
+                className="border-white/10 bg-white/[0.03] text-white placeholder:text-white/45 focus:border-blue-500"
               />
             </div>
           </div>
@@ -204,54 +482,11 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {employeeCards.map((employee) => (
+              {employeeCards.slice(0, 6).map((employee) => (
                 <EmployeeSummaryCard key={employee.employeeId} employee={employee} />
               ))}
             </div>
           )}
-        </GlassCard>
-
-        <GlassCard className="lg:col-span-2 p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Recent Cases</h2>
-          <div className="space-y-3">
-            {cases.slice(0, 6).map((caseItem) => (
-              <div key={caseItem.caseId || caseItem.id} className="flex items-center justify-between p-4 rounded-xl bg-card/40 border border-border/30 hover:bg-card/60 hover:border-border/50 transition-all cursor-pointer group">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-1">
-                    <SeverityBadge severity={caseItem.severity as any} />
-                    <p className="font-semibold text-foreground text-sm">{caseItem.caseId || caseItem.id}</p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{caseItem.user_id || caseItem.employee || 'Unknown'}</p>
-                </div>
-                <div className="text-right ml-4">
-                  <p className="text-xs text-muted-foreground">{caseItem.createdAt ? new Date(caseItem.createdAt).toLocaleString() : '-'}</p>
-                  <SeverityBadge status={caseItem.status as any} />
-                </div>
-                <ArrowRight className="w-4 h-4 ml-4 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-            ))}
-          </div>
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-red-400" />
-            High-Risk Users
-          </h2>
-          <div className="space-y-3">
-            {cases
-              .filter((c) => ['high', 'critical'].includes(c.severity))
-              .slice(0, 4)
-              .map((c, idx) => (
-                <div key={idx} className="p-3 bg-card/40 rounded-lg">
-                  <p className="text-sm font-semibold text-foreground">{c.user_id || 'Unknown'}</p>
-                  <div className="flex items-center justify-between text-xs mt-2">
-                    <span className="text-red-300">Severity: {c.severity}</span>
-                    <span className="text-muted-foreground">{c.status}</span>
-                  </div>
-                </div>
-              ))}
-          </div>
         </GlassCard>
       </div>
     </AppShell>
