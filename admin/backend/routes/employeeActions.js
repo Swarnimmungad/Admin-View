@@ -1,7 +1,9 @@
 import express from "express";
 import axios from "axios";
+import crypto from "crypto";
 import mongoose from "mongoose";
 import SystemAlert from "../models/SystemAlerts.js";
+import { LockCode } from "../models/LockCode.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { workspaceScope } from "../middleware/workspaceScope.js";
 import ConfigService from "../services/ConfigService.js";
@@ -70,6 +72,35 @@ async function getAgentUrl(employeeId) {
     console.error("[AdminActions] getAgentUrl failed:", err.message);
     return `http://${process.env.AGENT_DEFAULT_HOST || "127.0.0.1"}:${process.env.AGENT_DEFAULT_PORT || 17777}`;
   }
+}
+
+async function resolveEmployeeForAction(req, employeeId) {
+  const Employee = await waitForEmployeeModel();
+  return ensureEmployeeWorkspaceAccess(
+    Employee,
+    employeeId,
+    req.allowedWorkspaceIds,
+  );
+}
+
+async function sendAgentCommand(employeeId, path, payload) {
+  const agentUrl = await getAgentUrl(employeeId);
+  const response = await axios.post(
+    `${agentUrl}${path}`,
+    payload,
+    {
+      timeout: AGENT_TIMEOUT,
+      headers: {
+        "X-Agent-Secret": AGENT_SECRET,
+        "Content-Type": "application/json",
+      },
+    },
+  );
+
+  return {
+    agentUrl,
+    data: response.data,
+  };
 }
 
 const logAdminAction = async ({ req, employeeId, action, reason, payload = {} }) => {
@@ -222,7 +253,12 @@ const sendAlertHandler = async (req, res) => {
           severity: normalizedSeverity,
           initiatedBy: req.admin?.email,
         },
-        { timeout: 3000 }
+        {
+          timeout: 3000,
+          headers: {
+            "X-Agent-Secret": AGENT_SECRET,
+          },
+        }
       );
       agentResponse = { delivered: true };
       console.log(`[AdminActions] Alert also sent to agent at ${agentUrl}`);
@@ -328,16 +364,10 @@ router.post(
 router.post("/employee/lock", lockEmployee);
 router.post("/employee/terminate", terminateEmployee);
 
-router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res) => {
+router.get("/employee/:employeeId/lock-status", adminAuthMiddleware, async (req, res) => {
   try {
     const { employeeId } = req.params;
-    const { sessionId = "", itsScore, action = "threat.detected" } = req.body || {};
-    const Employee = await waitForEmployeeModel();
-    const employee = await ensureEmployeeWorkspaceAccess(
-      Employee,
-      employeeId,
-      req.allowedWorkspaceIds,
-    );
+    const employee = await resolveEmployeeForAction(req, employeeId);
 
     if (!employee) {
       return res.status(404).json({
@@ -346,9 +376,276 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
       });
     }
 
+    const activeLock = await LockCode.findOne({
+      employeeId: employee._id,
+      isUsed: false,
+      expiresAt: { $gt: new Date() },
+    }).sort({ createdAt: -1 });
+
+    return res.json({
+      success: true,
+      isLocked: Boolean(activeLock),
+      expiresAt: activeLock?.expiresAt || null,
+      lockCodeId: activeLock?._id || null,
+    });
+  } catch (error) {
+    console.error("[AdminActions] lock-status failed:", error.message);
+    return res.status(500).json({
+      success: false,
+      error: error.message,
+    });
+  }
+});
+
+router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const {
+      sessionId = "",
+      itsScore,
+      action = "threat.detected",
+      reason = "",
+      message = "",
+      severity = "warning",
+    } = req.body || {};
+    const employee = await resolveEmployeeForAction(req, employeeId);
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        error: "Employee not found",
+      });
+    }
+
+    const trimmedReason = String(reason || "").trim();
     const numericScore = Number(
       itsScore ?? employee?.itsScore?.current ?? employee?.currentITSScore ?? 0,
     );
+    const latestScore =
+      employee?.itsScore?.history?.[employee?.itsScore?.history.length - 1] || null;
+
+    if (action === "lock") {
+      if (trimmedReason.length < 5) {
+        return res.status(400).json({
+          success: false,
+          error: "Lock reason is required (minimum 5 characters)",
+        });
+      }
+
+      await LockCode.updateMany(
+        { employeeId: employee._id, isUsed: false },
+        { $set: { isUsed: true, usedAt: new Date(), unlockedBy: "admin" } },
+      );
+
+      const code = crypto.randomInt(100000, 1000000).toString();
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+      const lockCode = await LockCode.create({
+        employeeId: employee._id,
+        code,
+        issuedBy: req.admin._id,
+        reason: trimmedReason,
+        expiresAt,
+      });
+
+      let agentOnline = true;
+      let agentResult = { queued: true };
+      try {
+        const response = await sendAgentCommand(employeeId, "/action/lock", {
+          employeeId,
+          unlockCode: code,
+          lockReason: trimmedReason,
+          initiatedBy: req.admin?.email,
+        });
+        agentResult = response.data || agentResult;
+      } catch (err) {
+        agentOnline = false;
+        if (!isAgentUnavailableError(err)) throw err;
+      }
+
+      await inngest.send({
+        name: "admin/threat.detected",
+        data: {
+          employeeId,
+          sessionId: latestScore?.sessionId || sessionId || `lock_${Date.now()}`,
+          itsScore: Number.isFinite(numericScore) ? numericScore : 0,
+          triggeredBy: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+          workspaceId:
+            employee.workspaceId?.toString?.() || String(employee.workspaceId || "unknown"),
+          timestamp: new Date().toISOString(),
+          manualAction: "lock",
+          unlockCode: code,
+          lockReason: trimmedReason,
+        },
+      });
+
+      await auditService.log({
+        type: "employee_locked",
+        action: "employee_locked",
+        actorId: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+        actorRole: req.admin?.role,
+        resourceType: "employee",
+        resourceId: employeeId,
+        reason: trimmedReason,
+        payload: {
+          lockCodeId: lockCode._id.toString(),
+          expiresAt,
+          workspaceId: employee.workspaceId?.toString?.() || null,
+          agentOnline,
+          agentResult,
+        },
+      });
+
+      return res.json({
+        success: true,
+        status: "locked",
+        lockCodeId: lockCode._id,
+        code,
+        expiresAt,
+        agentOnline,
+        message: "Screen locked. Share this code with the employee to unlock.",
+      });
+    }
+
+    if (action === "unlock") {
+      await LockCode.updateMany(
+        { employeeId: employee._id, isUsed: false },
+        {
+          $set: {
+            isUsed: true,
+            usedAt: new Date(),
+            unlockedBy: "admin",
+          },
+        },
+      );
+
+      let agentOnline = true;
+      try {
+        await sendAgentCommand(employeeId, "/action/unlock", {
+          unlockedBy: "admin",
+          adminId: req.admin._id.toString(),
+        });
+      } catch (err) {
+        agentOnline = false;
+        if (!isAgentUnavailableError(err)) throw err;
+      }
+
+      await auditService.log({
+        type: "employee_unlocked",
+        action: "employee_unlocked",
+        actorId: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+        actorRole: req.admin?.role,
+        resourceType: "employee",
+        resourceId: employeeId,
+        payload: {
+          unlockedBy: "admin",
+          workspaceId: employee.workspaceId?.toString?.() || null,
+          agentOnline,
+        },
+      });
+
+      return res.json({
+        success: true,
+        status: "unlocked",
+        agentOnline,
+        message: "Screen unlock command sent to employee.",
+      });
+    }
+
+    if (action === "shutdown") {
+      if (trimmedReason.length < 5) {
+        return res.status(400).json({
+          success: false,
+          error: "Shutdown reason is required",
+        });
+      }
+
+      let agentResponse = { agentOffline: true };
+      try {
+        const response = await sendAgentCommand(employeeId, "/action/shutdown", {
+          reason: trimmedReason,
+          delaySeconds: 30,
+          adminId: req.admin._id.toString(),
+          initiatedBy: req.admin?.email,
+        });
+        agentResponse = response.data || agentResponse;
+      } catch (err) {
+        if (!isAgentUnavailableError(err)) throw err;
+      }
+
+      await auditService.log({
+        type: "employee_shutdown",
+        action: "employee_shutdown",
+        actorId: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+        actorRole: req.admin?.role,
+        resourceType: "employee",
+        resourceId: employeeId,
+        reason: trimmedReason,
+        payload: {
+          workspaceId: employee.workspaceId?.toString?.() || null,
+          agentOnline: !agentResponse.agentOffline,
+          agentResponse,
+        },
+      });
+
+      return res.json({
+        success: true,
+        status: "shutdown_initiated",
+        message: "Shutdown command sent. PC will power off in 30 seconds.",
+        agentOnline: !agentResponse.agentOffline,
+      });
+    }
+
+    if (action === "alert") {
+      const alertMessage = String(message || "").trim();
+      if (alertMessage.length < 3) {
+        return res.status(400).json({
+          success: false,
+          error: "Alert message is required",
+        });
+      }
+
+      const normalizedSeverity = ["info", "warning", "critical"].includes(
+        String(severity || "").toLowerCase(),
+      )
+        ? String(severity).toLowerCase()
+        : "warning";
+
+      let agentOnline = true;
+      try {
+        await sendAgentCommand(employeeId, "/action/alert", {
+          message: alertMessage,
+          severity: normalizedSeverity,
+          adminId: req.admin._id.toString(),
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        agentOnline = false;
+        if (!isAgentUnavailableError(err)) throw err;
+      }
+
+      await auditService.log({
+        type: "employee_alert_sent",
+        action: "employee_alert_sent",
+        actorId: req.admin?._id?.toString?.() || String(req.admin?._id || ""),
+        actorRole: req.admin?.role,
+        resourceType: "employee",
+        resourceId: employeeId,
+        reason: alertMessage,
+        payload: {
+          severity: normalizedSeverity,
+          workspaceId: employee.workspaceId?.toString?.() || null,
+          agentOnline,
+        },
+      });
+
+      return res.json({
+        success: true,
+        status: "alert_sent",
+        message: "Alert delivered to employee screen.",
+        agentOnline,
+      });
+    }
+
     await inngest.send({
       name: "admin/threat.detected",
       data: {
@@ -369,7 +666,7 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
       sessionId,
     });
   } catch (error) {
-    console.error("[AdminActions] threat workflow trigger failed:", error.message);
+    console.error("[AdminActions] action trigger failed:", error.message);
     return res.status(500).json({
       success: false,
       error: error.message,

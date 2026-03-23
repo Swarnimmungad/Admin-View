@@ -93,6 +93,13 @@ NUMBER_RE = re.compile(r"\b\d{6,}\b")
 # Terminal violation cooldown
 _terminal_last_reported: Dict[str, float] = {}
 TERMINAL_REPORT_INTERVAL = 30  # seconds
+agent_state: Dict[str, Any] = {
+    "is_locked": False,
+    "unlock_code": None,
+    "lock_expiry": 0.0,
+    "force_unlock": False,
+    "lock_reason": "",
+}
 
 
 def should_report_terminal(employee_id: str) -> bool:
@@ -114,6 +121,328 @@ def get_local_ip() -> str:
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+def _decode_jwt_payload(token: str) -> Dict[str, Any]:
+    try:
+        parts = token.split(".")
+        if len(parts) < 2:
+            return {}
+        payload = parts[1]
+        padding = "=" * (-len(payload) % 4)
+        raw = base64.urlsafe_b64decode(payload + padding)
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def get_employee_identifier(auth: "AuthClient") -> str:
+    payload = _decode_jwt_payload(auth.get_token() or "")
+    return (
+        str(
+            payload.get("employeeId")
+            or payload.get("employee_id")
+            or payload.get("sub")
+            or ""
+        ).strip()
+    )
+
+
+def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
+    """Show a top-most unlock prompt while the machine is considered locked."""
+    def _show() -> None:
+        try:
+            import tkinter as tk
+        except Exception as exc:
+            print(f"[Agent] Lock overlay unavailable: {exc}")
+            return
+
+        overlay = tk.Tk()
+        overlay.title("AdminView Security Lock")
+        overlay.configure(bg="#0a0a0f")
+        overlay.geometry("760x420")
+        overlay.attributes("-topmost", True)
+        try:
+            overlay.state("zoomed")
+        except Exception:
+            overlay.attributes("-fullscreen", True)
+
+        container = tk.Frame(overlay, bg="#0a0a0f")
+        container.pack(expand=True)
+
+        tk.Label(
+            container,
+            text="ADMINVIEW SECURITY LOCK",
+            font=("Arial", 28, "bold"),
+            bg="#0a0a0f",
+            fg="#ffffff",
+        ).pack(pady=(60, 14))
+
+        tk.Label(
+            container,
+            text=f"Reason: {reason}",
+            font=("Arial", 14),
+            bg="#0a0a0f",
+            fg="#a0a0b8",
+            wraplength=620,
+            justify="center",
+        ).pack(pady=(0, 20))
+
+        tk.Label(
+            container,
+            text="Contact your administrator for the six-digit unlock code.",
+            font=("Arial", 13),
+            bg="#0a0a0f",
+            fg="#a0a0b8",
+        ).pack(pady=(0, 20))
+
+        code_var = tk.StringVar()
+        error_var = tk.StringVar()
+
+        tk.Label(
+            container,
+            text="Enter unlock code",
+            font=("Arial", 13, "bold"),
+            bg="#0a0a0f",
+            fg="#ffffff",
+        ).pack()
+
+        entry = tk.Entry(
+            container,
+            textvariable=code_var,
+            font=("Arial", 22, "bold"),
+            width=10,
+            justify="center",
+            bg="#1a1a26",
+            fg="#ffffff",
+            insertbackground="#ffffff",
+            relief="flat",
+            bd=10,
+        )
+        entry.pack(pady=14)
+        entry.focus_set()
+
+        tk.Label(
+            container,
+            textvariable=error_var,
+            font=("Arial", 12),
+            bg="#0a0a0f",
+            fg="#ef4444",
+        ).pack()
+
+        def close_overlay() -> None:
+            agent_state["is_locked"] = False
+            agent_state["force_unlock"] = False
+            agent_state["unlock_code"] = None
+            agent_state["lock_expiry"] = 0.0
+            try:
+                overlay.destroy()
+            except Exception:
+                pass
+
+        def try_unlock(_event: Any = None) -> None:
+            entered_code = code_var.get().strip()
+            if not entered_code:
+                error_var.set("Enter the unlock code.")
+                return
+
+            if time.time() > float(agent_state.get("lock_expiry", 0.0)):
+                close_overlay()
+                return
+
+            employee_id = get_employee_identifier(auth)
+            try:
+                if employee_id:
+                    response = requests.post(
+                        f"{API_BASE}/employee/verify-unlock-code",
+                        json={"employeeId": employee_id, "code": entered_code},
+                        timeout=5,
+                    )
+                    result = response.json()
+                    if result.get("valid"):
+                        close_overlay()
+                        return
+            except Exception:
+                pass
+
+            local_code = str(agent_state.get("unlock_code") or "").strip()
+            if local_code and entered_code == local_code:
+                close_overlay()
+                return
+
+            error_var.set("Invalid or expired code. Please try again.")
+            code_var.set("")
+
+        entry.bind("<Return>", try_unlock)
+
+        tk.Button(
+            container,
+            text="Unlock",
+            command=try_unlock,
+            font=("Arial", 13, "bold"),
+            bg="#4f8ef7",
+            fg="#ffffff",
+            relief="flat",
+            padx=24,
+            pady=10,
+            cursor="hand2",
+        ).pack(pady=16)
+
+        def monitor_lock_state() -> None:
+            if (
+                agent_state.get("force_unlock")
+                or not agent_state.get("is_locked")
+                or time.time() > float(agent_state.get("lock_expiry", 0.0))
+            ):
+                close_overlay()
+                return
+            overlay.after(1000, monitor_lock_state)
+
+        overlay.after(1000, monitor_lock_state)
+        overlay.protocol("WM_DELETE_WINDOW", lambda: None)
+        overlay.mainloop()
+
+    threading.Thread(target=_show, daemon=True, name="agent-lock-overlay").start()
+
+
+def show_alert_window(message: str, severity: str) -> None:
+    colors = {
+        "info": {"bg": "#13263f", "fg": "#4f8ef7"},
+        "warning": {"bg": "#3a2a00", "fg": "#f59e0b"},
+        "critical": {"bg": "#3a0000", "fg": "#ef4444"},
+    }
+    theme = colors.get(severity, colors["warning"])
+
+    def _show() -> None:
+        try:
+            import tkinter as tk
+        except Exception as exc:
+            print(f"[Agent] Alert window unavailable: {exc}")
+            return
+
+        alert = tk.Tk()
+        alert.title("AdminView Alert")
+        alert.configure(bg=theme["bg"])
+        alert.geometry("560x240")
+        alert.attributes("-topmost", True)
+        try:
+            alert.eval("tk::PlaceWindow . center")
+        except Exception:
+            pass
+
+        tk.Label(
+            alert,
+            text="AdminView Security Alert",
+            font=("Arial", 16, "bold"),
+            bg=theme["bg"],
+            fg=theme["fg"],
+        ).pack(pady=(24, 12))
+
+        tk.Label(
+            alert,
+            text=message,
+            font=("Arial", 12),
+            bg=theme["bg"],
+            fg="#ffffff",
+            wraplength=480,
+            justify="center",
+        ).pack(padx=24, pady=(0, 20))
+
+        tk.Button(
+            alert,
+            text="Acknowledge",
+            command=alert.destroy,
+            font=("Arial", 11, "bold"),
+            bg=theme["fg"],
+            fg="#ffffff",
+            relief="flat",
+            padx=20,
+            pady=8,
+            cursor="hand2",
+        ).pack()
+
+        alert.after(60000, alert.destroy)
+        alert.mainloop()
+
+    threading.Thread(target=_show, daemon=True, name="agent-alert-window").start()
+
+
+def show_shutdown_window(reason: str, delay: int, execute_shutdown: bool) -> None:
+    def _show() -> None:
+        try:
+            import tkinter as tk
+        except Exception as exc:
+            print(f"[Agent] Shutdown window unavailable: {exc}")
+            return
+
+        countdown_win = tk.Tk()
+        countdown_win.title("System Shutdown")
+        countdown_win.configure(bg="#0a0a0f")
+        countdown_win.geometry("500x260")
+        countdown_win.attributes("-topmost", True)
+        try:
+            countdown_win.eval("tk::PlaceWindow . center")
+        except Exception:
+            pass
+
+        tk.Label(
+            countdown_win,
+            text="System Shutdown Initiated",
+            font=("Arial", 18, "bold"),
+            bg="#0a0a0f",
+            fg="#ef4444",
+        ).pack(pady=(28, 10))
+
+        tk.Label(
+            countdown_win,
+            text=f"Reason: {reason}",
+            font=("Arial", 11),
+            bg="#0a0a0f",
+            fg="#a0a0b8",
+            wraplength=420,
+            justify="center",
+        ).pack(pady=(0, 18))
+
+        status_text = "PC will power off when the countdown reaches zero."
+        if not execute_shutdown:
+            status_text = "Development mode is active. Countdown is simulated only."
+        tk.Label(
+            countdown_win,
+            text=status_text,
+            font=("Arial", 11),
+            bg="#0a0a0f",
+            fg="#a0a0b8",
+            wraplength=420,
+            justify="center",
+        ).pack(pady=(0, 14))
+
+        remaining = [max(1, int(delay))]
+        count_label = tk.Label(
+            countdown_win,
+            text=f"Shutting down in {remaining[0]} seconds...",
+            font=("Arial", 14, "bold"),
+            bg="#0a0a0f",
+            fg="#ffffff",
+        )
+        count_label.pack()
+
+        def tick() -> None:
+            remaining[0] -= 1
+            count_label.config(text=f"Shutting down in {remaining[0]} seconds...")
+            if remaining[0] <= 0:
+                if execute_shutdown and os.name == "nt":
+                    try:
+                        subprocess.run(["shutdown", "/s", "/t", "0"], check=True)
+                    except Exception as exc:
+                        print(f"[Agent] Shutdown execution failed: {exc}")
+                countdown_win.destroy()
+            else:
+                countdown_win.after(1000, tick)
+
+        countdown_win.after(1000, tick)
+        countdown_win.mainloop()
+
+    threading.Thread(target=_show, daemon=True, name="agent-shutdown-window").start()
 
 
 def _resolve_protected_paths(configured_paths: Iterable[str]) -> List[str]:
@@ -1025,39 +1354,72 @@ class DesktopSecurityAgent:
 
     def perform_action(self, action: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         payload = payload or {}
+        system_actions_enabled = (
+            os.getenv("AGENT_ENABLE_SYSTEM_ACTIONS", "false").lower() == "true"
+        )
         if action == "alert":
+            message = str(payload.get("message") or "Security alert from AdminView").strip()
+            severity = str(payload.get("severity") or "warning").lower()
+            show_alert_window(message, severity)
             return {
                 "success": True,
                 "action": action,
-                "message": payload.get("message", ""),
+                "message": message,
                 "delivered": True,
+                "severity": severity,
             }
 
-        if os.getenv("AGENT_ENABLE_SYSTEM_ACTIONS", "false").lower() != "true":
+        if action == "unlock":
+            agent_state["is_locked"] = False
+            agent_state["unlock_code"] = None
+            agent_state["lock_expiry"] = 0.0
+            agent_state["force_unlock"] = True
+            print("[Agent] Unlock command received from admin")
             return {
                 "success": True,
                 "action": action,
-                "dryRun": True,
-                "message": "System action not executed in development mode",
+                "status": "unlocked",
             }
 
         if action == "lock":
-            if os.name == "nt":
-                import ctypes
+            unlock_code = str(payload.get("unlockCode") or "").strip()
+            lock_reason = str(payload.get("lockReason") or "Security policy violation").strip()
+            expiry_minutes = max(1, int(payload.get("expiryMinutes") or 10))
+            agent_state["unlock_code"] = unlock_code or None
+            agent_state["lock_reason"] = lock_reason
+            agent_state["lock_expiry"] = time.time() + (expiry_minutes * 60)
+            agent_state["is_locked"] = True
+            agent_state["force_unlock"] = False
+            show_lock_overlay(lock_reason, self.auth)
 
-                locked = bool(ctypes.windll.user32.LockWorkStation())
-                if not locked:
-                    raise RuntimeError("LockWorkStation returned false")
-                return {"success": True, "action": action, "locked": True}
+            if os.name == "nt":
+                if system_actions_enabled:
+                    import ctypes
+
+                    locked = bool(ctypes.windll.user32.LockWorkStation())
+                    if not locked:
+                        raise RuntimeError("LockWorkStation returned false")
+                return {
+                    "success": True,
+                    "action": action,
+                    "locked": True,
+                    "dryRun": not system_actions_enabled,
+                    "expiryMinutes": expiry_minutes,
+                }
             raise RuntimeError("Lock is only supported on Windows")
 
         if action == "shutdown":
+            reason = str(payload.get("reason") or "Administrative shutdown").strip()
+            delay = max(5, int(payload.get("delaySeconds") or 30))
+            show_shutdown_window(reason, delay, system_actions_enabled)
             if os.name == "nt":
-                subprocess.run(
-                    ["shutdown", "/s", "/t", "30", "/c", "Admin View security action"],
-                    check=True,
-                )
-                return {"success": True, "action": action, "scheduled": True}
+                return {
+                    "success": True,
+                    "action": action,
+                    "scheduled": True,
+                    "delaySeconds": delay,
+                    "dryRun": not system_actions_enabled,
+                }
             raise RuntimeError("Shutdown is only supported on Windows")
 
         raise RuntimeError(f"Unsupported action: {action}")
@@ -1223,6 +1585,7 @@ class DesktopSecurityAgent:
                     "/start",
                     "/stop",
                     "/action/lock",
+                    "/action/unlock",
                     "/action/shutdown",
                     "/action/alert",
                 ):
@@ -1241,10 +1604,9 @@ class DesktopSecurityAgent:
                         body = self.rfile.read(length) if length > 0 else b"{}"
                         payload = json.loads(body.decode("utf-8", errors="ignore"))
                         action = parsed.path.split("/")[-1]
-                        if action in ("lock", "shutdown"):
-                            if self.headers.get("X-Agent-Secret") != AGENT_SECRET:
-                                self._finish_json(401, {"error": "Unauthorized"})
-                                return
+                        if self.headers.get("X-Agent-Secret") != AGENT_SECRET:
+                            self._finish_json(401, {"error": "Unauthorized"})
+                            return
                         result = agent.perform_action(action, payload)
                         self._finish_json(200, result)
                         return

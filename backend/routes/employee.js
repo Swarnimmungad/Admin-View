@@ -1,4 +1,5 @@
 import { Router } from "express";
+import crypto from "crypto";
 import mongoose from "mongoose";
 import employee from "../middleware/auth.js";
 
@@ -11,6 +12,67 @@ import FullTrackingParameters from "../models/FullTrackingParameters.js";
 const { employeeAuth } = employee;
 const { validateQueryParams, validateEmployeePreferences } = validation;
 const router = Router();
+let adminSecurityConnectionPromise = null;
+
+async function getAdminSecurityConnection() {
+  if (!adminSecurityConnectionPromise) {
+    const adminMongoUri =
+      process.env.ADMIN_MONGODB_URI ||
+      process.env.ADMIN_MONGO_URI ||
+      process.env.MONGODB_URI;
+
+    adminSecurityConnectionPromise = mongoose
+      .createConnection(adminMongoUri)
+      .asPromise()
+      .catch((error) => {
+        adminSecurityConnectionPromise = null;
+        throw error;
+      });
+  }
+
+  return adminSecurityConnectionPromise;
+}
+
+const stableStringify = (value) => {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableStringify(entry)).join(",")}]`;
+  }
+  const keys = Object.keys(value).sort();
+  return `{${keys
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+    .join(",")}}`;
+};
+
+async function logUnlockAudit(AuditLogModel, entry) {
+  const prev = await AuditLogModel.findOne().sort({ createdAt: -1 }).lean();
+  const prevHash = prev?.hash || "";
+  const payload = {
+    type: entry.type || entry.action,
+    action: entry.action,
+    actorId: entry.actorId || null,
+    actorRole: entry.actorRole || null,
+    resourceType: entry.resourceType || null,
+    resourceId: entry.resourceId || null,
+    reason: entry.reason || null,
+    payload: entry.payload || null,
+    at: new Date().toISOString(),
+  };
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${prevHash}|${stableStringify(payload)}`)
+    .digest("hex");
+
+  await AuditLogModel.create({
+    ...entry,
+    type: entry.type || entry.action,
+    prevHash,
+    hash,
+    at: new Date(),
+  });
+}
 
 router.get("/alerts", employeeAuth, async (req, res) => {
   try {
@@ -45,6 +107,117 @@ router.post("/alerts/:alertId/read", employeeAuth, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     res.json({ success: true });
+  }
+});
+
+router.post("/verify-unlock-code", async (req, res) => {
+  try {
+    const { employeeId, code } = req.body || {};
+    if (!employeeId || !code) {
+      return res.status(400).json({
+        valid: false,
+        error: "employeeId and code are required",
+      });
+    }
+
+    const employeeDoc = await Employee.findOne({
+      $or: [{ employeeId: String(employeeId) }, { _id: employeeId }],
+    })
+      .select("_id employeeId")
+      .lean();
+
+    if (!employeeDoc?._id) {
+      return res.status(400).json({
+        valid: false,
+        error: "Employee not found",
+      });
+    }
+
+    const adminDb = await getAdminSecurityConnection();
+    const LockCodeModel =
+      adminDb.models.LockCode ||
+      adminDb.model(
+        "LockCode",
+        new mongoose.Schema(
+          {
+            employeeId: mongoose.Schema.Types.ObjectId,
+            code: String,
+            issuedBy: mongoose.Schema.Types.ObjectId,
+            reason: String,
+            isUsed: Boolean,
+            usedAt: Date,
+            unlockedBy: String,
+            createdAt: Date,
+            expiresAt: Date,
+          },
+          { collection: "lockcodes", strict: false },
+        ),
+      );
+    const AuditLogModel =
+      adminDb.models.AuditLog ||
+      adminDb.model(
+        "AuditLog",
+        new mongoose.Schema(
+          {
+            type: String,
+            action: String,
+            actorId: String,
+            actorRole: String,
+            resourceType: String,
+            resourceId: String,
+            reason: String,
+            payload: mongoose.Schema.Types.Mixed,
+            prevHash: String,
+            hash: String,
+            at: Date,
+          },
+          { collection: "audits", strict: false, timestamps: true },
+        ),
+      );
+
+    const lockCode = await LockCodeModel.findOne({
+      employeeId: employeeDoc._id,
+      code: String(code).trim(),
+      isUsed: false,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+
+    if (!lockCode) {
+      return res.status(400).json({
+        valid: false,
+        error: "Invalid or expired unlock code",
+      });
+    }
+
+    await LockCodeModel.findByIdAndUpdate(lockCode._id, {
+      isUsed: true,
+      usedAt: new Date(),
+      unlockedBy: "code",
+    });
+
+    await logUnlockAudit(AuditLogModel, {
+      type: "employee_unlocked",
+      action: "employee_unlocked",
+      actorId: employeeDoc.employeeId,
+      actorRole: "employee",
+      resourceType: "employee",
+      resourceId: employeeDoc.employeeId,
+      payload: {
+        unlockedBy: "code",
+        lockCodeId: String(lockCode._id),
+      },
+    });
+
+    return res.json({
+      valid: true,
+      message: "Code verified. Unlocking screen.",
+    });
+  } catch (error) {
+    console.error("[Employee] verify unlock code failed:", error.message);
+    return res.status(500).json({
+      valid: false,
+      error: "Unable to verify unlock code",
+    });
   }
 });
 

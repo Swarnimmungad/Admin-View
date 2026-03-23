@@ -367,6 +367,15 @@ export const adminApi = {
     )
   },
 
+  employeeLockStatus(employeeId: string) {
+    return adminRequest<{
+      success: boolean
+      isLocked: boolean
+      expiresAt?: string | null
+      lockCodeId?: string | null
+    }>(`/admin/employee/${encodeURIComponent(employeeId)}/lock-status`)
+  },
+
   employeeReport(employeeId: string) {
     return adminRequest<{ success: boolean; [key: string]: any }>(
       `/reports/employee/${encodeURIComponent(employeeId)}`
@@ -406,15 +415,26 @@ export const adminApi = {
   },
 
   adminAction(
-    action: 'lock' | 'shutdown' | 'alert',
+    action: 'lock' | 'unlock' | 'shutdown' | 'alert',
     employeeId: string,
     payload: Record<string, unknown> = {}
   ) {
-    return adminRequest<{ success: boolean; message?: string; error?: string; agentOffline?: boolean; result?: any }>(
-      `/admin/actions/${encodeURIComponent(action)}/${encodeURIComponent(employeeId)}`,
+    return adminRequest<{
+      success: boolean
+      status?: string
+      code?: string
+      expiresAt?: string
+      lockCodeId?: string
+      agentOnline?: boolean
+      message?: string
+      error?: string
+      agentOffline?: boolean
+      result?: any
+    }>(
+      `/admin/employee/${encodeURIComponent(employeeId)}/action`,
       {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ action, ...payload }),
       }
     )
   },
