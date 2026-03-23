@@ -379,13 +379,11 @@ router.get("/employee/:employeeId/lock-status", adminAuthMiddleware, async (req,
     const activeLock = await LockCode.findOne({
       employeeId: employee._id,
       isUsed: false,
-      expiresAt: { $gt: new Date() },
     }).sort({ createdAt: -1 });
 
     return res.json({
       success: true,
       isLocked: Boolean(activeLock),
-      expiresAt: activeLock?.expiresAt || null,
       lockCodeId: activeLock?._id || null,
     });
   } catch (error) {
@@ -438,13 +436,11 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
       );
 
       const code = crypto.randomInt(100000, 1000000).toString();
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
       const lockCode = await LockCode.create({
         employeeId: employee._id,
         code,
         issuedBy: req.admin._id,
         reason: trimmedReason,
-        expiresAt,
       });
 
       let agentOnline = true;
@@ -488,7 +484,6 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         reason: trimmedReason,
         payload: {
           lockCodeId: lockCode._id.toString(),
-          expiresAt,
           workspaceId: employee.workspaceId?.toString?.() || null,
           agentOnline,
           agentResult,
@@ -500,7 +495,6 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         status: "locked",
         lockCodeId: lockCode._id,
         code,
-        expiresAt,
         agentOnline,
         message: "Screen locked. Share this code with the employee to unlock.",
       });
@@ -604,13 +598,45 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         });
       }
 
-      const normalizedSeverity = ["info", "warning", "critical"].includes(
-        String(severity || "").toLowerCase(),
-      )
-        ? String(severity).toLowerCase()
-        : "warning";
-
       let agentOnline = true;
+      const normalizedSeverity =
+        String(severity || "warning").toLowerCase() === "critical"
+          ? "critical"
+          : String(severity || "warning").toLowerCase() === "info"
+            ? "info"
+            : "warning";
+
+      const db = mongoose.connection.db;
+      const adminAlert = {
+        _id: new mongoose.Types.ObjectId(),
+        employeeId,
+        workspaceId: employee.workspaceId || null,
+        message: alertMessage,
+        severity: normalizedSeverity,
+        sentBy: req.admin?.email || "admin",
+        sentAt: new Date(),
+        read: false,
+      };
+
+      await new SystemAlert({
+        alertId: `ADMIN-${Date.now()}`,
+        severity: normalizedSeverity === "critical" ? "critical" : normalizedSeverity === "info" ? "low" : "medium",
+        category: "admin-message",
+        employeeId,
+        workspaceId: employee.workspaceId,
+        title: "Admin Alert",
+        description: alertMessage,
+        status: "new",
+        adminAction: {
+          actionType: "send_alert",
+          triggeredBy: req.admin._id,
+          timestamp: new Date(),
+          details: { severity: normalizedSeverity },
+        },
+      }).save();
+
+      await db.collection("adminAlerts").insertOne(adminAlert);
+
       try {
         await sendAgentCommand(employeeId, "/action/alert", {
           message: alertMessage,
@@ -635,6 +661,7 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
           severity: normalizedSeverity,
           workspaceId: employee.workspaceId?.toString?.() || null,
           agentOnline,
+          alertId: adminAlert._id.toString(),
         },
       });
 
@@ -643,6 +670,7 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         status: "alert_sent",
         message: "Alert delivered to employee screen.",
         agentOnline,
+        alertId: adminAlert._id.toString(),
       });
     }
 

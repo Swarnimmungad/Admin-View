@@ -126,6 +126,18 @@ const buildBehaviorTimeline = (trackingData: any[]) => {
         risk,
       })
     })
+
+    const fileMovement = Array.isArray(item?.fileSystemActivity?.lastSevenFiles)
+      ? item.fileSystemActivity.lastSevenFiles
+      : []
+    fileMovement.forEach((evt: any) => {
+      items.push({
+        ts: new Date(evt?.accessTime || item?.timestamp || Date.now()).getTime(),
+        title: 'File Movement',
+        detail: `${evt?.operation || 'open'} ${evt?.fileName || evt?.filePath || 'file'}`,
+        risk: normalizeRisk(evt?.riskLevel || risk),
+      })
+    })
   })
 
   return items
@@ -282,8 +294,15 @@ export default function EmployeeDetailPage() {
         }
         if (reportRes.status === 'fulfilled') setReportData(reportRes.value)
 
+        const resolvedTrackingData =
+          trackingRes.status === 'fulfilled' ? trackingRes.value.data || [] : []
+
         if (sessionsRes.status === 'fulfilled') {
-          const latestSessionId = (sessionsRes.value.sessions || [])[0]?.sessionId
+          const latestSessionWithData = resolvedTrackingData
+            .slice()
+            .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
+            .find((item) => Boolean(item?.sessionId))?.sessionId
+          const latestSessionId = latestSessionWithData || (sessionsRes.value.sessions || [])[0]?.sessionId
           if (latestSessionId) {
             setSummaryLoading(true)
             setSummaryError('')
@@ -389,8 +408,8 @@ export default function EmployeeDetailPage() {
   }, [screenshots])
 
   const workflowCards = React.useMemo(() => {
-    if (sessionSummary?.timelineEvents?.length) {
-      return sessionSummary.timelineEvents.slice(0, 5).map((item: any, index: number) => ({
+    const summaryCards = sessionSummary?.timelineEvents?.length
+      ? sessionSummary.timelineEvents.slice(0, 5).map((item: any, index: number) => ({
         id: `${item?.time || 'event'}-${index}`,
         at: item?.time || null,
         workflow: item?.event || 'workflow_observed',
@@ -398,11 +417,10 @@ export default function EmployeeDetailPage() {
         confidence: typeof item?.confidence === 'number' ? item.confidence : null,
         risk: normalizeRisk(item?.riskLevel),
       }))
-    }
+      : []
 
-    return screenshots
+    const screenshotCards = screenshots
       .filter((shot) => shot?.safeSignals?.screenIntelligence)
-      .slice(0, 5)
       .map((shot) => ({
         id: shot.artifactId,
         at: shot.capturedAt || shot.createdAt,
@@ -411,13 +429,66 @@ export default function EmployeeDetailPage() {
         confidence: shot.safeSignals.screenIntelligence.confidence || null,
         risk: normalizeRisk(shot.riskLevel || (shot.safeSignals.screenIntelligence.confidence > 0.8 ? 'medium' : 'low')),
       }))
-  }, [screenshots, sessionSummary])
+    const fileMovementCards = trackingData.flatMap((item: any, index: number) => {
+      const recentFileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
+      const fileSystemEvents = Array.isArray(item?.fileSystemActivity?.lastSevenFiles) ? item.fileSystemActivity.lastSevenFiles : []
+
+      return [
+        ...recentFileEvents.map((event: any, eventIndex: number) => ({
+          id: `behavior-file-${index}-${eventIndex}`,
+          at: event?.timestamp || item?.timestamp || null,
+          workflow: `file_${event?.action || 'activity'}`,
+          detail: `${event?.action || 'open'} ${event?.filetype || 'file'} in ${event?.directory_class || event?.directoryClass || 'workspace'}`,
+          confidence: typeof item?.itsScore?.value === 'number' ? item.itsScore.value : null,
+          risk: normalizeRisk(item?.itsScore?.riskLevel || item?.riskLevel || 'medium'),
+        })),
+        ...fileSystemEvents.map((event: any, eventIndex: number) => ({
+          id: `fs-file-${index}-${eventIndex}`,
+          at: event?.accessTime || item?.timestamp || null,
+          workflow: `file_${event?.operation || 'activity'}`,
+          detail: `${event?.operation || 'open'} ${event?.fileName || event?.filePath || 'file'}`,
+          confidence: typeof item?.itsScore?.value === 'number' ? item.itsScore.value : null,
+          risk: normalizeRisk(event?.riskLevel || item?.itsScore?.riskLevel || 'medium'),
+        })),
+      ]
+    })
+
+    const combined = [...summaryCards, ...screenshotCards, ...fileMovementCards]
+      .filter((card) => Boolean(card.workflow))
+      .sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime())
+
+    return combined.slice(0, 6)
+  }, [screenshots, sessionSummary, trackingData])
 
   const latestWorkflowPath = React.useMemo(() => {
     const path = workflowCards.map((card) => card.workflow).filter(Boolean)
-    if (!path.length) return 'AI Analysis pending — screen analysis begins after employee grants screen share consent.'
+    if (!path.length) return 'Waiting for processed screen or file activity from the current employee session.'
     return path.reverse().join(' -> ')
   }, [workflowCards])
+
+  const recentFileMovement = React.useMemo(() => {
+    return trackingData
+      .flatMap((item: any) => {
+        const fileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
+        const fileSystemEvents = Array.isArray(item?.fileSystemActivity?.lastSevenFiles) ? item.fileSystemActivity.lastSevenFiles : []
+        return [
+          ...fileEvents.map((event: any) => ({
+            at: event?.timestamp || item?.timestamp || null,
+            label: `${event?.action || 'open'} ${event?.filetype || 'file'}`,
+            detail: event?.directory_class || event?.directoryClass || 'workspace',
+            risk: normalizeRisk(item?.itsScore?.riskLevel || item?.riskLevel || 'medium'),
+          })),
+          ...fileSystemEvents.map((event: any) => ({
+            at: event?.accessTime || item?.timestamp || null,
+            label: `${event?.operation || 'open'} ${event?.fileName || event?.filePath || 'file'}`,
+            detail: event?.fileType || event?.riskLevel || 'workspace',
+            risk: normalizeRisk(event?.riskLevel || item?.itsScore?.riskLevel || 'medium'),
+          })),
+        ]
+      })
+      .sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime())
+      .slice(0, 6)
+  }, [trackingData])
 
   const timelineEvents = React.useMemo(
     () => buildTimelineEvents({ trackingData, sessions, alerts, securityEvents }),
@@ -792,7 +863,7 @@ export default function EmployeeDetailPage() {
               </div>
               {!workflowCards.length ? (
                 <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
-                  AI Analysis pending — screen analysis begins after employee grants screen share consent.
+                  No processed screen or file activity has reached this employee profile yet. Start screen sharing or wait for the next tracking batch.
                 </div>
               ) : (
                 <>
@@ -835,6 +906,37 @@ export default function EmployeeDetailPage() {
                     Risk indicators found:{' '}
                     {sessionSummary?.riskHighlights?.length ? sessionSummary.riskHighlights.join(', ') : 'None in last 30 minutes'}
                   </p>
+                  <div className="mt-5 rounded-lg border border-white/10 bg-[#181826] p-4">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                        Employee File Movement
+                      </h3>
+                      <span className="text-xs text-white/35">{recentFileMovement.length} recent events</span>
+                    </div>
+                    {recentFileMovement.length ? (
+                      <div className="space-y-2">
+                        {recentFileMovement.map((item, index) => (
+                          <div
+                            key={`${item.label}-${String(item.at)}-${index}`}
+                            className="flex flex-col gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3 md:flex-row md:items-center md:justify-between"
+                          >
+                            <div>
+                              <p className="text-sm font-medium text-white">{item.label}</p>
+                              <p className="mt-1 text-xs text-white/40">{item.detail}</p>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase ${riskBadgeClass[item.risk]}`}>
+                                {item.risk}
+                              </span>
+                              <span className="text-xs text-white/35">{formatTimeOnly(item.at)}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-white/35">No file movement captured yet for this session.</p>
+                    )}
+                  </div>
                 </>
               )}
             </section>

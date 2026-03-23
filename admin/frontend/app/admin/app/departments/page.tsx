@@ -16,6 +16,7 @@ function getEmployeeScore(employee: any) {
 export default function DepartmentsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [departments, setDepartments] = useState<Array<any>>([])
+  const [selectedDepartment, setSelectedDepartment] = useState<any | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -123,7 +124,8 @@ export default function DepartmentsPage() {
           {filteredDepts.map((dept) => (
             <div
               key={dept.name}
-              className="bg-[#1a1a26] border border-white/8 rounded-xl p-5 hover:border-white/15 transition-all hover:shadow-lg hover:shadow-blue-500/5"
+              className="cursor-pointer bg-[#1a1a26] border border-white/8 rounded-xl p-5 hover:border-white/15 transition-all hover:shadow-lg hover:shadow-blue-500/5"
+              onClick={() => setSelectedDepartment(dept)}
             >
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
@@ -166,6 +168,72 @@ export default function DepartmentsPage() {
             <p className="mt-2 text-sm text-white/35">Try a different search term.</p>
           </GlassCard>
         )}
+
+        {selectedDepartment ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
+            onClick={() => setSelectedDepartment(null)}
+          >
+            <div
+              className="w-full max-w-3xl rounded-2xl border border-white/10 bg-[#11111a] p-6 shadow-2xl shadow-black/40"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-2xl font-semibold text-white">{selectedDepartment.name}</h2>
+                  <p className="mt-1 text-sm text-white/40">
+                    {selectedDepartment.subtitle} • {selectedDepartment.employees.length} employees
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="rounded-lg border border-white/10 px-3 py-2 text-sm text-white/55 transition-colors hover:text-white"
+                  onClick={() => setSelectedDepartment(null)}
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="mt-6 overflow-hidden rounded-xl border border-white/8">
+                <div className="grid grid-cols-[1.5fr_1fr_1fr] bg-white/[0.04] px-4 py-3 text-[11px] uppercase tracking-[0.08em] text-white/40">
+                  <span>Employee</span>
+                  <span>Employee ID</span>
+                  <span>ITS Score</span>
+                </div>
+                <div className="max-h-[420px] overflow-y-auto">
+                  {selectedDepartment.employees.map((employee: any, index: number) => {
+                    const score = getEmployeeScore(employee)
+                    const badgeClass =
+                      score >= 0.7
+                        ? 'border-red-500/30 bg-red-500/20 text-red-300'
+                        : score >= 0.3
+                          ? 'border-amber-500/30 bg-amber-500/20 text-amber-300'
+                          : 'border-green-500/30 bg-green-500/20 text-green-300'
+                    return (
+                      <div
+                        key={employee.employeeId}
+                        className={`grid grid-cols-[1.5fr_1fr_1fr] items-center px-4 py-3 text-sm ${
+                          index % 2 === 0 ? 'bg-[#161622]' : 'bg-[#12121a]'
+                        }`}
+                      >
+                        <div>
+                          <p className="font-medium text-white">{employee.name || 'Unknown Employee'}</p>
+                          <p className="mt-1 text-xs text-white/35">{employee.email || selectedDepartment.subtitle}</p>
+                        </div>
+                        <p className="font-mono text-white/75">{employee.employeeId}</p>
+                        <div>
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${badgeClass}`}>
+                            {score.toFixed(3)}
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </AppShell>
   )

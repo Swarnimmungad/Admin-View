@@ -148,7 +148,6 @@ router.post("/verify-unlock-code", async (req, res) => {
             usedAt: Date,
             unlockedBy: String,
             createdAt: Date,
-            expiresAt: Date,
           },
           { collection: "lockcodes", strict: false },
         ),
@@ -179,13 +178,12 @@ router.post("/verify-unlock-code", async (req, res) => {
       employeeId: employeeDoc._id,
       code: String(code).trim(),
       isUsed: false,
-      expiresAt: { $gt: new Date() },
     }).lean();
 
     if (!lockCode) {
       return res.status(400).json({
         valid: false,
-        error: "Invalid or expired unlock code",
+        error: "Invalid unlock code",
       });
     }
 

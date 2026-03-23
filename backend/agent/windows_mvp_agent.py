@@ -51,6 +51,23 @@ except Exception as exc:  # pragma: no cover
     ) from exc
 
 
+def _load_agent_env_file() -> None:
+    env_path = Path("backend/agent/.env")
+    if not env_path.exists():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+    except Exception as exc:
+        print(f"[Agent] Failed to load backend/agent/.env: {exc}")
+
+
+_load_agent_env_file()
+
 API_BASE = os.getenv("EMPLOYEE_API_BASE", "http://localhost:5000/api")
 EMPLOYEE_TOKEN = os.getenv("EMPLOYEE_TOKEN", "")
 DEVICE_ID = os.getenv("DEVICE_ID", "win-agent-dev")
@@ -63,6 +80,7 @@ TOKEN_CACHE_FILE = Path(os.getenv("AGENT_TOKEN_CACHE_FILE", "backend/agent/agent
 CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
 CONTROL_BIND_HOST = os.getenv("AGENT_BIND_HOST", "0.0.0.0")
 AGENT_SECRET = os.getenv("AGENT_SECRET", "adminview-agent-2026")
+IS_DEV = os.environ.get("AGENT_ENV", "development") == "development"
 CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
 CAMERA_IN_AGENT = os.getenv("CAMERA_IN_AGENT", "false").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
@@ -96,7 +114,6 @@ TERMINAL_REPORT_INTERVAL = 30  # seconds
 agent_state: Dict[str, Any] = {
     "is_locked": False,
     "unlock_code": None,
-    "lock_expiry": 0.0,
     "force_unlock": False,
     "lock_reason": "",
 }
@@ -148,7 +165,11 @@ def get_employee_identifier(auth: "AuthClient") -> str:
     )
 
 
-def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
+def show_lock_overlay(
+    reason: str,
+    auth: "AuthClient",
+    unlock_code: Optional[str] = None,
+) -> None:
     """Show a top-most unlock prompt while the machine is considered locked."""
     def _show() -> None:
         try:
@@ -160,15 +181,21 @@ def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
         overlay = tk.Tk()
         overlay.title("AdminView Security Lock")
         overlay.configure(bg="#0a0a0f")
-        overlay.geometry("760x420")
         overlay.attributes("-topmost", True)
+        overlay.overrideredirect(True)
         try:
-            overlay.state("zoomed")
+            overlay.attributes("-fullscreen", True)
         except Exception:
             overlay.attributes("-fullscreen", True)
+        try:
+            overlay.lift()
+            overlay.focus_force()
+            overlay.grab_set()
+        except Exception:
+            pass
 
         container = tk.Frame(overlay, bg="#0a0a0f")
-        container.pack(expand=True)
+        container.pack(expand=True, fill="both")
 
         tk.Label(
             container,
@@ -195,6 +222,39 @@ def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
             bg="#0a0a0f",
             fg="#a0a0b8",
         ).pack(pady=(0, 20))
+
+        if IS_DEV and unlock_code:
+            dev_frame = tk.Frame(
+                container,
+                bg="#1a3a1a",
+                highlightbackground="#22c55e",
+                highlightthickness=1,
+            )
+            dev_frame.pack(pady=(0, 20), padx=60, fill="x")
+
+            tk.Label(
+                dev_frame,
+                text="DEV MODE - Unlock Code",
+                font=("Arial", 10, "bold"),
+                bg="#1a3a1a",
+                fg="#22c55e",
+            ).pack(pady=(8, 2))
+
+            tk.Label(
+                dev_frame,
+                text=unlock_code,
+                font=("Arial", 32, "bold"),
+                bg="#1a3a1a",
+                fg="#22c55e",
+            ).pack(pady=(0, 8))
+
+            tk.Label(
+                dev_frame,
+                text="This box is hidden in production",
+                font=("Arial", 9),
+                bg="#1a3a1a",
+                fg="#22c55e",
+            ).pack(pady=(0, 8))
 
         code_var = tk.StringVar()
         error_var = tk.StringVar()
@@ -234,7 +294,10 @@ def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
             agent_state["is_locked"] = False
             agent_state["force_unlock"] = False
             agent_state["unlock_code"] = None
-            agent_state["lock_expiry"] = 0.0
+            try:
+                overlay.grab_release()
+            except Exception:
+                pass
             try:
                 overlay.destroy()
             except Exception:
@@ -244,10 +307,6 @@ def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
             entered_code = code_var.get().strip()
             if not entered_code:
                 error_var.set("Enter the unlock code.")
-                return
-
-            if time.time() > float(agent_state.get("lock_expiry", 0.0)):
-                close_overlay()
                 return
 
             employee_id = get_employee_identifier(auth)
@@ -270,7 +329,7 @@ def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
                 close_overlay()
                 return
 
-            error_var.set("Invalid or expired code. Please try again.")
+            error_var.set("Incorrect code. Contact your administrator.")
             code_var.set("")
 
         entry.bind("<Return>", try_unlock)
@@ -288,17 +347,61 @@ def show_lock_overlay(reason: str, auth: "AuthClient") -> None:
             cursor="hand2",
         ).pack(pady=16)
 
-        def monitor_lock_state() -> None:
-            if (
-                agent_state.get("force_unlock")
-                or not agent_state.get("is_locked")
-                or time.time() > float(agent_state.get("lock_expiry", 0.0))
-            ):
+        def check_admin_unlock() -> None:
+            if agent_state.get("force_unlock", False):
+                agent_state["force_unlock"] = False
                 close_overlay()
                 return
-            overlay.after(1000, monitor_lock_state)
+            if not agent_state.get("is_locked", False):
+                close_overlay()
+                return
+            overlay.after(5000, check_admin_unlock)
 
-        overlay.after(1000, monitor_lock_state)
+        overlay.after(5000, check_admin_unlock)
+
+        def keep_foreground() -> None:
+            if not agent_state.get("is_locked", False):
+                return
+            try:
+                overlay.attributes("-topmost", True)
+                overlay.lift()
+                entry.focus_force()
+            except Exception:
+                pass
+            overlay.after(1500, keep_foreground)
+
+        keep_foreground()
+
+        if IS_DEV:
+            escape_count = [0]
+            escape_timer = [None]
+
+            def reset_escape_count() -> None:
+                escape_count[0] = 0
+                escape_timer[0] = None
+
+            def on_escape(_event: Any) -> None:
+                escape_count[0] += 1
+                if escape_count[0] >= 3:
+                    print("[Agent][DEV] Emergency escape triggered")
+                    agent_state["is_locked"] = False
+                    agent_state["unlock_code"] = None
+                    agent_state["force_unlock"] = False
+                    close_overlay()
+                    return
+
+                remaining = 3 - escape_count[0]
+                print(
+                    f"[Agent][DEV] Press Escape {remaining} more times to force unlock"
+                )
+                if escape_timer[0]:
+                    overlay.after_cancel(escape_timer[0])
+                escape_timer[0] = overlay.after(2000, reset_escape_count)
+
+            overlay.bind("<Escape>", on_escape)
+            overlay.focus_set()
+
+        overlay.bind("<Alt-F4>", lambda _event: "break")
         overlay.protocol("WM_DELETE_WINDOW", lambda: None)
         overlay.mainloop()
 
@@ -1372,7 +1475,6 @@ class DesktopSecurityAgent:
         if action == "unlock":
             agent_state["is_locked"] = False
             agent_state["unlock_code"] = None
-            agent_state["lock_expiry"] = 0.0
             agent_state["force_unlock"] = True
             print("[Agent] Unlock command received from admin")
             return {
@@ -1384,27 +1486,27 @@ class DesktopSecurityAgent:
         if action == "lock":
             unlock_code = str(payload.get("unlockCode") or "").strip()
             lock_reason = str(payload.get("lockReason") or "Security policy violation").strip()
-            expiry_minutes = max(1, int(payload.get("expiryMinutes") or 10))
             agent_state["unlock_code"] = unlock_code or None
             agent_state["lock_reason"] = lock_reason
-            agent_state["lock_expiry"] = time.time() + (expiry_minutes * 60)
             agent_state["is_locked"] = True
             agent_state["force_unlock"] = False
-            show_lock_overlay(lock_reason, self.auth)
+            show_lock_overlay(lock_reason, self.auth, unlock_code if IS_DEV else None)
 
             if os.name == "nt":
-                if system_actions_enabled:
+                if not IS_DEV and system_actions_enabled:
                     import ctypes
 
                     locked = bool(ctypes.windll.user32.LockWorkStation())
                     if not locked:
                         raise RuntimeError("LockWorkStation returned false")
+                elif IS_DEV:
+                    print("[Agent][DEV] Skipping Windows LockWorkStation - dev mode")
+                    print(f"[Agent][DEV] Unlock code: {unlock_code}")
                 return {
                     "success": True,
                     "action": action,
                     "locked": True,
                     "dryRun": not system_actions_enabled,
-                    "expiryMinutes": expiry_minutes,
                 }
             raise RuntimeError("Lock is only supported on Windows")
 

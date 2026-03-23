@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Groq from "groq-sdk";
+import DataSyncService from "./DataSync.js";
 
 const getGroqClient = () =>
   new Groq({
@@ -33,13 +34,23 @@ const inferRiskLevel = (score) => {
 
 class SessionSummarizerService {
   constructor() {
+    this.dataSyncService = new DataSyncService();
     this.WorkflowEvent = this.getWorkflowEventModel();
     this.ItsScoreHistory = this.getItsScoreHistoryModel();
+    this.Event = this.getEventModel();
+  }
+
+  getEmployeeConnection() {
+    return (
+      this.dataSyncService.employeeDB ||
+      mongoose.connection
+    );
   }
 
   getWorkflowEventModel() {
-    if (mongoose.models.WorkflowEventReplay) {
-      return mongoose.models.WorkflowEventReplay;
+    const connection = this.getEmployeeConnection();
+    if (connection.models.WorkflowEventReplay) {
+      return connection.models.WorkflowEventReplay;
     }
 
     const schema = new mongoose.Schema(
@@ -56,12 +67,13 @@ class SessionSummarizerService {
       { collection: "workflow_events", strict: false }
     );
 
-    return mongoose.model("WorkflowEventReplay", schema);
+    return connection.model("WorkflowEventReplay", schema);
   }
 
   getItsScoreHistoryModel() {
-    if (mongoose.models.ItsScoreHistoryReplay) {
-      return mongoose.models.ItsScoreHistoryReplay;
+    const connection = this.getEmployeeConnection();
+    if (connection.models.ItsScoreHistoryReplay) {
+      return connection.models.ItsScoreHistoryReplay;
     }
 
     const schema = new mongoose.Schema(
@@ -75,11 +87,128 @@ class SessionSummarizerService {
       { collection: "its_score_history", strict: false }
     );
 
-    return mongoose.model("ItsScoreHistoryReplay", schema);
+    return connection.model("ItsScoreHistoryReplay", schema);
+  }
+
+  getEventModel() {
+    const connection = this.getEmployeeConnection();
+    if (connection.models.EventReplay) {
+      return connection.models.EventReplay;
+    }
+
+    const schema = new mongoose.Schema({}, { collection: "events", strict: false });
+    return connection.model("EventReplay", schema);
+  }
+
+  buildWorkflowFallback(trackingData = [], eventDocs = []) {
+    const workflowFromTracking = trackingData.flatMap((item) => {
+      const fileEvents = Array.isArray(item?.behavior?.recentFileEvents)
+        ? item.behavior.recentFileEvents
+        : [];
+      const fileMoves = Array.isArray(item?.fileSystemActivity?.lastSevenFiles)
+        ? item.fileSystemActivity.lastSevenFiles
+        : [];
+
+      const cards = [];
+
+      const screenRisk = Number(
+        item?.visualMonitoring?.contentRiskScore ??
+          item?.itsScore?.value ??
+          0,
+      );
+      const screenWindow = item?.visualMonitoring?.activeWindow;
+      if (screenWindow || screenRisk > 0) {
+        cards.push({
+          employeeId: item.employeeId,
+          sessionId: item.sessionId,
+          timestamp: new Date(item.timestamp || Date.now()).getTime(),
+          detectedWorkflow: "screen_monitoring",
+          riskIndicators: screenRisk >= 0.7 ? ["screen_risk_high"] : [],
+          confidenceScore: Number(screenRisk.toFixed(3)),
+          frameDescription: screenWindow
+            ? `Screen activity observed in ${screenWindow}`
+            : "Screen monitoring active",
+        });
+      }
+
+      fileEvents.forEach((event) => {
+        cards.push({
+          employeeId: item.employeeId,
+          sessionId: item.sessionId,
+          timestamp: new Date(event?.timestamp || item.timestamp || Date.now()).getTime(),
+          detectedWorkflow: event?.action ? `file_${event.action}` : "file_activity",
+          riskIndicators: [event?.directory_class || event?.directoryClass || event?.filetype || "workspace"],
+          confidenceScore: Number(item?.itsScore?.value || 0),
+          frameDescription: `${event?.action || "open"} ${event?.filetype || "file"} in ${event?.directory_class || event?.directoryClass || "workspace"}`,
+        });
+      });
+
+      fileMoves.forEach((event) => {
+        cards.push({
+          employeeId: item.employeeId,
+          sessionId: item.sessionId,
+          timestamp: new Date(event?.accessTime || item.timestamp || Date.now()).getTime(),
+          detectedWorkflow: event?.operation ? `file_${event.operation}` : "file_activity",
+          riskIndicators: [event?.riskLevel || event?.fileType || "workspace"],
+          confidenceScore: Number(item?.itsScore?.value || 0),
+          frameDescription: `${event?.operation || "open"} ${event?.fileName || event?.filePath || "file"}`,
+        });
+      });
+
+      return cards;
+    });
+
+    const workflowFromEvents = eventDocs
+      .filter((event) => event?.snapshot?.safe_signals?.screenIntelligence)
+      .map((event) => {
+        const screenIntelligence = event.snapshot.safe_signals.screenIntelligence;
+        return {
+          employeeId: event.user_id,
+          sessionId: event.sessionId || "",
+          timestamp: new Date(event.ts || Date.now()).getTime(),
+          detectedWorkflow: screenIntelligence.category || "screen_analysis",
+          riskIndicators: Array.isArray(screenIntelligence.keywordHits)
+            ? screenIntelligence.keywordHits.map((item) => item.word).filter(Boolean)
+            : [],
+          confidenceScore: Number(screenIntelligence.confidence || 0),
+          frameDescription:
+            screenIntelligence.summary ||
+            event.window_title ||
+            event.app_name ||
+            "Screen analysis completed",
+          moodSignal: event.snapshot.safe_signals?.moodSignal || null,
+        };
+      });
+
+    return [...workflowFromTracking, ...workflowFromEvents]
+      .sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0))
+      .slice(-60);
+  }
+
+  buildScoreFallback(trackingData = []) {
+    return trackingData
+      .map((item) => ({
+        employeeId: item.employeeId,
+        sessionId: item.sessionId,
+        itsScore: Number(item?.itsScore?.value || 0),
+        triggers: Array.isArray(item?.itsScore?.riskFactors)
+          ? item.itsScore.riskFactors
+          : [],
+        recordedAt: item?.timestamp || new Date(),
+      }))
+      .filter((item) => Number.isFinite(item.itsScore));
   }
 
   async loadSessionData(employeeId, sessionId) {
-    const [workflowEvents, itsHistory, moodSignals] = await Promise.all([
+    await this.dataSyncService.setupEmployeeDBConnection();
+    this.WorkflowEvent = this.getWorkflowEventModel();
+    this.ItsScoreHistory = this.getItsScoreHistoryModel();
+    this.Event = this.getEventModel();
+
+    const FullTrackingParameters =
+      this.dataSyncService.employeeModels.FullTrackingParameters;
+
+    const [workflowEventsRaw, itsHistoryRaw, moodSignalsRaw, trackingData, eventDocs] = await Promise.all([
       this.WorkflowEvent.find({ employeeId, sessionId }).sort({ timestamp: 1 }).lean(),
       this.ItsScoreHistory.find({ employeeId, sessionId }).sort({ recordedAt: 1 }).limit(300).lean(),
       this.WorkflowEvent.find({
@@ -90,9 +219,38 @@ class SessionSummarizerService {
         .select("moodSignal timestamp")
         .sort({ timestamp: 1 })
         .lean(),
+      FullTrackingParameters.find({ employeeId, sessionId })
+        .sort({ timestamp: 1 })
+        .limit(300)
+        .lean(),
+      this.Event.find({
+        user_id: employeeId,
+        $or: [{ sessionId }, { "snapshot.present": true }],
+      })
+        .sort({ ts: 1 })
+        .limit(200)
+        .lean(),
     ]);
 
-    return { workflowEvents, itsHistory, moodSignals };
+    const workflowEvents =
+      workflowEventsRaw.length > 0
+        ? workflowEventsRaw
+        : this.buildWorkflowFallback(trackingData, eventDocs);
+    const itsHistory =
+      itsHistoryRaw.length > 0
+        ? itsHistoryRaw
+        : this.buildScoreFallback(trackingData);
+    const moodSignals =
+      moodSignalsRaw.length > 0
+        ? moodSignalsRaw
+        : eventDocs
+            .filter((event) => event?.snapshot?.safe_signals?.moodSignal)
+            .map((event) => ({
+              moodSignal: event.snapshot.safe_signals.moodSignal,
+              timestamp: event.ts || Date.now(),
+            }));
+
+    return { workflowEvents, itsHistory, moodSignals, trackingData, eventDocs };
   }
 
   buildPrompt(employeeId, sessionId, workflowEvents, itsHistory, moodSignals) {
@@ -202,17 +360,32 @@ class SessionSummarizerService {
     throw lastError;
   }
 
-  buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory) {
+  buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory, trackingData = []) {
     const latestScore = itsHistory.length ? Number(itsHistory[itsHistory.length - 1].itsScore || 0) : 0;
+    const latestTracking = trackingData[trackingData.length - 1] || null;
+    const windowTitle = latestTracking?.visualMonitoring?.activeWindow || "current workspace";
+    const fileActivityCount = trackingData.reduce((sum, item) => {
+      const recentFileEvents = Array.isArray(item?.behavior?.recentFileEvents)
+        ? item.behavior.recentFileEvents.length
+        : 0;
+      const fileMoves = Array.isArray(item?.fileSystemActivity?.lastSevenFiles)
+        ? item.fileSystemActivity.lastSevenFiles.length
+        : 0;
+      return sum + recentFileEvents + fileMoves;
+    }, 0);
+    const latestSummaryText =
+      workflowEvents.length > 0
+        ? `Session replay built from ${workflowEvents.length} observed workflow checkpoints. Latest activity centered on ${windowTitle} with an ITS score of ${latestScore.toFixed(3)}.`
+        : `Session replay built from ${trackingData.length} behavioral samples. Latest activity centered on ${windowTitle} with an ITS score of ${latestScore.toFixed(3)}.`;
     return {
       employeeId,
       sessionId,
-      summaryText:
-        "Insufficient LLM output. Generated deterministic replay from available behavioral metadata.",
+      summaryText: latestSummaryText,
       riskHighlights: [
         `workflow_events=${workflowEvents.length}`,
         `its_samples=${itsHistory.length}`,
         `latest_its=${latestScore.toFixed(3)}`,
+        `file_activity=${fileActivityCount}`,
       ],
       timelineEvents: workflowEvents.slice(-10).map((event) => ({
         time: new Date(event.timestamp || Date.now()).toISOString(),
@@ -241,12 +414,34 @@ class SessionSummarizerService {
   async summarizeSession(employeeId, sessionId) {
     try {
       const sessionData = await this.loadSessionData(employeeId, sessionId);
-      const { workflowEvents, itsHistory } = sessionData;
+      const { workflowEvents, itsHistory, trackingData } = sessionData;
+      if ((workflowEvents.length > 0 || itsHistory.length > 0 || trackingData.length > 0) && !process.env.GROQ_API_KEY) {
+        return this.buildFallbackSummary(
+          employeeId,
+          sessionId,
+          workflowEvents,
+          itsHistory,
+          trackingData,
+        );
+      }
       const messages = this.buildSummaryMessages(employeeId, sessionId, sessionData);
       const content = await this.callGroqWithRetry(messages);
 
       try {
         const parsed = JSON.parse(content);
+        if (
+          /insufficient data/i.test(String(parsed.summaryText || "")) &&
+          (!Array.isArray(parsed.timelineEvents) || parsed.timelineEvents.length === 0) &&
+          (workflowEvents.length > 0 || itsHistory.length > 0 || trackingData.length > 0)
+        ) {
+          return this.buildFallbackSummary(
+            employeeId,
+            sessionId,
+            workflowEvents,
+            itsHistory,
+            trackingData,
+          );
+        }
         return {
           employeeId,
           sessionId,
@@ -289,7 +484,7 @@ class SessionSummarizerService {
           };
         }
 
-        return this.buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory);
+        return this.buildFallbackSummary(employeeId, sessionId, workflowEvents, itsHistory, trackingData);
       }
     } catch (err) {
       console.error("[Summarizer] All Groq attempts failed:", err.message);
