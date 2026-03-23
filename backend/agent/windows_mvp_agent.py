@@ -183,10 +183,47 @@ def show_lock_overlay(
         overlay.configure(bg="#0a0a0f")
         overlay.attributes("-topmost", True)
         overlay.overrideredirect(True)
+        screen_width = overlay.winfo_screenwidth()
+        screen_height = overlay.winfo_screenheight()
+        overlay.geometry(f"{screen_width}x{screen_height}+0+0")
         try:
             overlay.attributes("-fullscreen", True)
         except Exception:
             overlay.attributes("-fullscreen", True)
+
+        def force_cover_desktop() -> None:
+            try:
+                overlay.geometry(f"{screen_width}x{screen_height}+0+0")
+                if os.name == "nt":
+                    import ctypes
+
+                    user32 = ctypes.windll.user32
+                    hwnd = overlay.winfo_id()
+                    HWND_TOPMOST = -1
+                    SWP_NOSENDCHANGING = 0x0400
+                    SWP_SHOWWINDOW = 0x0040
+                    SM_XVIRTUALSCREEN = 76
+                    SM_YVIRTUALSCREEN = 77
+                    SM_CXVIRTUALSCREEN = 78
+                    SM_CYVIRTUALSCREEN = 79
+                    left = user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
+                    top = user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+                    width = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN) or screen_width
+                    height = user32.GetSystemMetrics(SM_CYVIRTUALSCREEN) or screen_height
+                    user32.SetWindowPos(
+                        hwnd,
+                        HWND_TOPMOST,
+                        left,
+                        top,
+                        width,
+                        height,
+                        SWP_SHOWWINDOW | SWP_NOSENDCHANGING,
+                    )
+            except Exception as exc:
+                print(f"[Agent] Failed to enforce full-screen lock overlay: {exc}")
+
+        overlay.update_idletasks()
+        force_cover_desktop()
         try:
             overlay.lift()
             overlay.focus_force()
@@ -363,6 +400,7 @@ def show_lock_overlay(
             if not agent_state.get("is_locked", False):
                 return
             try:
+                force_cover_desktop()
                 overlay.attributes("-topmost", True)
                 overlay.lift()
                 entry.focus_force()
