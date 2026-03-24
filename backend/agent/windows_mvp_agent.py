@@ -116,6 +116,7 @@ agent_state: Dict[str, Any] = {
     "unlock_code": None,
     "force_unlock": False,
     "lock_reason": "",
+    "shell_hidden": False,
 }
 
 
@@ -171,6 +172,22 @@ def show_lock_overlay(
     unlock_code: Optional[str] = None,
 ) -> None:
     """Show a top-most unlock prompt while the machine is considered locked."""
+    def set_windows_shell_visibility(visible: bool) -> None:
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            SW_HIDE = 0
+            SW_SHOW = 5
+            for class_name in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+                hwnd = user32.FindWindowW(class_name, None)
+                if hwnd:
+                    user32.ShowWindow(hwnd, SW_SHOW if visible else SW_HIDE)
+        except Exception as exc:
+            print(f"[Agent] Failed to toggle Windows shell visibility: {exc}")
+
     def _show() -> None:
         try:
             import tkinter as tk
@@ -224,6 +241,8 @@ def show_lock_overlay(
 
         overlay.update_idletasks()
         force_cover_desktop()
+        set_windows_shell_visibility(False)
+        agent_state["shell_hidden"] = True
         try:
             overlay.lift()
             overlay.focus_force()
@@ -331,6 +350,9 @@ def show_lock_overlay(
             agent_state["is_locked"] = False
             agent_state["force_unlock"] = False
             agent_state["unlock_code"] = None
+            if agent_state.get("shell_hidden"):
+                set_windows_shell_visibility(True)
+                agent_state["shell_hidden"] = False
             try:
                 overlay.grab_release()
             except Exception:
@@ -401,6 +423,7 @@ def show_lock_overlay(
                 return
             try:
                 force_cover_desktop()
+                set_windows_shell_visibility(False)
                 overlay.attributes("-topmost", True)
                 overlay.lift()
                 entry.focus_force()
