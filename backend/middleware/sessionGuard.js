@@ -10,6 +10,7 @@ export const sessionGuard = async (req, res, next) => {
   if (session.status === "locked") {
     return res.status(423).json({
       code: "SESSION_LOCKED",
+      message: session.lockReason || "Administrative security lock",
       reason: session.lockReason,
     });
   }
