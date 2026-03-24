@@ -32,6 +32,11 @@ const inferRiskLevel = (score) => {
   return "low";
 };
 
+const isGroqRateLimitError = (error) =>
+  error?.status === 429 ||
+  error?.code === "rate_limit_exceeded" ||
+  /rate limit|too many requests|quota/i.test(String(error?.message || ""));
+
 class SessionSummarizerService {
   constructor() {
     this.dataSyncService = new DataSyncService();
@@ -488,8 +493,21 @@ class SessionSummarizerService {
       }
     } catch (err) {
       console.error("[Summarizer] All Groq attempts failed:", err.message);
+      if (isGroqRateLimitError(err)) {
+        return {
+          summaryText:
+            "Session replay summary is not available right now because the Groq API limit has been reached. Please try again after a few hours.",
+          riskHighlights: [],
+          overallRiskAssessment: "unavailable",
+          recommendedAction: "monitor",
+          timelineEvents: [],
+          groqFailed: true,
+          rateLimited: true,
+        };
+      }
       return {
-        summaryText: `Session summary unavailable — ${err.message}`,
+        summaryText:
+          "Session replay summary is not available right now. Please try again later.",
         riskHighlights: [],
         overallRiskAssessment: "unknown",
         recommendedAction: "Review raw tracking data in the parameters table",

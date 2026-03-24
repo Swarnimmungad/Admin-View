@@ -12,6 +12,11 @@ const getGroqClient = () =>
     apiKey: process.env.GROQ_API_KEY,
   });
 
+const isGroqRateLimitError = (error) =>
+  error?.status === 429 ||
+  error?.code === "rate_limit_exceeded" ||
+  /rate limit|too many requests|quota/i.test(String(error?.message || ""));
+
 const normalizeMessages = (messages) =>
   (Array.isArray(messages) ? messages : [])
     .filter((m) => m && typeof m.content === "string")
@@ -145,9 +150,10 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
     });
   } catch (error) {
     logger.error("admin_ai_assistant_chat_failed", { error: error.message });
-    if (error?.status === 429) {
+    if (isGroqRateLimitError(error)) {
       return res.json({
-        message: "AI rate limit reached. Please wait 30 seconds and try again.",
+        message:
+          "AI Assistant is temporarily unavailable because the Groq API limit has been reached. Please try again after a few hours.",
         rateLimited: true,
       });
     }
