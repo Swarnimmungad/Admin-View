@@ -24,6 +24,7 @@ const systemAlertsSchema = new Schema(
         "data-exfiltration",
         "unauthorized-access",
         "system-breach",
+        "admin-message",
       ],
       required: true,
     },
