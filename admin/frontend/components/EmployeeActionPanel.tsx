@@ -263,9 +263,9 @@ export function EmployeeActionPanel({
         <Modal onClose={() => setShowLockCodeModal(false)}>
           <div className="text-center">
             <div className="mb-4 text-5xl">🔒</div>
-            <h2 className="text-xl font-bold text-white">Screen Locked</h2>
+            <h2 className="text-xl font-bold text-white">Admin Unlock Code Generated</h2>
             <p className="mb-6 mt-2 text-sm text-white/50">
-              Share this code with the employee to unlock their screen.
+              The employee workstation stays locked until this code is entered on the lock screen or an admin sends unlock.
             </p>
             <div className="mb-4 rounded-xl border-2 border-blue-500/50 bg-[#0a0a0f] p-6">
               <p className="mb-2 text-xs uppercase tracking-wider text-white/40">
@@ -274,7 +274,9 @@ export function EmployeeActionPanel({
               <p className="font-mono text-5xl font-bold tracking-[0.3em] text-blue-400">
                 {lockCode}
               </p>
-              <p className="mt-3 text-xs text-white/30">Expires in 10 minutes</p>
+              <p className="mt-3 text-xs text-white/30">
+                Lock remains active until admin unlocks or employee enters code
+              </p>
             </div>
             <button
               type="button"
@@ -291,7 +293,7 @@ export function EmployeeActionPanel({
               onClick={() => setShowLockCodeModal(false)}
               className="w-full rounded-xl border border-white/10 py-3 text-white/60 transition-colors hover:text-white"
             >
-              Close
+              Done - keep employee locked
             </button>
           </div>
         </Modal>

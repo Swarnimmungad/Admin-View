@@ -81,6 +81,8 @@ CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
 CONTROL_BIND_HOST = os.getenv("AGENT_BIND_HOST", "0.0.0.0")
 AGENT_SECRET = os.getenv("AGENT_SECRET", "adminview-agent-2026")
 IS_DEV = os.environ.get("AGENT_ENV", "development") == "development"
+SHOW_DEV_UNLOCK_CODE = os.getenv("AGENT_SHOW_DEV_UNLOCK_CODE", "false").lower() == "true"
+ALLOW_DEV_ESCAPE = os.getenv("AGENT_ENABLE_DEV_ESCAPE", "false").lower() == "true"
 CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
 CAMERA_IN_AGENT = os.getenv("CAMERA_IN_AGENT", "false").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
@@ -246,7 +248,10 @@ def show_lock_overlay(
         try:
             overlay.lift()
             overlay.focus_force()
-            overlay.grab_set()
+            try:
+                overlay.grab_set_global()
+            except Exception:
+                overlay.grab_set()
         except Exception:
             pass
 
@@ -279,7 +284,7 @@ def show_lock_overlay(
             fg="#a0a0b8",
         ).pack(pady=(0, 20))
 
-        if IS_DEV and unlock_code:
+        if IS_DEV and SHOW_DEV_UNLOCK_CODE and unlock_code:
             dev_frame = tk.Frame(
                 container,
                 bg="#1a3a1a",
@@ -393,7 +398,7 @@ def show_lock_overlay(
 
         entry.bind("<Return>", try_unlock)
 
-        tk.Button(
+        unlock_button = tk.Button(
             container,
             text="Unlock",
             command=try_unlock,
@@ -404,7 +409,29 @@ def show_lock_overlay(
             padx=24,
             pady=10,
             cursor="hand2",
-        ).pack(pady=16)
+        )
+        unlock_button.pack(pady=16)
+
+        allowed_widgets = {overlay, container, entry, unlock_button}
+
+        def swallow_non_unlock_input(event: Any) -> str:
+            widget = getattr(event, "widget", None)
+            if widget in allowed_widgets:
+                return ""
+            try:
+                entry.focus_force()
+            except Exception:
+                pass
+            return "break"
+
+        for sequence in (
+            "<Button>",
+            "<ButtonRelease>",
+            "<Tab>",
+            "<Alt-Tab>",
+            "<Control-Escape>",
+        ):
+            overlay.bind_all(sequence, swallow_non_unlock_input, add="+")
 
         def check_admin_unlock() -> None:
             if agent_state.get("force_unlock", False):
@@ -433,7 +460,7 @@ def show_lock_overlay(
 
         keep_foreground()
 
-        if IS_DEV:
+        if IS_DEV and ALLOW_DEV_ESCAPE:
             escape_count = [0]
             escape_timer = [None]
 
@@ -1562,7 +1589,8 @@ class DesktopSecurityAgent:
                         raise RuntimeError("LockWorkStation returned false")
                 elif IS_DEV:
                     print("[Agent][DEV] Skipping Windows LockWorkStation - dev mode")
-                    print(f"[Agent][DEV] Unlock code: {unlock_code}")
+                    if SHOW_DEV_UNLOCK_CODE:
+                        print(f"[Agent][DEV] Unlock code: {unlock_code}")
                 return {
                     "success": True,
                     "action": action,
