@@ -37,6 +37,11 @@ const isGroqRateLimitError = (error) =>
   error?.code === "rate_limit_exceeded" ||
   /rate limit|too many requests|quota/i.test(String(error?.message || ""));
 
+const GROQ_SUMMARY_BACKOFF_MS = Number(
+  process.env.GROQ_SUMMARY_BACKOFF_MS || 3 * 60 * 60 * 1000,
+);
+let groqSummaryBackoffUntil = 0;
+
 class SessionSummarizerService {
   constructor() {
     this.dataSyncService = new DataSyncService();
@@ -416,8 +421,27 @@ class SessionSummarizerService {
     };
   }
 
+  buildRateLimitedSummary() {
+    return {
+      summaryText:
+        "Session replay summary is not available right now. Please try again after a few hours.",
+      riskHighlights: [],
+      overallRiskAssessment: "unavailable",
+      recommendedAction: "monitor",
+      timelineEvents: [],
+      groqFailed: true,
+      rateLimited: true,
+      generatedAt: new Date(),
+      generatedBy: "fallback",
+    };
+  }
+
   async summarizeSession(employeeId, sessionId) {
     try {
+      if (Date.now() < groqSummaryBackoffUntil) {
+        return this.buildRateLimitedSummary();
+      }
+
       const sessionData = await this.loadSessionData(employeeId, sessionId);
       const { workflowEvents, itsHistory, trackingData } = sessionData;
       if ((workflowEvents.length > 0 || itsHistory.length > 0 || trackingData.length > 0) && !process.env.GROQ_API_KEY) {
@@ -494,16 +518,8 @@ class SessionSummarizerService {
     } catch (err) {
       console.error("[Summarizer] All Groq attempts failed:", err.message);
       if (isGroqRateLimitError(err)) {
-        return {
-          summaryText:
-            "Session replay summary is not available right now. Please try again after a few hours.",
-          riskHighlights: [],
-          overallRiskAssessment: "unavailable",
-          recommendedAction: "monitor",
-          timelineEvents: [],
-          groqFailed: true,
-          rateLimited: true,
-        };
+        groqSummaryBackoffUntil = Date.now() + GROQ_SUMMARY_BACKOFF_MS;
+        return this.buildRateLimitedSummary();
       }
       return {
         summaryText:

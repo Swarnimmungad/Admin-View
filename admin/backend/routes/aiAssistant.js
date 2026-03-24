@@ -12,6 +12,11 @@ const getGroqClient = () =>
     apiKey: process.env.GROQ_API_KEY,
   });
 
+const GROQ_BACKOFF_MS = Number(
+  process.env.GROQ_BACKOFF_MS || 3 * 60 * 60 * 1000,
+);
+let groqBackoffUntil = 0;
+
 const isGroqRateLimitError = (error) =>
   error?.status === 429 ||
   error?.code === "rate_limit_exceeded" ||
@@ -34,6 +39,15 @@ const waitForEmployeeModels = async () => {
 
 router.post("/chat", adminAuthMiddleware, async (req, res) => {
   try {
+    if (Date.now() < groqBackoffUntil) {
+      return res.json({
+        message:
+          "AI Assistant is temporarily unavailable right now. Please try again after a few hours.",
+        rateLimited: true,
+        cooldownActive: true,
+      });
+    }
+
     const fallbackMessage =
       typeof req.body?.message === "string" && req.body.message.trim()
         ? [{ role: "user", content: req.body.message.trim() }]
@@ -151,10 +165,12 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
   } catch (error) {
     logger.error("admin_ai_assistant_chat_failed", { error: error.message });
     if (isGroqRateLimitError(error)) {
+      groqBackoffUntil = Date.now() + GROQ_BACKOFF_MS;
       return res.json({
         message:
           "AI Assistant is temporarily unavailable right now. Please try again after a few hours.",
         rateLimited: true,
+        cooldownActive: true,
       });
     }
     return res.json({

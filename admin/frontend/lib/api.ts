@@ -233,7 +233,7 @@ export const adminApi = {
   },
 
   aiAssistantChat(payload: { message: string; context?: string; contextEmployeeId?: string }) {
-    return adminRequest<{ success?: boolean; reply?: string; message?: string; content?: string }>(
+    return adminRequest<{ success?: boolean; reply?: string; message?: string; content?: string; rateLimited?: boolean; cooldownActive?: boolean }>(
       '/ai-assistant/chat',
       {
         method: 'POST',
@@ -371,7 +371,6 @@ export const adminApi = {
     return adminRequest<{
       success: boolean
       isLocked: boolean
-      expiresAt?: string | null
       lockCodeId?: string | null
     }>(`/admin/employee/${encodeURIComponent(employeeId)}/lock-status`)
   },
@@ -423,7 +422,6 @@ export const adminApi = {
       success: boolean
       status?: string
       code?: string
-      expiresAt?: string
       lockCodeId?: string
       agentOnline?: boolean
       message?: string

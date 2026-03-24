@@ -1240,9 +1240,11 @@ export default function EmployeeDetailPage() {
                       Session replay summary is not available right now. Please try again after a few hours.
                     </div>
                   ) : null}
-                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
-                    <p className="text-sm leading-7 text-[#e5e7eb]">{sessionSummary.summaryText}</p>
-                  </div>
+                  {!sessionSummary.rateLimited ? (
+                    <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                      <p className="text-sm leading-7 text-[#e5e7eb]">{sessionSummary.summaryText}</p>
+                    </div>
+                  ) : null}
                   {sessionSummary.riskHighlights?.length ? (
                     <div className="flex flex-wrap gap-2">
                       {sessionSummary.riskHighlights.map((item: string) => (
@@ -1285,12 +1287,14 @@ export default function EmployeeDetailPage() {
                       </div>
                     </div>
                   ) : null}
-                  <p className="text-sm text-[#9ca3af]">
-                    Recommended action:{' '}
-                    <span className="font-semibold capitalize text-white">
-                      {sessionSummary.recommendedAction || 'monitor'}
-                    </span>
-                  </p>
+                  {!sessionSummary.rateLimited ? (
+                    <p className="text-sm text-[#9ca3af]">
+                      Recommended action:{' '}
+                      <span className="font-semibold capitalize text-white">
+                        {sessionSummary.recommendedAction || 'monitor'}
+                      </span>
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <p className="text-sm text-[#555]">No summary available for this session</p>

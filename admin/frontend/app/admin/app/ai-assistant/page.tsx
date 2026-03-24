@@ -33,6 +33,7 @@ export default function AIAssistantPage() {
   ])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [temporarilyUnavailable, setTemporarilyUnavailable] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -41,7 +42,7 @@ export default function AIAssistantPage() {
 
   async function sendMessage(text?: string) {
     const content = text || input.trim()
-    if (!content || loading) return
+    if (!content || loading || temporarilyUnavailable) return
     setInput('')
 
     const userMsg: Message = {
@@ -58,6 +59,9 @@ export default function AIAssistantPage() {
         message: content,
         context: 'admin_dashboard',
       })
+      if (data.rateLimited || data.cooldownActive) {
+        setTemporarilyUnavailable(true)
+      }
       const reply = data.reply || data.message || data.content || 'No response received.'
 
       setMessages((prev) => [
@@ -172,6 +176,11 @@ export default function AIAssistantPage() {
         ) : null}
 
         <div className="px-6 pb-6 pt-2">
+          {temporarilyUnavailable ? (
+            <div className="mb-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+              AI Assistant is temporarily unavailable right now. Please try again after a few hours.
+            </div>
+          ) : null}
           <div className="flex items-end gap-3 rounded-2xl border border-white/10 bg-[#1a1a26] px-4 py-3 transition-colors focus-within:border-white/20">
             <textarea
               value={input}
@@ -184,12 +193,13 @@ export default function AIAssistantPage() {
               }}
               placeholder="Ask about employees, alerts, risk trends..."
               rows={1}
+              disabled={temporarilyUnavailable}
               className="max-h-32 flex-1 resize-none overflow-y-auto bg-transparent text-sm text-white placeholder-white/25 outline-none"
               style={{ scrollbarWidth: 'none' }}
             />
             <button
               onClick={() => void sendMessage()}
-              disabled={!input.trim() || loading}
+              disabled={!input.trim() || loading || temporarilyUnavailable}
               className="rounded-xl bg-blue-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-30"
             >
               Send
