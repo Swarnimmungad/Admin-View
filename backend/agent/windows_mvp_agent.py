@@ -205,10 +205,6 @@ def show_lock_overlay(
         screen_width = overlay.winfo_screenwidth()
         screen_height = overlay.winfo_screenheight()
         overlay.geometry(f"{screen_width}x{screen_height}+0+0")
-        try:
-            overlay.attributes("-fullscreen", True)
-        except Exception:
-            overlay.attributes("-fullscreen", True)
 
         def force_cover_desktop() -> None:
             try:
