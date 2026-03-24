@@ -103,6 +103,23 @@ async function sendAgentCommand(employeeId, path, payload) {
   };
 }
 
+async function syncEmployeeSessionState(path, payload) {
+  try {
+    await axios.post(
+      `${process.env.EMPLOYEE_BACKEND_URL || "http://localhost:5000"}${path}`,
+      payload,
+      {
+        timeout: AGENT_TIMEOUT,
+        headers: {
+          "Content-Type": "application/json",
+        },
+      },
+    );
+  } catch (error) {
+    console.warn("[AdminActions] Session state sync failed:", error.message);
+  }
+}
+
 const logAdminAction = async ({ req, employeeId, action, reason, payload = {} }) => {
   await auditService.log({
     action,
@@ -458,6 +475,11 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         if (!isAgentUnavailableError(err)) throw err;
       }
 
+      await syncEmployeeSessionState("/api/internal/session/lock", {
+        employeeId,
+        reason: trimmedReason,
+      });
+
       await inngest.send({
         name: "admin/threat.detected",
         data: {
@@ -522,6 +544,10 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         agentOnline = false;
         if (!isAgentUnavailableError(err)) throw err;
       }
+
+      await syncEmployeeSessionState("/api/internal/session/unlock", {
+        employeeId,
+      });
 
       await auditService.log({
         type: "employee_unlocked",

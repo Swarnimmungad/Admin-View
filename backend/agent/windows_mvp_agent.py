@@ -1757,6 +1757,8 @@ class DesktopSecurityAgent:
                         "auth": auth.status(),
                         "session_id": agent.policy.session_id,
                         "lock_state": agent.policy.last_policy_state,
+                        "overlay_locked": agent_state.get("is_locked", False),
+                        "overlay_force_unlock": agent_state.get("force_unlock", False),
                         "last_start_ts": agent.last_start_ts,
                         "last_policy_fetch_ts": agent.policy.last_policy_fetch_ts,
                         "last_policy_fetch_error": agent.policy.last_policy_fetch_error,

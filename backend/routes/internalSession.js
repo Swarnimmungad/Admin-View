@@ -3,7 +3,6 @@ import Session from "../models/Session.js";
 
 const router = express.Router();
 
-/* 🔒 LOCK SESSION */
 router.post("/lock", async (req, res) => {
   const { employeeId, reason } = req.body;
 
@@ -23,7 +22,25 @@ router.post("/lock", async (req, res) => {
   res.json({ success: true });
 });
 
-/* ⛔ TERMINATE SESSION */
+router.post("/unlock", async (req, res) => {
+  const { employeeId } = req.body;
+
+  const session = await Session.findOne({
+    employeeId,
+    status: "locked",
+  });
+
+  if (!session) {
+    return res.status(404).json({ message: "Locked session not found" });
+  }
+
+  session.status = "active";
+  session.lockReason = "";
+  await session.save();
+
+  res.json({ success: true });
+});
+
 router.post("/terminate", async (req, res) => {
   const { employeeId, reason } = req.body;
 
