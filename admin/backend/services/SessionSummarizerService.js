@@ -496,7 +496,7 @@ class SessionSummarizerService {
       if (isGroqRateLimitError(err)) {
         return {
           summaryText:
-            "Session replay summary is not available right now because the Groq API limit has been reached. Please try again after a few hours.",
+            "Session replay summary is not available right now. Please try again after a few hours.",
           riskHighlights: [],
           overallRiskAssessment: "unavailable",
           recommendedAction: "monitor",

@@ -1237,7 +1237,7 @@ export default function EmployeeDetailPage() {
                 <div className="space-y-4">
                   {sessionSummary.rateLimited ? (
                     <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                      Session replay summary is not available right now because the Groq API limit has been reached. Please try again after a few hours.
+                      Session replay summary is not available right now. Please try again after a few hours.
                     </div>
                   ) : null}
                   <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">

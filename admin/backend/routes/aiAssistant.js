@@ -153,7 +153,7 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
     if (isGroqRateLimitError(error)) {
       return res.json({
         message:
-          "AI Assistant is temporarily unavailable because the Groq API limit has been reached. Please try again after a few hours.",
+          "AI Assistant is temporarily unavailable right now. Please try again after a few hours.",
         rateLimited: true,
       });
     }
