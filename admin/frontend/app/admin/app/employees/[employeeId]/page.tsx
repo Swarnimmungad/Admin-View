@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react'
 import { AppShell } from '@/components/app-shell'
+import { EmployeeActionPanel } from '@/components/EmployeeActionPanel'
 import { GlassCard } from '@/components/glass-card'
 import { ReasonForAccessModal } from '@/components/reason-for-access-modal'
 import { SeverityBadge } from '@/components/severity-badge'
@@ -99,6 +100,44 @@ const formatTimeOnly = (value?: string | number | Date | null) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+const tryParseJson = (value: unknown) => {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+}
+
+const normalizeSessionSummary = (value: any) => {
+  if (!value) return null
+
+  const embedded = tryParseJson(value?.summaryText)
+  const normalized = embedded && typeof embedded === 'object'
+    ? { ...value, ...embedded }
+    : value
+
+  return {
+    ...normalized,
+    summaryText:
+      typeof normalized?.summaryText === 'string'
+        ? normalized.summaryText
+        : 'No summary generated.',
+    riskHighlights: Array.isArray(normalized?.riskHighlights)
+      ? normalized.riskHighlights.filter(Boolean)
+      : [],
+    timelineEvents: Array.isArray(normalized?.timelineEvents)
+      ? normalized.timelineEvents.filter(Boolean)
+      : [],
+    recommendedAction:
+      typeof normalized?.recommendedAction === 'string'
+        ? normalized.recommendedAction.replace(/_/g, ' ')
+        : 'monitor',
+  }
 }
 
 const buildBehaviorTimeline = (trackingData: any[]) => {
@@ -308,7 +347,7 @@ export default function EmployeeDetailPage() {
             setSummaryError('')
             try {
               const summaryRes = await adminApi.sessionSummary(employeeId, latestSessionId)
-              setSessionSummary(summaryRes.data || null)
+              setSessionSummary(normalizeSessionSummary(summaryRes.data || null))
             } catch (err) {
               setSessionSummary(null)
               setSummaryError(err instanceof Error ? err.message : 'Failed to generate session summary')
@@ -698,61 +737,20 @@ export default function EmployeeDetailPage() {
                 <Shield className="h-4 w-4 text-[#1a9e6e]" />
                 Admin Actions
               </div>
-              <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void handleAction('lock')}
-                    disabled={actionLoading === 'lock'}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[rgba(239,68,68,0.4)] bg-[rgba(239,68,68,0.15)] px-5 py-2.5 text-sm font-medium text-[#ef4444]"
-                  >
-                    <Lock className="h-4 w-4" />
-                    {actionLoading === 'lock' ? 'Sending...' : 'Lock Screen'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleAction('shutdown')}
-                    disabled={actionLoading === 'shutdown'}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[rgba(245,158,11,0.4)] bg-[rgba(245,158,11,0.15)] px-5 py-2.5 text-sm font-medium text-[#f59e0b] disabled:opacity-60"
-                  >
-                    <Power className="h-4 w-4" />
-                    {actionLoading === 'shutdown' ? 'Sending...' : 'Shutdown PC'}
-                  </button>
-                </div>
-                <div className="w-full max-w-[560px] space-y-3">
-                  <label className="block text-sm text-[#9ca3af]">Alert message</label>
-                  <div className="flex flex-col gap-3 md:flex-row">
-                    <input
-                      value={alertMessage}
-                      onChange={(event) => setAlertMessage(event.target.value)}
-                      placeholder="Enter a warning or instruction for this employee"
-                      className="w-full rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-2.5 text-white outline-none transition focus:border-[#1a9e6e]"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAlert}
-                      disabled={actionLoading === 'alert'}
-                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[rgba(26,158,110,0.4)] bg-[rgba(26,158,110,0.15)] px-5 py-2.5 text-sm font-medium text-[#1a9e6e] disabled:opacity-60"
-                    >
-                      <Send className="h-4 w-4" />
-                      {actionLoading === 'alert' ? 'Sending...' : 'Send Alert Message'}
-                    </button>
-                  </div>
-                  {actionFeedback ? (
-                    <p
-                      className={`mt-2 rounded-md px-3 py-2 text-sm ${
-                        actionFeedback.kind === 'success'
-                          ? 'bg-[rgba(26,158,110,0.1)] text-[#1a9e6e]'
-                          : actionFeedback.kind === 'warning'
-                            ? 'bg-[rgba(245,158,11,0.1)] text-[#f59e0b]'
-                            : actionFeedback.kind === 'loading'
-                              ? 'bg-[rgba(255,255,255,0.05)] text-[#888]'
-                              : 'bg-[rgba(255,77,77,0.1)] text-[#ff4d4d]'
-                      }`}
-                    >
-                      {actionFeedback.message}
-                    </p>
-                  ) : null}
+              <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
+                <EmployeeActionPanel
+                  employee={{
+                    employeeId: employee.employeeId,
+                    name: employee.name || employee.employeeId,
+                  }}
+                />
+                <div className="rounded-xl border border-white/10 bg-[#1a1a26] p-4">
+                  <p className="text-sm font-medium text-white">Action guidance</p>
+                  <p className="mt-2 text-sm leading-6 text-[#9ca3af]">
+                    Use the lock flow when you need an immediate screen freeze and unlock code.
+                    Shutdown schedules a 30-second device power-off warning. Alert opens the
+                    employee notification prompt and is audit-logged automatically.
+                  </p>
                 </div>
               </div>
             </section>
@@ -1235,20 +1233,56 @@ export default function EmployeeDetailPage() {
                 <p className="text-sm text-[#f59e0b]">⚠️ {summaryError}</p>
               ) : sessionSummary ? (
                 <div className="space-y-4">
-                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4">
-                    <p className="text-sm leading-6 text-[#d1d5db]">{sessionSummary.summaryText}</p>
+                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                    <p className="text-sm leading-7 text-[#e5e7eb]">{sessionSummary.summaryText}</p>
                   </div>
                   {sessionSummary.riskHighlights?.length ? (
                     <div className="flex flex-wrap gap-2">
                       {sessionSummary.riskHighlights.map((item: string) => (
-                        <span key={item} className="rounded-full bg-[#1a1a2e] px-3 py-1 text-xs text-[#9ca3af]">
+                        <span key={item} className="rounded-full border border-white/8 bg-[#1a1a2e] px-3 py-1 text-xs text-[#cbd5e1]">
                           {item}
                         </span>
                       ))}
                     </div>
                   ) : null}
+                  {sessionSummary.timelineEvents?.length ? (
+                    <div className="rounded-lg border border-white/10 bg-[#161625] p-4">
+                      <div className="mb-3 flex items-center justify-between">
+                        <h3 className="text-sm font-semibold text-white">Key Timeline Events</h3>
+                        <span className="text-xs text-white/35">
+                          {sessionSummary.timelineEvents.length} captured
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {sessionSummary.timelineEvents.slice(0, 6).map((item: any, index: number) => {
+                          const workflow = item?.workflow || item?.event || 'activity'
+                          const detail = item?.indicators || item?.summary || item?.detail || 'Behavioral workflow observed.'
+                          const when = item?.timestamp || item?.time || null
+                          return (
+                            <div
+                              key={`${workflow}-${when || index}`}
+                              className="rounded-xl border border-white/6 bg-white/[0.03] px-4 py-3"
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <p className="text-sm font-medium text-white">
+                                  {String(workflow).replace(/_/g, ' ')}
+                                </p>
+                                <span className="text-xs text-white/35">{formatDateTime(when)}</span>
+                              </div>
+                              <p className="mt-1 text-sm leading-6 text-[#aeb6c4]">
+                                {String(detail).trim() || 'No additional indicators were returned for this event.'}
+                              </p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                   <p className="text-sm text-[#9ca3af]">
-                    Recommended action: <span className="font-semibold text-white">{sessionSummary.recommendedAction || 'monitor'}</span>
+                    Recommended action:{' '}
+                    <span className="font-semibold capitalize text-white">
+                      {sessionSummary.recommendedAction || 'monitor'}
+                    </span>
                   </p>
                 </div>
               ) : (
