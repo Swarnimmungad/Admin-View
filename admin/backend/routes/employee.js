@@ -1,11 +1,11 @@
 import express from "express";
+import mongoose from "mongoose";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { workspaceScope } from "../middleware/workspaceScope.js";
 import DataSyncService from "../services/DataSync.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
-import WorkflowEvent from "../../../backend/models/WorkflowEvent.js";
 import {
   buildWorkspaceFilter,
   buildWorkspaceMatch,
@@ -52,6 +52,33 @@ const buildPresenceFromEmployee = (employee) => {
   );
 
   return { lastSeen: lastSeenAt, isActive };
+};
+
+const getEmployeeWorkflowEventModel = () => {
+  const connection = dataSyncService.employeeDB;
+  if (!connection) {
+    throw new Error("Employee DB connection unavailable");
+  }
+
+  if (connection.models.WorkflowEventAdminView) {
+    return connection.models.WorkflowEventAdminView;
+  }
+
+  const schema = new mongoose.Schema(
+    {
+      employeeId: String,
+      sessionId: String,
+      timestamp: Number,
+      detectedWorkflow: String,
+      riskIndicators: [String],
+      confidenceScore: Number,
+      frameDescription: String,
+      moodSignal: mongoose.Schema.Types.Mixed,
+    },
+    { collection: "workflow_events", strict: false }
+  );
+
+  return connection.model("WorkflowEventAdminView", schema);
 };
 
 // Get all employees with dashboard data
@@ -144,6 +171,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     const Session = dataSyncService.employeeModels.Session;
     const FullTrackingParameters =
       dataSyncService.employeeModels.FullTrackingParameters;
+    const WorkflowEvent = getEmployeeWorkflowEventModel();
 
     const employee = await ensureEmployeeWorkspaceAccess(
       Employee,
