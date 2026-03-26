@@ -262,6 +262,8 @@ export default function EmployeeDetailPage() {
   const [sessionSummary, setSessionSummary] = React.useState<any | null>(null)
   const [summaryLoading, setSummaryLoading] = React.useState(true)
   const [summaryError, setSummaryError] = React.useState('')
+  const [summarySessionId, setSummarySessionId] = React.useState('')
+  const [summaryLastUpdated, setSummaryLastUpdated] = React.useState<Date | null>(null)
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
@@ -276,6 +278,7 @@ export default function EmployeeDetailPage() {
   >(null)
   const [actionLoading, setActionLoading] = React.useState<'lock' | 'shutdown' | 'alert' | null>(null)
   const inFlightRef = React.useRef(false)
+  const summaryInFlightRef = React.useRef(false)
   const feedbackTimeoutRef = React.useRef<number | null>(null)
 
   const showActionFeedback = React.useCallback((kind: 'success' | 'warning' | 'error' | 'loading', message: string) => {
@@ -343,28 +346,10 @@ export default function EmployeeDetailPage() {
             .slice()
             .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
             .find((item) => Boolean(item?.sessionId))?.sessionId
-          const latestSessionId = latestSessionWithData || (sessionsRes.value.sessions || [])[0]?.sessionId
-          if (latestSessionId) {
-            setSummaryLoading(true)
-            setSummaryError('')
-            try {
-              const summaryRes = await adminApi.sessionSummary(employeeId, latestSessionId)
-              setSessionSummary(normalizeSessionSummary(summaryRes.data || null))
-            } catch (err) {
-              setSessionSummary(null)
-              setSummaryError(err instanceof Error ? err.message : 'Failed to generate session summary')
-            } finally {
-              setSummaryLoading(false)
-            }
-          } else {
-            setSessionSummary(null)
-            setSummaryError('')
-            setSummaryLoading(false)
-          }
+          const latestSessionId = latestSessionWithData || (sessionsRes.value.sessions || [])[0]?.sessionId || ''
+          setSummarySessionId(latestSessionId)
         } else {
-          setSessionSummary(null)
-          setSummaryError('')
-          setSummaryLoading(false)
+          setSummarySessionId('')
         }
 
         const failedRequired = [
@@ -404,6 +389,50 @@ export default function EmployeeDetailPage() {
     }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
     return () => clearInterval(id)
   }, [hasEmployeeId, loadEmployeeData])
+
+  const fetchSessionSummary = React.useCallback(
+    async (silent = false) => {
+      if (!hasEmployeeId || !summarySessionId || summaryInFlightRef.current) {
+        if (!summarySessionId) {
+          setSessionSummary(null)
+          setSummaryError('')
+          setSummaryLoading(false)
+        }
+        return
+      }
+
+      summaryInFlightRef.current = true
+      if (!silent && !sessionSummary) {
+        setSummaryLoading(true)
+      }
+
+      try {
+        const summaryRes = await adminApi.sessionSummary(employeeId, summarySessionId)
+        const normalized = normalizeSessionSummary(summaryRes.data || summaryRes || null)
+        setSessionSummary(normalized)
+        setSummaryError('')
+        setSummaryLastUpdated(new Date())
+      } catch (err) {
+        setSummaryError(err instanceof Error ? err.message : 'Failed to generate session summary')
+      } finally {
+        summaryInFlightRef.current = false
+        setSummaryLoading(false)
+      }
+    },
+    [employeeId, hasEmployeeId, sessionSummary, summarySessionId]
+  )
+
+  React.useEffect(() => {
+    void fetchSessionSummary(false)
+  }, [fetchSessionSummary])
+
+  React.useEffect(() => {
+    if (!hasEmployeeId || !summarySessionId) return
+    const id = window.setInterval(() => {
+      void fetchSessionSummary(true)
+    }, 5 * 60 * 1000)
+    return () => clearInterval(id)
+  }, [fetchSessionSummary, hasEmployeeId, summarySessionId])
 
   const chartData = React.useMemo(() => {
     const points = trackingData
@@ -1229,9 +1258,11 @@ export default function EmployeeDetailPage() {
                   </span>
                 ) : null}
               </div>
-              {summaryLoading ? (
-                <p className="text-sm text-[#888]">Generating session summary...</p>
-              ) : summaryError ? (
+              {summaryLoading && !sessionSummary ? (
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#d1d5db]">
+                  Gathering session data...
+                </div>
+              ) : summaryError && !sessionSummary ? (
                 <p className="text-sm text-[#f59e0b]">⚠️ {summaryError}</p>
               ) : sessionSummary ? (
                 <div className="space-y-4">
@@ -1293,6 +1324,11 @@ export default function EmployeeDetailPage() {
                       <span className="font-semibold capitalize text-white">
                         {sessionSummary.recommendedAction || 'monitor'}
                       </span>
+                    </p>
+                  ) : null}
+                  {summaryLastUpdated ? (
+                    <p className="text-xs text-[#6b7280]">
+                      Updated {summaryLastUpdated.toLocaleTimeString()}
                     </p>
                   ) : null}
                 </div>

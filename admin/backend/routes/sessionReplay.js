@@ -6,6 +6,48 @@ import { logger } from "../utils/logger.js";
 const router = express.Router();
 const sessionSummarizerService = new SessionSummarizerService();
 
+const normalizeSummaryShape = (raw) => {
+  let parsed = raw;
+
+  if (typeof parsed === "string") {
+    const clean = parsed
+      .replace(/```json\s*/gi, "")
+      .replace(/```\s*/g, "")
+      .trim();
+    try {
+      parsed = JSON.parse(clean);
+    } catch {
+      parsed = {
+        summaryText: clean,
+      };
+    }
+  }
+
+  return {
+    summaryText:
+      parsed?.summaryText ||
+      parsed?.summary ||
+      parsed?.content?.[0]?.text ||
+      "No summary available.",
+    riskHighlights: Array.isArray(parsed?.riskHighlights)
+      ? parsed.riskHighlights
+      : [],
+    timelineEvents: Array.isArray(parsed?.timelineEvents)
+      ? parsed.timelineEvents
+      : [],
+    recommendedAction:
+      parsed?.recommendedAction ||
+      parsed?.recommended_action ||
+      "Clear",
+    overallRisk:
+      parsed?.overallRisk ||
+      parsed?.overallRiskAssessment ||
+      "STABLE",
+    rateLimited: Boolean(parsed?.rateLimited),
+    groqFailed: Boolean(parsed?.groqFailed),
+  };
+};
+
 router.get(
   "/session-summary/:employeeId/:sessionId",
   adminAuthMiddleware,
@@ -23,10 +65,12 @@ router.get(
         employeeId,
         sessionId
       );
+      const normalized = normalizeSummaryShape(summary);
 
       return res.json({
         success: true,
-        data: summary,
+        ...normalized,
+        data: normalized,
       });
     } catch (error) {
       logger.error("session_replay_summary_failed", {
