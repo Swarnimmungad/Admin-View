@@ -13,7 +13,7 @@ import joblib
 import pandas as pd
 from flask import Flask, jsonify, request
 from kafka import KafkaConsumer, KafkaProducer
-from kafka.errors import NoBrokersAvailable
+from kafka.errors import KafkaError, NoBrokersAvailable
 
 from feature_pipeline import load_feature_schema, vectorize_features
 
@@ -160,10 +160,24 @@ def _single_payload_response(prediction: Dict[str, Any]) -> Dict[str, Any]:
     return prediction
 
 
+# ============================================================
+# kafka-python valid consumer params (NOT confluent-kafka):
+# ✅ bootstrap_servers, group_id, auto_offset_reset
+# ✅ enable_auto_commit, auto_commit_interval_ms
+# ✅ session_timeout_ms, heartbeat_interval_ms
+# ✅ max_poll_interval_ms, max_poll_records
+# ✅ consumer_timeout_ms (raises StopIteration when no messages)
+# ✅ reconnect_backoff_ms, reconnect_backoff_max_ms
+# ✅ api_version_auto_timeout_ms
+# ✅ value_deserializer, key_deserializer
+#
+# ❌ socket_timeout_ms       — confluent-kafka only
+# ❌ connections_max_idle_ms — confluent-kafka only
+# ❌ request_timeout_ms      — producer only, NOT consumer
+# ============================================================
 def create_consumer_with_retry(
     topic: str,
     brokers: str | List[str],
-    *,
     group_id: str,
     value_deserializer,
     max_attempts: int = 10,
@@ -178,20 +192,31 @@ def create_consumer_with_retry(
                 auto_offset_reset="latest",
                 enable_auto_commit=True,
                 group_id=group_id,
-                connections_max_idle_ms=30000,
-                request_timeout_ms=15000,
-                metadata_max_age_ms=15000,
+                consumer_timeout_ms=1000,
+                session_timeout_ms=30000,
+                heartbeat_interval_ms=10000,
+                max_poll_interval_ms=300000,
                 reconnect_backoff_ms=500,
                 reconnect_backoff_max_ms=10000,
+                api_version_auto_timeout_ms=10000,
             )
-            logger.info("Kafka consumer connected on attempt %s for topic %s", attempt, topic)
+            logger.info("[Kafka] Consumer connected to %s on attempt %s", topic, attempt)
             return consumer
         except NoBrokersAvailable:
             logger.warning(
-                "Kafka not available for topic %s, attempt %s/%s. Retrying in 5s...",
+                "[Kafka] Broker not available for %s, attempt %s/%s. Retrying in 5s...",
                 topic,
                 attempt,
                 max_attempts,
+            )
+            time.sleep(5)
+        except Exception as exc:
+            logger.warning(
+                "[Kafka] Consumer init failed for %s attempt %s/%s: %s. Retrying in 5s...",
+                topic,
+                attempt,
+                max_attempts,
+                exc,
             )
             time.sleep(5)
     raise RuntimeError(f"Could not connect to Kafka for topic {topic} after maximum attempts")
@@ -206,48 +231,54 @@ def create_producer_with_retry(brokers: str | List[str], max_attempts: int = 10)
                 value_serializer=lambda value: json.dumps(value).encode("utf-8"),
                 acks="all",
                 retries=5,
-                connections_max_idle_ms=30000,
-                request_timeout_ms=15000,
-                metadata_max_age_ms=15000,
                 retry_backoff_ms=500,
+                reconnect_backoff_ms=500,
+                reconnect_backoff_max_ms=10000,
+                request_timeout_ms=30000,
             )
-            logger.info("Kafka producer connected on attempt %s", attempt)
+            logger.info("[Kafka] Producer connected on attempt %s", attempt)
             return producer
         except NoBrokersAvailable:
-            logger.warning("Producer connect attempt %s/%s failed. Retrying in 5s...", attempt, max_attempts)
+            logger.warning("[Kafka] Producer broker not available, attempt %s/%s. Retrying in 5s...", attempt, max_attempts)
+            time.sleep(5)
+        except Exception as exc:
+            logger.warning("[Kafka] Producer init failed attempt %s/%s: %s. Retrying in 5s...", attempt, max_attempts, exc)
             time.sleep(5)
     raise RuntimeError("Could not create Kafka producer")
 
 
 _json_producer: KafkaProducer | None = None
+_producer_lock = threading.Lock()
 
 
-def safe_produce(topic: str, value: Dict[str, Any]) -> None:
+def safe_produce(topic: str, value: Dict[str, Any]) -> bool:
     global _json_producer
-    for attempt in range(3):
-        try:
-            if _json_producer is None:
-                _json_producer = create_producer_with_retry(KAFKA_BROKERS)
-            _json_producer.send(topic, value).get(timeout=10)
-            return
-        except Exception as exc:
-            logger.error("Produce failed for topic %s (attempt %s): %s", topic, attempt + 1, exc)
+    with _producer_lock:
+        for attempt in range(3):
             try:
-                if _json_producer is not None:
-                    _json_producer.close()
-            except Exception:
-                pass
-            _json_producer = None
-            time.sleep(2)
-    logger.error("Failed to produce to %s after 3 attempts", topic)
+                if _json_producer is None:
+                    _json_producer = create_producer_with_retry(KAFKA_BROKERS)
+                future = _json_producer.send(topic, value)
+                future.get(timeout=10)
+                return True
+            except Exception as exc:
+                logger.error("[Kafka] Produce to %s failed attempt %s: %s", topic, attempt + 1, exc)
+                try:
+                    if _json_producer is not None:
+                        _json_producer.close()
+                except Exception:
+                    pass
+                _json_producer = None
+                time.sleep(2)
+    logger.error("[Kafka] Failed to produce to %s after 3 attempts", topic)
+    return False
 
 
 def run_consumer_loop(
-    *,
     topic: str,
     group_id: str,
     value_deserializer,
-    on_message,
+    handler_fn,
     started_event: str,
 ) -> None:
     consumer: KafkaConsumer | None = None
@@ -257,8 +288,8 @@ def run_consumer_loop(
                 consumer = create_consumer_with_retry(
                     topic,
                     KAFKA_BROKERS,
-                    group_id=group_id,
-                    value_deserializer=value_deserializer,
+                    group_id,
+                    value_deserializer,
                 )
                 logger.info(
                     json.dumps(
@@ -270,14 +301,17 @@ def run_consumer_loop(
                     )
                 )
 
-            for message in consumer:
-                try:
-                    on_message(message.value)
-                except Exception as exc:
-                    PROCESS_METRICS["errors_total"] += 1
-                    logger.error("Error processing message on topic %s: %s", topic, exc)
+            while True:
+                msg_pack = consumer.poll(timeout_ms=1000)
+                for _, messages in msg_pack.items():
+                    for message in messages:
+                        try:
+                            handler_fn(message.value)
+                        except Exception as exc:
+                            PROCESS_METRICS["errors_total"] += 1
+                            logger.error("[Kafka] Handler error on %s: %s", topic, exc)
         except Exception as exc:
-            logger.error("Consumer error on topic %s: %s. Reconnecting in 5s...", topic, exc)
+            logger.error("[Kafka] Consumer error on topic %s: %s. Reconnecting in 5s...", topic, exc)
             try:
                 if consumer is not None:
                     consumer.close()
@@ -351,11 +385,11 @@ def _handle_rpc_message(raw_message: str) -> None:
 
 def kafka_worker() -> None:
     run_consumer_loop(
-        topic=KAFKA_REQUEST_TOPIC,
-        group_id=KAFKA_GROUP_ID,
-        value_deserializer=lambda m: m.decode("utf-8"),
-        on_message=_handle_rpc_message,
-        started_event="kafka_consumer_started",
+        KAFKA_REQUEST_TOPIC,
+        KAFKA_GROUP_ID,
+        lambda m: m.decode("utf-8"),
+        _handle_rpc_message,
+        "kafka_consumer_started",
     )
 
 
@@ -381,11 +415,11 @@ def _handle_behavioral_message(event: Dict[str, Any]) -> None:
 
 def kafka_behavioral_worker() -> None:
     run_consumer_loop(
-        topic=BEHAVIORAL_EVENTS_TOPIC,
-        group_id="ml-model-service",
-        value_deserializer=lambda m: json.loads(m.decode("utf-8")),
-        on_message=_handle_behavioral_message,
-        started_event="behavioral_kafka_consumer_started",
+        BEHAVIORAL_EVENTS_TOPIC,
+        "ml-model-group",
+        lambda m: json.loads(m.decode("utf-8")),
+        _handle_behavioral_message,
+        "behavioral_kafka_consumer_started",
     )
 
 
@@ -486,9 +520,9 @@ def model_info():
 
 
 if __name__ == "__main__":
-    kafka_thread = threading.Thread(target=kafka_worker, daemon=True)
+    kafka_thread = threading.Thread(target=kafka_worker, daemon=True, name="consumer-ml-its-requests")
     kafka_thread.start()
-    behavioral_thread = threading.Thread(target=kafka_behavioral_worker, daemon=True)
+    behavioral_thread = threading.Thread(target=kafka_behavioral_worker, daemon=True, name="consumer-behavioral-events")
     behavioral_thread.start()
     print("Starting AdminView ML Model Server...")
     print("Model Version: random_forest_20f")
