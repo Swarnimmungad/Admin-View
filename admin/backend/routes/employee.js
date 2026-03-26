@@ -5,6 +5,7 @@ import DataSyncService from "../services/DataSync.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
+import WorkflowEvent from "../../../backend/models/WorkflowEvent.js";
 import {
   buildWorkspaceFilter,
   buildWorkspaceMatch,
@@ -158,7 +159,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     }
 
     // Get additional statistics
-    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession] =
+    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession, recentWorkflowEvents, latestMoodEvent] =
       await Promise.all([
         Session.countDocuments({ employeeId, status: "active" }),
         Session.countDocuments({ employeeId }),
@@ -168,6 +169,16 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         }),
         SystemAlert.countDocuments({ employeeId, status: "new" }),
         Session.findOne({ employeeId }).sort({ startTime: -1 }).lean(),
+        WorkflowEvent.find({ employeeId })
+          .sort({ timestamp: -1 })
+          .limit(8)
+          .lean(),
+        WorkflowEvent.findOne({
+          employeeId,
+          moodSignal: { $exists: true, $ne: null },
+        })
+          .sort({ timestamp: -1 })
+          .lean(),
       ]);
     const presence = buildPresenceFromEmployee(employee);
 
@@ -204,6 +215,22 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
             latestSession?.updatedAt ||
             null,
         },
+        latestMoodSignal: latestMoodEvent?.moodSignal
+          ? {
+              ...latestMoodEvent.moodSignal,
+              timestamp: latestMoodEvent.timestamp || latestMoodEvent.createdAt,
+              recordedAt: latestMoodEvent.createdAt || null,
+            }
+          : null,
+        recentWorkflowEvents: (recentWorkflowEvents || []).map((event) => ({
+          id: String(event._id),
+          timestamp: event.timestamp || event.createdAt,
+          detectedWorkflow: event.detectedWorkflow || "screen_analysis",
+          riskIndicators: event.riskIndicators || [],
+          confidenceScore: event.confidenceScore || 0,
+          frameDescription: event.frameDescription || "",
+          moodSignal: event.moodSignal || null,
+        })),
         statistics: {
           ...employee.statistics,
           activeSessions,
@@ -366,7 +393,7 @@ router.get(
       }
 
       const filters = {
-        user_id: employeeId,
+        userId: employeeId,
       };
       if (eventId) {
         filters.event_id = eventId;
@@ -382,7 +409,7 @@ router.get(
       ]);
 
       const eventIds = artifacts
-        .map((a) => a.event_id)
+        .map((a) => a.eventId)
         .filter(Boolean);
       const eventDocs = eventIds.length
         ? await Event.find({ event_id: { $in: eventIds } })
@@ -402,13 +429,13 @@ router.get(
 
       const screenshots = artifacts
         .map((artifact) => {
-          const ev = artifact.event_id ? eventById.get(artifact.event_id) : null;
+          const ev = artifact.eventId ? eventById.get(artifact.eventId) : null;
           const resolvedRiskLevel = ev?.severity || "low";
           return {
-            id: artifact.artifactId,
-            artifactId: artifact.artifactId,
+            id: artifact.artifactId || String(artifact._id),
+            artifactId: artifact.artifactId || String(artifact._id),
             timestamp: artifact.createdAt,
-            eventId: artifact.event_id || null,
+            eventId: artifact.eventId || null,
             sessionId: null,
             filePath: artifact.storagePath,
             riskScore: severityToScore[resolvedRiskLevel] || 0.2,

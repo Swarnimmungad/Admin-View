@@ -468,15 +468,19 @@ export default function EmployeeDetailPage() {
   const cameraAvailable = Boolean(
     employee?.cameraAvailable ||
       employee?.cameraStatus?.isAvailable ||
+      employee?.latestMoodSignal ||
       sessions.some((session) => Boolean(session?.cameraAvailability?.camera_available))
   )
 
   const moodSignal = React.useMemo(() => {
-    const candidates = screenshots
+    const candidates = [
+      employee?.latestMoodSignal || null,
+      ...screenshots
       .map((shot) => shot?.safeSignals?.moodSignal || shot?.safeSignals?.mood || null)
-      .filter(Boolean)
+      .filter(Boolean),
+    ]
     return candidates[0] || null
-  }, [screenshots])
+  }, [employee?.latestMoodSignal, screenshots])
 
   const workflowCards = React.useMemo(() => {
     const summaryCards = sessionSummary?.timelineEvents?.length
@@ -500,6 +504,22 @@ export default function EmployeeDetailPage() {
         confidence: shot.safeSignals.screenIntelligence.confidence || null,
         risk: normalizeRisk(shot.riskLevel || (shot.safeSignals.screenIntelligence.confidence > 0.8 ? 'medium' : 'low')),
       }))
+    const workflowEventCards = (employee?.recentWorkflowEvents || []).map((event: any, index: number) => ({
+      id: event?.id || `workflow-${index}`,
+      at: event?.timestamp || null,
+      workflow: event?.detectedWorkflow || 'screen_analysis',
+      detail:
+        event?.frameDescription ||
+        (Array.isArray(event?.riskIndicators) && event.riskIndicators.length > 0
+          ? event.riskIndicators.join(', ')
+          : 'Screen activity analyzed successfully.'),
+      confidence: typeof event?.confidenceScore === 'number' ? event.confidenceScore : null,
+      risk: normalizeRisk(
+        Array.isArray(event?.riskIndicators) && event.riskIndicators.length > 0
+          ? 'medium'
+          : 'low'
+      ),
+    }))
     const fileMovementCards = trackingData.flatMap((item: any, index: number) => {
       const recentFileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
       const fileSystemEvents = Array.isArray(item?.fileSystemActivity?.lastSevenFiles) ? item.fileSystemActivity.lastSevenFiles : []
@@ -524,12 +544,12 @@ export default function EmployeeDetailPage() {
       ]
     })
 
-    const combined = [...summaryCards, ...screenshotCards, ...fileMovementCards]
+    const combined = [...summaryCards, ...screenshotCards, ...workflowEventCards, ...fileMovementCards]
       .filter((card) => Boolean(card.workflow))
       .sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime())
 
     return combined.slice(0, 6)
-  }, [screenshots, sessionSummary, trackingData])
+  }, [employee?.recentWorkflowEvents, screenshots, sessionSummary, trackingData])
 
   const latestWorkflowPath = React.useMemo(() => {
     const path = workflowCards.map((card) => card.workflow).filter(Boolean)

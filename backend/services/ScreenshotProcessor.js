@@ -121,6 +121,8 @@ class ScreenshotProcessor {
 
       await EvidenceArtifact.create({
         orgId: run.orgId,
+        artifactId,
+        eventId: run.eventId,
         userId: run.userId,
         deviceId: run.deviceId,
         artifactType: "REDACTED_THUMBNAIL",

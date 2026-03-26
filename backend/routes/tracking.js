@@ -1054,9 +1054,35 @@ router.post("/mood", employeeAuth, async (req, res) => {
 
       await WorkflowEvent.findOneAndUpdate(
         { employeeId, sessionId },
-        { $set: { moodSignal } },
-        { sort: { timestamp: -1 } }
+        {
+          $set: { moodSignal, timestamp: timestamp || Date.now() },
+          $setOnInsert: {
+            employeeId,
+            sessionId,
+            detectedWorkflow: "mood_analysis",
+            riskIndicators: [],
+            confidenceScore: Number(moodSignal?.confidence || 0),
+            frameDescription: "Mood signal captured from employee camera",
+          },
+        },
+        { sort: { timestamp: -1 }, upsert: true }
       );
+
+      await Session.findOneAndUpdate(
+        { employeeId, sessionId },
+        {
+          $set: {
+            "cameraAvailability.camera_available": true,
+            "cameraAvailability.camera_disabled_reason": "",
+            "cameraAvailability.lastUpdatedAt": new Date(),
+          },
+        }
+      );
+
+      await updateEmployeePresence(req.employee, {
+        isOnline: true,
+        currentSessionId: sessionId || req.employee.currentSessionId || null,
+      });
 
       if (
         moodSignal?.anomalyFlag === true ||

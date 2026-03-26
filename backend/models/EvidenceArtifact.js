@@ -3,6 +3,8 @@ import { Schema, model } from "mongoose";
 const evidenceArtifactSchema = new Schema(
   {
     orgId: { type: String, required: true },
+    artifactId: { type: String, required: true, index: true },
+    eventId: { type: String, required: true, index: true },
     userId: { type: String, required: true },
     deviceId: { type: String, required: true },
     createdAt: { type: Date, default: Date.now },
