@@ -102,6 +102,22 @@ const employeeSchema = new Schema(
       type: Date,
       default: Date.now,
     },
+    lastSeen: {
+      type: Date,
+      default: Date.now,
+    },
+    isOnline: {
+      type: Boolean,
+      default: false,
+    },
+    currentSessionId: {
+      type: String,
+      default: null,
+    },
+    sessionStarted: {
+      type: Date,
+      default: null,
+    },
     workSchedule: {
       startTime: { type: String, default: "09:00" },
       endTime: { type: String, default: "18:00" },
@@ -144,6 +160,10 @@ const employeeSchema = new Schema(
       lastLogin: Date,
       loginCount: { type: Number, default: 0 },
     },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      index: true,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -166,6 +186,8 @@ employeeSchema.index({ email: 1 });
 employeeSchema.index({ status: 1 });
 employeeSchema.index({ riskLevel: 1 });
 employeeSchema.index({ lastActivity: -1 });
+employeeSchema.index({ lastSeen: -1 });
+employeeSchema.index({ workspaceId: 1 });
 
 // Hash password before saving
 employeeSchema.pre("save", async function (next) {
@@ -224,7 +246,7 @@ employeeSchema.methods.addScoreToHistory = function (score, factors = []) {
 // Check if employee is online (active in last 5 minutes)
 employeeSchema.methods.isOnline = function () {
   const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-  return this.lastActivity > fiveMinutesAgo;
+  return this.isOnline === true || this.lastSeen > fiveMinutesAgo || this.lastActivity > fiveMinutesAgo;
 };
 
 // Get safe profile for employee view

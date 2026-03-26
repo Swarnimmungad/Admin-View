@@ -384,7 +384,7 @@ export default function EmployeeDetailPage() {
 
   React.useEffect(() => {
     if (!hasEmployeeId) return
-    const pollMs = 60000
+    const pollMs = 30000
     const id = setInterval(() => {
       void loadEmployeeData(true)
     }, pollMs)

@@ -15,6 +15,7 @@ import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
 import { securityLog } from "../utils/securityLogger.js";
+import { KafkaProducer } from "../services/KafkaIngestService.js";
 import {
   getVisibleParameterKeys,
   filterBehaviorMetrics,
@@ -25,6 +26,16 @@ const { employeeAuth, rateLimiters } = employee;
 const router = Router();
 const STRESS_ALERT_THRESHOLD = Number(process.env.MOOD_STRESS_ALERT_THRESHOLD || 0.8);
 
+const updateEmployeePresence = async (employeeDoc, updates = {}) => {
+  const now = new Date();
+  Object.assign(employeeDoc, {
+    lastActivity: now,
+    lastSeen: now,
+    ...updates,
+  });
+  await employeeDoc.save();
+};
+
 const mapSignalToTriggerType = (signalCode, severity) => {
   if (signalCode === "UPLOAD_TO_PERSONAL_DOMAIN") return "suspicious_upload";
   if (signalCode === "BULK_COPY_FILES" || signalCode === "BULK_COPY_MB") {
@@ -34,6 +45,104 @@ const mapSignalToTriggerType = (signalCode, severity) => {
   if (signalCode === "REMOTE_TOOL_EXECUTION") return "remote_tool";
   if (severity === "critical") return "critical_rule";
   return null;
+};
+
+const REQUIRED_FEATURES = [
+  "keystrokes_per_min",
+  "typing_speed_wpm",
+  "backspace_ratio",
+  "special_key_rate",
+  "paste_event_count",
+  "app_switch_freq",
+  "terminal_open_flag",
+  "usb_insert_events",
+  "clipboard_copy_count",
+  "browser_tab_changes",
+  "idle_time_ratio",
+  "after_hours_login",
+  "session_duration_min",
+  "login_frequency",
+  "weekend_flag",
+  "screen_risk_score",
+  "mood_stress_score",
+  "screen_share_flag",
+  "window_focus_time",
+  "screenshot_event_count",
+];
+
+const isAfterHours = (value) => {
+  const date = value ? new Date(value) : new Date();
+  const hour = date.getHours();
+  return hour < 7 || hour >= 19 ? 1 : 0;
+};
+
+const isWeekend = (value) => {
+  const date = value ? new Date(value) : new Date();
+  const day = date.getDay();
+  return day === 0 || day === 6 ? 1 : 0;
+};
+
+const normalizeMetricsPayload = (req, trackingData) => {
+  const providedMetrics =
+    req.body?.metrics && typeof req.body.metrics === "object" ? req.body.metrics : null;
+  if (providedMetrics) {
+    const metrics = Object.fromEntries(
+      REQUIRED_FEATURES.map((feature) => [
+        feature,
+        Number(providedMetrics[feature] ?? 0),
+      ]),
+    );
+    return { metrics, missing: REQUIRED_FEATURES.filter((feature) => !(feature in providedMetrics)) };
+  }
+
+  const activeMs = Number(trackingData.behavior?.activeMs || trackingData.sessionData?.activeTime || 0);
+  const idleMs = Number(trackingData.behavior?.idleMs || trackingData.sessionData?.idleTime || 0);
+  const totalMs = Math.max(1, activeMs + idleMs);
+  const loginTime = trackingData.sessionData?.loginTime || new Date();
+  const activeWindow = String(trackingData.visualMonitoring?.activeWindow || "");
+  const copyPaste = Number(trackingData.systemUsage?.copyPasteActivity || 0);
+  const appsUsed = Number(
+    trackingData.behavior?.appsUsed ||
+      trackingData.systemUsage?.applicationPatterns?.length ||
+      0,
+  );
+
+  return {
+    metrics: {
+      keystrokes_per_min: Number(
+        trackingData.behavior?.keystrokes || trackingData.keystrokeDynamics?.typingSpeed || 0,
+      ),
+      typing_speed_wpm: Number(
+        trackingData.behavior?.typingSpeed || trackingData.keystrokeDynamics?.typingSpeed || 0,
+      ),
+      backspace_ratio: Number(trackingData.keystrokeDynamics?.backspaceRatio || 0),
+      special_key_rate: Number(trackingData.keystrokeDynamics?.specialKeyRate || 0),
+      paste_event_count: copyPaste,
+      app_switch_freq: appsUsed,
+      terminal_open_flag: /powershell|cmd|terminal|bash|wsl/i.test(activeWindow) ? 1 : 0,
+      usb_insert_events: Number(trackingData.externalDeviceActivity?.usbConnections || 0),
+      clipboard_copy_count: copyPaste,
+      browser_tab_changes: Number(trackingData.behavior?.scrollCount || appsUsed || 0),
+      idle_time_ratio: Number((idleMs / totalMs).toFixed(4)),
+      after_hours_login: isAfterHours(loginTime),
+      session_duration_min: Number(trackingData.sessionData?.duration || 0),
+      login_frequency: Number(trackingData.sessionData?.loginFrequency || 1),
+      weekend_flag: isWeekend(loginTime),
+      screen_risk_score: Number(trackingData.visualMonitoring?.contentRiskScore || 0),
+      mood_stress_score: Number(
+        req.body.context?.moodStressScore ??
+          req.body.mood_stress_score ??
+          req.body.moodStressScore ??
+          0.2,
+      ),
+      screen_share_flag: Number(req.body.capabilities?.screen_share_enabled ? 1 : 0),
+      window_focus_time: Number(
+        trackingData.behavior?.focusScore ?? req.body.cameraIntegration?.attentionScore ?? 0.85,
+      ),
+      screenshot_event_count: Number(trackingData.visualMonitoring?.screenshotCount || 0),
+    },
+    missing: [],
+  };
 };
 
 const __filename = fileURLToPath(import.meta.url);
@@ -442,63 +551,33 @@ router.post(
         ? mapSignalToTriggerType(prioritizedSignal.code, prioritizedSignal.severity)
         : null;
 
-      // Process tracking data through TrackingService
-      const result = await global.trackingService.processTrackingData(
-        req.employee.employeeId,
-        trackingData
-      );
-
-      if (global.workflowService) {
-        const terminalDetected = /powershell|cmd|terminal|bash/i.test(
-          trackingData.visualMonitoring?.activeWindow || ""
-        );
-        global.workflowService.emit("behavior.metrics.ingested", {
-          orgId: req.employee?.orgId || "default",
-          employeeId: req.employee.employeeId,
-          sessionId: effectiveSessionId,
-          terminalDetected,
-          activeWindowTitle: trackingData.visualMonitoring?.activeWindow,
-          metrics: {
-            typingSpeed: trackingData.keystrokeDynamics?.typingSpeed || 0,
-            mouseSpeed: trackingData.mouseMovement?.speed || 0,
-            copyPaste: trackingData.systemUsage?.copyPasteActivity || 0,
-          },
-        });
-        global.workflowService.emit("risk.score.updated", {
-          orgId: req.employee?.orgId || "default",
-          employeeId: req.employee.employeeId,
-          sessionId: effectiveSessionId,
-          itsScore: result.itsScore,
-          riskLevel: result.riskLevel,
+      const { metrics, missing } = normalizeMetricsPayload(req, trackingData);
+      if (missing.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Missing features: ${missing.join(", ")}`,
+          code: "MISSING_FEATURES",
+          timestamp: new Date(),
         });
       }
 
-      // Update session statistics if session exists
+      const behavioralEvent = {
+        eventId: event.event_id,
+        employeeId: req.employee.employeeId,
+        sessionId: effectiveSessionId,
+        timestamp: new Date().toISOString(),
+        metrics,
+        source: "desktop_agent",
+      };
+
+      await KafkaProducer.publish("behavioral.events", behavioralEvent);
+
+      // Update session heartbeat/basic counters without waiting for scoring
       if (session) {
         session.stats.dataPointsCollected += 1;
         session.stats.totalKeystroke +=
           trackingData.keystrokeDynamics.typingSpeed || 0;
         session.stats.totalMouseClicks += 1;
-
-        // Update ITS score stats
-        const currentAvg = session.stats.averageITSScore;
-        const count = session.stats.dataPointsCollected;
-        session.stats.averageITSScore =
-          count > 1
-            ? (currentAvg * (count - 1) + result.itsScore) / count
-            : result.itsScore;
-
-        if (result.itsScore > session.stats.highestITSScore) {
-          session.stats.highestITSScore = result.itsScore;
-        }
-
-        if (
-          result.itsScore < session.stats.lowestITSScore ||
-          session.stats.lowestITSScore === 0
-        ) {
-          session.stats.lowestITSScore = result.itsScore;
-        }
-
         await session.updateHeartbeat();
 
         const highRiskCodes = ruleSignals
@@ -515,45 +594,26 @@ router.post(
       // Emit real-time update to employee (safe data only)
       const io = req.app.get("io");
       io.to(`employee-${req.employee.employeeId}`).emit("tracking-processed", {
-        status: "success",
+        status: "queued",
         timestamp: new Date(),
         sessionId: trackingData.sessionId,
-        message: "Data processed successfully",
+        message: "Behavioral data queued for Kafka processing",
       });
 
-      // Send event to admin backend via Kafka
-      try {
-        await global.adminKafkaService.publishActivity({
-          type: "event",
-          event,
-          itsScore: result.itsScore,
-          riskLevel: result.riskLevel,
-          timestamp: new Date().toISOString(),
-        });
-      } catch (error) {
-        console.warn(
-          JSON.stringify({
-            level: "warn",
-            message: "tracking_kafka_publish_failed",
-            employeeId: req.employee.employeeId,
-            sessionId: trackingData.sessionId,
-            error: error?.message || "unknown",
-          })
-        );
-      }
-
-      // Update employee last activity
-      req.employee.lastActivity = new Date();
-      await req.employee.save();
+      await updateEmployeePresence(req.employee, {
+        isOnline: true,
+        currentSessionId: effectiveSessionId || trackingData.sessionId || null,
+      });
 
       const processingTime = Date.now() - startTime;
 
-      // Return success response (no sensitive data)
+      // Return success response without waiting for ML scoring
       res.json({
         success: true,
-        message: "Tracking data processed successfully",
+        queued: true,
+        message: "Behavioral data queued for processing",
         sessionId: trackingData.sessionId,
-        eventId: event.event_id,
+        eventId: behavioralEvent.eventId,
         evidenceTrigger: evidenceTriggerType
           ? {
               eventId: event.event_id,
@@ -564,8 +624,6 @@ router.post(
         timestamp: new Date(),
         processingTime: `${processingTime}ms`,
         nextSubmissionIn: "10 seconds",
-        itsScore: result.itsScore,
-        riskLevel: result.riskLevel,
       });
     } catch (error) {
       console.error("Error processing tracking data:", error);
@@ -579,20 +637,6 @@ router.post(
           success: false,
           message: "Tracking payload has invalid format. Please refresh and try again.",
           code: "INVALID_TRACKING_PAYLOAD",
-          timestamp: new Date(),
-        });
-      }
-      const isMlUnavailable =
-        message.includes("ML model response timeout") ||
-        message.includes("Invalid ML response") ||
-        message.includes("ML model response missing ITS score");
-
-      if (isMlUnavailable) {
-        return res.status(503).json({
-          success: false,
-          serviceDown: true,
-          message: "ML scoring service unavailable. Please try again shortly.",
-          code: "ML_MODEL_UNAVAILABLE",
           timestamp: new Date(),
         });
       }
@@ -969,10 +1013,12 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
       monitoringConfig: session.monitoringConfig,
     });
 
-    // Update employee statistics
     req.employee.statistics.totalSessions += 1;
-    req.employee.lastActivity = new Date();
-    await req.employee.save();
+    await updateEmployeePresence(req.employee, {
+      isOnline: true,
+      currentSessionId: sessionId,
+      sessionStarted: session.startTime,
+    });
 
 
     res.json({
@@ -1091,8 +1137,10 @@ router.post("/session/end", employeeAuth, async (req, res) => {
           totalSessions
         : sessionDurationHours;
 
-    req.employee.lastActivity = new Date();
-    await req.employee.save();
+    await updateEmployeePresence(req.employee, {
+      isOnline: false,
+      currentSessionId: null,
+    });
 
     res.json({
       success: true,
@@ -1153,9 +1201,10 @@ router.post("/heartbeat", employeeAuth, async (req, res) => {
       }
     }
 
-    // Update employee last activity
-    req.employee.lastActivity = new Date();
-    await req.employee.save();
+    await updateEmployeePresence(req.employee, {
+      isOnline: true,
+      currentSessionId: sessionId || req.employee.currentSessionId || null,
+    });
 
     res.json({
       success: true,

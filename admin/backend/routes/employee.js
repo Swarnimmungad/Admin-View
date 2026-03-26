@@ -14,7 +14,7 @@ import {
 const router = express.Router();
 const dataSyncService = new DataSyncService();
 router.use(adminAuthMiddleware, workspaceScope);
-const TWO_MINUTES_MS = 2 * 60 * 1000;
+const ACTIVE_THRESHOLD_MS = 5 * 60 * 1000;
 
 // Wait for DataSync to be ready
 const waitForDataSync = () => {
@@ -34,33 +34,21 @@ const waitForDataSync = () => {
   });
 };
 
-const enrichEmployeePresence = async (employee, models) => {
-  const [lastTracking, activeSession] = await Promise.all([
-    models.FullTrackingParameters.findOne(
-      { employeeId: employee.employeeId },
-      { timestamp: 1 }
-    )
-      .sort({ timestamp: -1 })
-      .lean(),
-    models.Session.findOne({
-      employeeId: employee.employeeId,
-      status: "active",
-    })
-      .sort({ updatedAt: -1, startTime: -1 })
-      .lean(),
-  ]);
+const buildPresenceFromEmployee = (employee) => {
+  const lastSeenAt = employee?.lastSeen || employee?.lastActivity || null;
+  const isActive =
+    employee?.isOnline === true ||
+    (lastSeenAt
+      ? Date.now() - new Date(lastSeenAt).getTime() < ACTIVE_THRESHOLD_MS
+      : false);
 
-  const lastSeenAt =
-    lastTracking?.timestamp ||
-    activeSession?.updatedAt ||
-    activeSession?.startTime ||
-    employee.lastSeen ||
-    employee.lastActivity ||
-    null;
-
-  const isActive = lastSeenAt
-    ? Date.now() - new Date(lastSeenAt).getTime() < TWO_MINUTES_MS
-    : false;
+  console.log(
+    `[EmployeeStatus] ${employee?.employeeId}: lastSeen=${lastSeenAt || "null"}, age=${
+      lastSeenAt
+        ? `${Math.round((Date.now() - new Date(lastSeenAt).getTime()) / 1000)}s`
+        : "never"
+    }, isActive=${isActive}`
+  );
 
   return { lastSeen: lastSeenAt, isActive };
 };
@@ -73,8 +61,6 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     await waitForDataSync();
     const Employee = dataSyncService.employeeModels.Employee;
     const Session = dataSyncService.employeeModels.Session;
-    const FullTrackingParameters =
-      dataSyncService.employeeModels.FullTrackingParameters;
 
     // Build query filters
     const filters = {
@@ -106,13 +92,13 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     // Get active sessions for each employee
     const employeeData = await Promise.all(
       employees.map(async (emp) => {
-        const [activeSessions, presence] = await Promise.all([
+        const [activeSessions] = await Promise.all([
           Session.countDocuments({
             employeeId: emp.employeeId,
             status: "active",
           }),
-          enrichEmployeePresence(emp, { Session, FullTrackingParameters }),
         ]);
+        const presence = buildPresenceFromEmployee(emp);
 
         return {
           employeeId: emp.employeeId,
@@ -172,7 +158,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     }
 
     // Get additional statistics
-    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession, presence] =
+    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession] =
       await Promise.all([
         Session.countDocuments({ employeeId, status: "active" }),
         Session.countDocuments({ employeeId }),
@@ -182,8 +168,8 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         }),
         SystemAlert.countDocuments({ employeeId, status: "new" }),
         Session.findOne({ employeeId }).sort({ startTime: -1 }).lean(),
-        enrichEmployeePresence(employee, { Session, FullTrackingParameters }),
       ]);
+    const presence = buildPresenceFromEmployee(employee);
 
     const cameraAvailable = Boolean(
       latestSession?.cameraAvailability?.camera_available

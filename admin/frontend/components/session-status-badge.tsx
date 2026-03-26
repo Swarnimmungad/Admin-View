@@ -38,7 +38,7 @@ export function SessionStatusBadge({ isActive = false, lastSeen = null, align = 
 
     const check = () => {
       const age = Date.now() - new Date(lastSeen).getTime()
-      setLiveIsActive(age < 2 * 60 * 1000)
+      setLiveIsActive(age < 5 * 60 * 1000)
     }
 
     check()
