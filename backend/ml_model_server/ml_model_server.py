@@ -178,9 +178,9 @@ def create_consumer_with_retry(
                 auto_offset_reset="latest",
                 enable_auto_commit=True,
                 group_id=group_id,
-                socket_timeout_ms=10000,
                 connections_max_idle_ms=30000,
                 request_timeout_ms=15000,
+                metadata_max_age_ms=15000,
                 reconnect_backoff_ms=500,
                 reconnect_backoff_max_ms=10000,
             )
@@ -206,8 +206,10 @@ def create_producer_with_retry(brokers: str | List[str], max_attempts: int = 10)
                 value_serializer=lambda value: json.dumps(value).encode("utf-8"),
                 acks="all",
                 retries=5,
-                socket_timeout_ms=10000,
                 connections_max_idle_ms=30000,
+                request_timeout_ms=15000,
+                metadata_max_age_ms=15000,
+                retry_backoff_ms=500,
             )
             logger.info("Kafka producer connected on attempt %s", attempt)
             return producer
