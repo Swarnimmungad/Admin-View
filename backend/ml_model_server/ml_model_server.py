@@ -13,6 +13,7 @@ import joblib
 import pandas as pd
 from flask import Flask, jsonify, request
 from kafka import KafkaConsumer, KafkaProducer
+from kafka.errors import NoBrokersAvailable
 
 from feature_pipeline import load_feature_schema, vectorize_features
 
@@ -34,6 +35,8 @@ KAFKA_BROKERS = os.getenv("KAFKA_BROKERS", "localhost:9092")
 KAFKA_REQUEST_TOPIC = os.getenv("KAFKA_REQUEST_TOPIC", "ml-its-requests")
 KAFKA_RESPONSE_TOPIC = os.getenv("KAFKA_RESPONSE_TOPIC", "ml-its-responses")
 KAFKA_GROUP_ID = os.getenv("KAFKA_CONSUMER_GROUP_ID", "adminview-ml-consumer")
+BEHAVIORAL_EVENTS_TOPIC = os.getenv("KAFKA_BEHAVIORAL_TOPIC", "behavioral.events")
+ITS_SCORES_TOPIC = os.getenv("KAFKA_ITS_SCORES_TOPIC", "its.scores")
 
 app = Flask(__name__)
 FEATURE_SCHEMA = load_feature_schema()
@@ -157,106 +160,231 @@ def _single_payload_response(prediction: Dict[str, Any]) -> Dict[str, Any]:
     return prediction
 
 
-def kafka_worker() -> None:
-    try:
-        consumer = KafkaConsumer(
-            KAFKA_REQUEST_TOPIC,
-            bootstrap_servers=KAFKA_BROKERS,
-            group_id=KAFKA_GROUP_ID,
-            value_deserializer=lambda m: m.decode("utf-8"),
-            auto_offset_reset="latest",
-            enable_auto_commit=True,
-        )
-        producer = KafkaProducer(
-            bootstrap_servers=KAFKA_BROKERS,
-            value_serializer=lambda v: v.encode("utf-8"),
-        )
-        logger.info(
-            json.dumps(
-                {
-                    "ts": datetime.utcnow().isoformat() + "Z",
-                    "event": "kafka_consumer_started",
-                    "brokers": KAFKA_BROKERS,
-                }
+def create_consumer_with_retry(
+    topic: str,
+    brokers: str | List[str],
+    *,
+    group_id: str,
+    value_deserializer,
+    max_attempts: int = 10,
+) -> KafkaConsumer:
+    broker_list = brokers if isinstance(brokers, list) else [brokers]
+    for attempt in range(1, max_attempts + 1):
+        try:
+            consumer = KafkaConsumer(
+                topic,
+                bootstrap_servers=broker_list,
+                value_deserializer=value_deserializer,
+                auto_offset_reset="latest",
+                enable_auto_commit=True,
+                group_id=group_id,
+                socket_timeout_ms=10000,
+                connections_max_idle_ms=30000,
+                request_timeout_ms=15000,
+                reconnect_backoff_ms=500,
+                reconnect_backoff_max_ms=10000,
             )
-        )
+            logger.info("Kafka consumer connected on attempt %s for topic %s", attempt, topic)
+            return consumer
+        except NoBrokersAvailable:
+            logger.warning(
+                "Kafka not available for topic %s, attempt %s/%s. Retrying in 5s...",
+                topic,
+                attempt,
+                max_attempts,
+            )
+            time.sleep(5)
+    raise RuntimeError(f"Could not connect to Kafka for topic {topic} after maximum attempts")
 
-        for message in consumer:
-            correlation_id = None
-            reply_to = KAFKA_RESPONSE_TOPIC
+
+def create_producer_with_retry(brokers: str | List[str], max_attempts: int = 10) -> KafkaProducer:
+    broker_list = brokers if isinstance(brokers, list) else [brokers]
+    for attempt in range(1, max_attempts + 1):
+        try:
+            producer = KafkaProducer(
+                bootstrap_servers=broker_list,
+                value_serializer=lambda value: json.dumps(value).encode("utf-8"),
+                acks="all",
+                retries=5,
+                socket_timeout_ms=10000,
+                connections_max_idle_ms=30000,
+            )
+            logger.info("Kafka producer connected on attempt %s", attempt)
+            return producer
+        except NoBrokersAvailable:
+            logger.warning("Producer connect attempt %s/%s failed. Retrying in 5s...", attempt, max_attempts)
+            time.sleep(5)
+    raise RuntimeError("Could not create Kafka producer")
+
+
+_json_producer: KafkaProducer | None = None
+
+
+def safe_produce(topic: str, value: Dict[str, Any]) -> None:
+    global _json_producer
+    for attempt in range(3):
+        try:
+            if _json_producer is None:
+                _json_producer = create_producer_with_retry(KAFKA_BROKERS)
+            _json_producer.send(topic, value).get(timeout=10)
+            return
+        except Exception as exc:
+            logger.error("Produce failed for topic %s (attempt %s): %s", topic, attempt + 1, exc)
             try:
-                payload = json.loads(message.value)
-                correlation_id = payload.get("correlationId")
-                reply_to = payload.get("replyTo") or KAFKA_RESPONSE_TOPIC
-                body = payload.get("payload", {})
-                response_payload: Dict[str, Any]
+                if _json_producer is not None:
+                    _json_producer.close()
+            except Exception:
+                pass
+            _json_producer = None
+            time.sleep(2)
+    logger.error("Failed to produce to %s after 3 attempts", topic)
 
-                if "records" in body:
-                    predictions = []
-                    for record in body.get("records", []):
-                        features_payload = record.get("features", {}) or {}
-                        for passthrough in ("employeeId", "employee_id", "sessionId", "timestamp"):
-                            if record.get(passthrough) is not None and features_payload.get(passthrough) is None:
-                                features_payload[passthrough] = record.get(passthrough)
-                        pred = predict_single(features_payload)
-                        predictions.append(
-                            {
-                                "recordId": record.get("recordId"),
-                                "predicted_its_score": pred["its_score"],
-                                "its_score": pred["its_score"],
-                                "risk_class": pred["risk_class"],
-                                "breach": pred["breach"],
-                                "model_used": pred["model_used"],
-                                "model_version": pred["model_version"],
-                                "feature_schema_version": pred["feature_schema_version"],
-                                "missing_features": pred["missing_features"],
-                                "unknown_features_count": pred["unknown_features_count"],
-                                "risk_factors": pred["risk_factors"],
-                                "top_risk_factors": pred["top_risk_factors"],
-                            }
-                        )
-                    response_payload = {
-                        "batchId": body.get("batchId", "unknown"),
-                        "predictions": predictions,
-                        "modelVersion": "random_forest_20f",
-                        "feature_schema_version": FEATURE_SCHEMA["feature_schema_version"],
-                        "message": f"Processed {len(predictions)} records",
+
+def run_consumer_loop(
+    *,
+    topic: str,
+    group_id: str,
+    value_deserializer,
+    on_message,
+    started_event: str,
+) -> None:
+    consumer: KafkaConsumer | None = None
+    while True:
+        try:
+            if consumer is None:
+                consumer = create_consumer_with_retry(
+                    topic,
+                    KAFKA_BROKERS,
+                    group_id=group_id,
+                    value_deserializer=value_deserializer,
+                )
+                logger.info(
+                    json.dumps(
+                        {
+                            "ts": datetime.utcnow().isoformat() + "Z",
+                            "event": started_event,
+                            "topic": topic,
+                        }
+                    )
+                )
+
+            for message in consumer:
+                try:
+                    on_message(message.value)
+                except Exception as exc:
+                    PROCESS_METRICS["errors_total"] += 1
+                    logger.error("Error processing message on topic %s: %s", topic, exc)
+        except Exception as exc:
+            logger.error("Consumer error on topic %s: %s. Reconnecting in 5s...", topic, exc)
+            try:
+                if consumer is not None:
+                    consumer.close()
+            except Exception:
+                pass
+            consumer = None
+            time.sleep(5)
+
+
+def _handle_rpc_message(raw_message: str) -> None:
+    correlation_id = None
+    reply_to = KAFKA_RESPONSE_TOPIC
+    try:
+        payload = json.loads(raw_message)
+        correlation_id = payload.get("correlationId")
+        reply_to = payload.get("replyTo") or KAFKA_RESPONSE_TOPIC
+        body = payload.get("payload", {})
+        response_payload: Dict[str, Any]
+
+        if "records" in body:
+            predictions = []
+            for record in body.get("records", []):
+                features_payload = record.get("features", {}) or {}
+                for passthrough in ("employeeId", "employee_id", "sessionId", "timestamp"):
+                    if record.get(passthrough) is not None and features_payload.get(passthrough) is None:
+                        features_payload[passthrough] = record.get(passthrough)
+                pred = predict_single(features_payload)
+                predictions.append(
+                    {
+                        "recordId": record.get("recordId"),
+                        "predicted_its_score": pred["its_score"],
+                        "its_score": pred["its_score"],
+                        "risk_class": pred["risk_class"],
+                        "breach": pred["breach"],
+                        "model_used": pred["model_used"],
+                        "model_version": pred["model_version"],
+                        "feature_schema_version": pred["feature_schema_version"],
+                        "missing_features": pred["missing_features"],
+                        "unknown_features_count": pred["unknown_features_count"],
+                        "risk_factors": pred["risk_factors"],
+                        "top_risk_factors": pred["top_risk_factors"],
                     }
-                else:
-                    response_payload = _single_payload_response(predict_single(body))
+                )
+            response_payload = {
+                "batchId": body.get("batchId", "unknown"),
+                "predictions": predictions,
+                "modelVersion": "random_forest_20f",
+                "feature_schema_version": FEATURE_SCHEMA["feature_schema_version"],
+                "message": f"Processed {len(predictions)} records",
+            }
+        else:
+            response_payload = _single_payload_response(predict_single(body))
 
-                producer.send(
-                    reply_to,
-                    value=json.dumps(
-                        {
-                            "correlationId": correlation_id,
-                            "payload": response_payload,
-                        }
-                    ),
-                )
-                producer.flush()
-            except Exception as exc:
-                PROCESS_METRICS["errors_total"] += 1
-                producer.send(
-                    reply_to,
-                    value=json.dumps(
-                        {
-                            "correlationId": correlation_id,
-                            "payload": {"error": str(exc), "status": 503},
-                        }
-                    ),
-                )
-                producer.flush()
-    except Exception as exc:
-        logger.warning(
-            json.dumps(
-                {
-                    "ts": datetime.utcnow().isoformat() + "Z",
-                    "event": "kafka_worker_failed",
-                    "error": str(exc),
-                }
-            )
+        safe_produce(
+            reply_to,
+            {
+                "correlationId": correlation_id,
+                "payload": response_payload,
+            },
         )
+    except Exception as exc:
+        PROCESS_METRICS["errors_total"] += 1
+        safe_produce(
+            reply_to,
+            {
+                "correlationId": correlation_id,
+                "payload": {"error": str(exc), "status": 503},
+            },
+        )
+
+
+def kafka_worker() -> None:
+    run_consumer_loop(
+        topic=KAFKA_REQUEST_TOPIC,
+        group_id=KAFKA_GROUP_ID,
+        value_deserializer=lambda m: m.decode("utf-8"),
+        on_message=_handle_rpc_message,
+        started_event="kafka_consumer_started",
+    )
+
+
+def _handle_behavioral_message(event: Dict[str, Any]) -> None:
+    event = event or {}
+    metrics = event.get("metrics") or {}
+    prediction = predict_single(metrics)
+    result = {
+        "eventId": event.get("eventId"),
+        "employeeId": event.get("employeeId"),
+        "sessionId": event.get("sessionId"),
+        "its_score": prediction["its_score"],
+        "breach": bool(prediction["breach"]),
+        "timestamp": event.get("timestamp") or datetime.utcnow().isoformat() + "Z",
+        "features": metrics,
+    }
+    safe_produce(ITS_SCORES_TOPIC, result)
+    print(
+        f"[ML] Scored {event.get('employeeId')}: "
+        f"ITS={prediction['its_score']:.4f} breach={bool(prediction['breach'])}"
+    )
+
+
+def kafka_behavioral_worker() -> None:
+    run_consumer_loop(
+        topic=BEHAVIORAL_EVENTS_TOPIC,
+        group_id="ml-model-service",
+        value_deserializer=lambda m: json.loads(m.decode("utf-8")),
+        on_message=_handle_behavioral_message,
+        started_event="behavioral_kafka_consumer_started",
+    )
 
 
 @app.route("/health", methods=["GET"])
@@ -358,6 +486,8 @@ def model_info():
 if __name__ == "__main__":
     kafka_thread = threading.Thread(target=kafka_worker, daemon=True)
     kafka_thread.start()
+    behavioral_thread = threading.Thread(target=kafka_behavioral_worker, daemon=True)
+    behavioral_thread.start()
     print("Starting AdminView ML Model Server...")
     print("Model Version: random_forest_20f")
     print("Health Check: http://localhost:8000/health")
