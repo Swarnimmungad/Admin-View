@@ -6,6 +6,7 @@ import SystemAlert from "../models/SystemAlerts.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
 import {
+  buildWorkspaceFilter,
   buildWorkspaceMatch,
   ensureEmployeeWorkspaceAccess,
 } from "../services/workspaceQueries.js";
@@ -13,6 +14,7 @@ import {
 const router = express.Router();
 const dataSyncService = new DataSyncService();
 router.use(adminAuthMiddleware, workspaceScope);
+const TWO_MINUTES_MS = 2 * 60 * 1000;
 
 // Wait for DataSync to be ready
 const waitForDataSync = () => {
@@ -32,6 +34,37 @@ const waitForDataSync = () => {
   });
 };
 
+const enrichEmployeePresence = async (employee, models) => {
+  const [lastTracking, activeSession] = await Promise.all([
+    models.FullTrackingParameters.findOne(
+      { employeeId: employee.employeeId },
+      { timestamp: 1 }
+    )
+      .sort({ timestamp: -1 })
+      .lean(),
+    models.Session.findOne({
+      employeeId: employee.employeeId,
+      status: "active",
+    })
+      .sort({ updatedAt: -1, startTime: -1 })
+      .lean(),
+  ]);
+
+  const lastSeenAt =
+    lastTracking?.timestamp ||
+    activeSession?.updatedAt ||
+    activeSession?.startTime ||
+    employee.lastSeen ||
+    employee.lastActivity ||
+    null;
+
+  const isActive = lastSeenAt
+    ? Date.now() - new Date(lastSeenAt).getTime() < TWO_MINUTES_MS
+    : false;
+
+  return { lastSeen: lastSeenAt, isActive };
+};
+
 // Get all employees with dashboard data
 router.get("/", adminAuthMiddleware, async (req, res) => {
   try {
@@ -40,11 +73,13 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     await waitForDataSync();
     const Employee = dataSyncService.employeeModels.Employee;
     const Session = dataSyncService.employeeModels.Session;
+    const FullTrackingParameters =
+      dataSyncService.employeeModels.FullTrackingParameters;
 
     // Build query filters
     const filters = {
       isActive: true,
-      ...buildWorkspaceMatch(req.allowedWorkspaceIds),
+      ...buildWorkspaceFilter(req),
     };
 
     if (search) {
@@ -71,10 +106,13 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     // Get active sessions for each employee
     const employeeData = await Promise.all(
       employees.map(async (emp) => {
-        const activeSessions = await Session.countDocuments({
-          employeeId: emp.employeeId,
-          status: "active",
-        });
+        const [activeSessions, presence] = await Promise.all([
+          Session.countDocuments({
+            employeeId: emp.employeeId,
+            status: "active",
+          }),
+          enrichEmployeePresence(emp, { Session, FullTrackingParameters }),
+        ]);
 
         return {
           employeeId: emp.employeeId,
@@ -86,8 +124,9 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
           riskLevel: emp.riskLevel,
           itsScore: emp.itsScore,
           lastActivity: emp.lastActivity,
+          lastSeen: presence.lastSeen,
           statistics: emp.statistics,
-          isActive: emp.isActive,
+          isActive: presence.isActive,
           activeSessions: activeSessions,
           workSchedule: emp.workSchedule,
           monitoringSettings: emp.monitoringSettings,
@@ -133,7 +172,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     }
 
     // Get additional statistics
-    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession] =
+    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession, presence] =
       await Promise.all([
         Session.countDocuments({ employeeId, status: "active" }),
         Session.countDocuments({ employeeId }),
@@ -143,6 +182,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         }),
         SystemAlert.countDocuments({ employeeId, status: "new" }),
         Session.findOne({ employeeId }).sort({ startTime: -1 }).lean(),
+        enrichEmployeePresence(employee, { Session, FullTrackingParameters }),
       ]);
 
     const cameraAvailable = Boolean(
@@ -164,6 +204,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         riskLevel: employee.riskLevel,
         itsScore: employee.itsScore,
         lastActivity: employee.lastActivity,
+        lastSeen: presence.lastSeen,
         workSchedule: employee.workSchedule,
         monitoringSettings: employee.monitoringSettings,
         personalInfo: employee.personalInfo,
@@ -184,7 +225,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
           recentDataPoints: recentTracking,
           pendingAlerts: alertsCount,
         },
-        isActive: employee.isActive,
+        isActive: presence.isActive,
         createdAt: employee.createdAt,
         updatedAt: employee.updatedAt,
       },

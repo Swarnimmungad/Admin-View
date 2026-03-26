@@ -4,6 +4,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { EmployeeActionPanel } from '@/components/EmployeeActionPanel'
 import { GlassCard } from '@/components/glass-card'
+import { SessionStatusBadge } from '@/components/session-status-badge'
 
 type EmployeeSummaryCardProps = {
   employee: {
@@ -14,6 +15,9 @@ type EmployeeSummaryCardProps = {
     position?: string
     riskLevel?: string
     itsScore?: { current?: number }
+    isActive?: boolean
+    lastSeen?: string | null
+    lastActivity?: string | null
   }
 }
 
@@ -74,6 +78,14 @@ function EmployeeSummaryCardBase({ employee }: EmployeeSummaryCardProps) {
             <p className="text-[11px] uppercase tracking-[0.08em] text-white/40">ITS Score</p>
             <p className="mt-1 text-sm font-semibold text-white">{score.toFixed(3)}</p>
           </div>
+        </div>
+
+        <div className="mt-4 border-t border-white/6 pt-4">
+          <SessionStatusBadge
+            isActive={employee.isActive}
+            lastSeen={employee.lastSeen || employee.lastActivity || null}
+            align="start"
+          />
         </div>
 
         <EmployeeActionPanel

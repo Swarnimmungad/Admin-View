@@ -21,6 +21,7 @@ import { GlassCard } from '@/components/glass-card'
 import { ReasonForAccessModal } from '@/components/reason-for-access-modal'
 import { SeverityBadge } from '@/components/severity-badge'
 import { ITSScoreChart } from '@/components/its-score-chart'
+import { SessionStatusBadge } from '@/components/session-status-badge'
 import { Button } from '@/components/ui/button'
 import { adminApi } from '@/lib/api'
 
@@ -383,10 +384,10 @@ export default function EmployeeDetailPage() {
 
   React.useEffect(() => {
     if (!hasEmployeeId) return
-    const pollMs = Number(import.meta.env.VITE_ADMIN_REALTIME_POLL_MS || 15000)
+    const pollMs = 60000
     const id = setInterval(() => {
       void loadEmployeeData(true)
-    }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
+    }, pollMs)
     return () => clearInterval(id)
   }, [hasEmployeeId, loadEmployeeData])
 
@@ -728,14 +729,8 @@ export default function EmployeeDetailPage() {
                     </p>
                   </div>
                 </div>
-                <div className="rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-3 text-right">
-                  <div className="flex items-center justify-end gap-2 text-[#7fe0b6]">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#1a9e6e]" />
-                    <span className="text-sm font-medium">
-                      {sessions.some((session) => session?.status === 'active') ? 'Active Session' : 'Inactive Session'}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-[#9ca3af]">Last seen: {formatDateTime(employee.lastActivity)}</p>
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-3">
+                  <SessionStatusBadge isActive={employee.isActive} lastSeen={employee.lastSeen || employee.lastActivity} />
                 </div>
               </div>
 
