@@ -556,7 +556,7 @@ router.get("/profile", employeeAuth, async (req, res) => {
       accountAge: Math.ceil(
         (Date.now() - req.employee.createdAt) / (1000 * 60 * 60 * 24)
       ), // days
-      isOnline: req.employee.isOnline(),
+      isOnline: req.employee.isCurrentlyOnline(),
       lastSeenHours: Math.ceil(
         (Date.now() - req.employee.lastActivity) / (1000 * 60 * 60)
       ),

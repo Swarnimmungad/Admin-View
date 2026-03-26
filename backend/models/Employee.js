@@ -244,7 +244,7 @@ employeeSchema.methods.addScoreToHistory = function (score, factors = []) {
 };
 
 // Check if employee is online (active in last 5 minutes)
-employeeSchema.methods.isOnline = function () {
+employeeSchema.methods.isCurrentlyOnline = function () {
   const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
   return this.isOnline === true || this.lastSeen > fiveMinutesAgo || this.lastActivity > fiveMinutesAgo;
 };
