@@ -458,37 +458,35 @@ export default function EmployeeDetailPage() {
   )
 
   const incidentCount = alerts.length + cases.length
+  const activeSession = React.useMemo(
+    () =>
+      sessions
+        .filter((session) => session?.status === 'active')
+        .sort(
+          (a, b) =>
+            new Date(b?.startTime || b?.createdAt || 0).getTime() -
+            new Date(a?.startTime || a?.createdAt || 0).getTime()
+        )[0] || null,
+    [sessions]
+  )
+  const activeSessionId = employee?.activeSessionId || activeSession?.sessionId || null
+  const analysisSessionActive = Boolean(employee?.isActive && activeSessionId)
   const cameraAvailable = Boolean(
-    employee?.cameraAvailable ||
-      employee?.cameraStatus?.isAvailable ||
-      employee?.latestMoodSignal ||
-      sessions.some((session) => Boolean(session?.cameraAvailability?.camera_available))
+    analysisSessionActive &&
+      (employee?.cameraAvailable ||
+        employee?.cameraStatus?.isAvailable ||
+        activeSession?.cameraAvailability?.camera_available)
   )
 
   const moodSignal = React.useMemo(() => {
-    const candidates = [
-      employee?.latestMoodSignal || null,
-      ...screenshots
-      .map((shot) => shot?.safeSignals?.moodSignal || shot?.safeSignals?.mood || null)
-      .filter(Boolean),
-    ]
-    return candidates[0] || null
-  }, [employee?.latestMoodSignal, screenshots])
+    if (!analysisSessionActive || !cameraAvailable) return null
+    return employee?.latestMoodSignal || null
+  }, [analysisSessionActive, cameraAvailable, employee?.latestMoodSignal])
 
   const workflowCards = React.useMemo(() => {
-    const summaryCards = sessionSummary?.timelineEvents?.length
-      ? sessionSummary.timelineEvents.slice(0, 5).map((item: any, index: number) => ({
-        id: `${item?.time || 'event'}-${index}`,
-        at: item?.time || null,
-        workflow: item?.event || 'workflow_observed',
-        detail: item?.summary || item?.detail || 'Behavioral workflow captured',
-        confidence: typeof item?.confidence === 'number' ? item.confidence : null,
-        risk: normalizeRisk(item?.riskLevel),
-      }))
-      : []
-
+    if (!analysisSessionActive) return []
     const screenshotCards = screenshots
-      .filter((shot) => shot?.safeSignals?.screenIntelligence)
+      .filter((shot) => shot?.safeSignals?.screenIntelligence && (!activeSessionId || shot?.sessionId === activeSessionId))
       .map((shot) => ({
         id: shot.artifactId,
         at: shot.capturedAt || shot.createdAt,
@@ -497,7 +495,9 @@ export default function EmployeeDetailPage() {
         confidence: shot.safeSignals.screenIntelligence.confidence || null,
         risk: normalizeRisk(shot.riskLevel || (shot.safeSignals.screenIntelligence.confidence > 0.8 ? 'medium' : 'low')),
       }))
-    const workflowEventCards = (employee?.recentWorkflowEvents || []).map((event: any, index: number) => ({
+    const workflowEventCards = (employee?.recentWorkflowEvents || [])
+      .filter((event: any) => !activeSessionId || event?.sessionId === activeSessionId)
+      .map((event: any, index: number) => ({
       id: event?.id || `workflow-${index}`,
       at: event?.timestamp || null,
       workflow: event?.detectedWorkflow || 'screen_analysis',
@@ -513,36 +513,12 @@ export default function EmployeeDetailPage() {
           : 'low'
       ),
     }))
-    const fileMovementCards = trackingData.flatMap((item: any, index: number) => {
-      const recentFileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
-      const fileSystemEvents = Array.isArray(item?.fileSystemActivity?.lastSevenFiles) ? item.fileSystemActivity.lastSevenFiles : []
-
-      return [
-        ...recentFileEvents.map((event: any, eventIndex: number) => ({
-          id: `behavior-file-${index}-${eventIndex}`,
-          at: event?.timestamp || item?.timestamp || null,
-          workflow: `file_${event?.action || 'activity'}`,
-          detail: `${event?.action || 'open'} ${event?.filetype || 'file'} in ${event?.directory_class || event?.directoryClass || 'workspace'}`,
-          confidence: typeof item?.itsScore?.value === 'number' ? item.itsScore.value : null,
-          risk: normalizeRisk(item?.itsScore?.riskLevel || item?.riskLevel || 'medium'),
-        })),
-        ...fileSystemEvents.map((event: any, eventIndex: number) => ({
-          id: `fs-file-${index}-${eventIndex}`,
-          at: event?.accessTime || item?.timestamp || null,
-          workflow: `file_${event?.operation || 'activity'}`,
-          detail: `${event?.operation || 'open'} ${event?.fileName || event?.filePath || 'file'}`,
-          confidence: typeof item?.itsScore?.value === 'number' ? item.itsScore.value : null,
-          risk: normalizeRisk(event?.riskLevel || item?.itsScore?.riskLevel || 'medium'),
-        })),
-      ]
-    })
-
-    const combined = [...summaryCards, ...screenshotCards, ...workflowEventCards, ...fileMovementCards]
+    const combined = [...screenshotCards, ...workflowEventCards]
       .filter((card) => Boolean(card.workflow))
       .sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime())
 
     return combined.slice(0, 6)
-  }, [employee?.recentWorkflowEvents, screenshots, sessionSummary, trackingData])
+  }, [activeSessionId, analysisSessionActive, employee?.recentWorkflowEvents, screenshots])
 
   const latestWorkflowPath = React.useMemo(() => {
     const path = workflowCards.map((card) => card.workflow).filter(Boolean)
@@ -802,7 +778,11 @@ export default function EmployeeDetailPage() {
                 </span>
                 Mood Analysis
               </div>
-              {!cameraAvailable ? (
+              {!analysisSessionActive ? (
+                <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
+                  Employee is not in an active session. Mood analysis will appear when they log in and enable the camera.
+                </div>
+              ) : !cameraAvailable ? (
                 <div
                   style={{
                     display: 'flex',
@@ -898,9 +878,16 @@ export default function EmployeeDetailPage() {
                   Powered by Gemini Vision
                 </span>
               </div>
-              {!workflowCards.length ? (
+              {!analysisSessionActive ? (
                 <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
-                  No processed screen or file activity has reached this employee profile yet. Start screen sharing or wait for the next tracking batch.
+                  Employee is not in an active session. Screen analysis will appear when they log in and share their screen.
+                </div>
+              ) : !workflowCards.length ? (
+                <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
+                  <p>Employee is active but screen sharing is not enabled, or the first analysis is still processing.</p>
+                  <p className="mt-2 text-xs text-[#6b7280]">
+                    Screen analysis arrives within 30 seconds of the employee enabling screen share.
+                  </p>
                 </div>
               ) : (
                 <>

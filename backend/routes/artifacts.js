@@ -5,6 +5,7 @@ import fs from "fs";
 import employee from "../middleware/auth.js";
 import ConsentService from "../services/ConsentService.js";
 import ScreenshotProcessingRun from "../models/ScreenshotProcessingRun.js";
+import Session from "../models/Session.js";
 import ScreenshotProcessor from "../services/ScreenshotProcessor.js";
 import { analyzeScreenFrame } from "../services/screenAnalysisAgent.js";
 import {
@@ -54,6 +55,25 @@ const enqueueFrame = async (req, res) => {
   if (!eventId) {
     fs.unlinkSync(req.file.path);
     return res.status(400).json({ success: false, message: "eventId required" });
+  }
+  if (!sessionId) {
+    fs.unlinkSync(req.file.path);
+    return res.status(400).json({ success: false, message: "sessionId required" });
+  }
+
+  const activeSession = await Session.findOne({
+    sessionId,
+    employeeId: req.employee?.employeeId,
+    status: "active",
+  }).lean();
+
+  if (!activeSession) {
+    fs.unlinkSync(req.file.path);
+    return res.status(403).json({
+      success: false,
+      code: "ACTIVE_SESSION_REQUIRED",
+      message: "No active session found for this employee",
+    });
   }
 
   const config = global.configStore?.get({

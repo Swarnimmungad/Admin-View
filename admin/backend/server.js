@@ -380,6 +380,43 @@ app.get("/api/admin/maintenance/fix-online-flags", adminAuthMiddleware, async (r
   }
 });
 
+app.get("/api/admin/maintenance/clean-workflow-junk", adminAuthMiddleware, async (req, res) => {
+  try {
+    await dataSyncService.setupEmployeeDBConnection();
+    const employeeDB = dataSyncService.employeeDB;
+
+    if (!employeeDB) {
+      return res.status(503).json({
+        success: false,
+        message: "Employee data connection is not ready",
+      });
+    }
+
+    const result = await employeeDB.collection("workflow_events").deleteMany({
+      $or: [
+        { workflowCategory: "workflow_observed" },
+        { detectedWorkflow: "workflow_observed" },
+        { riskLevel: { $exists: false } },
+        { riskLevel: null },
+        { confidence: 0, riskScore: { $lt: 0.15 } },
+        { confidenceScore: 0, riskIndicators: { $in: [[], null] } },
+      ],
+    });
+
+    res.json({
+      success: true,
+      deleted: result.deletedCount,
+      message: "Junk records cleaned. Remove this route now.",
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to clean workflow junk",
+      error: error.message,
+    });
+  }
+});
+
 // Enhanced Scheduler control endpoints
 app.get("/api/scheduler/status", (req, res) => {
   try {

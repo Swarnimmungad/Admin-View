@@ -193,34 +193,49 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     }
 
     // Get additional statistics
-    const [activeSessions, totalSessions, recentTracking, alertsCount, latestSession, recentWorkflowEvents, latestMoodEvent] =
-      await Promise.all([
-        Session.countDocuments({ employeeId, status: "active" }),
-        Session.countDocuments({ employeeId }),
-        FullTrackingParameters.countDocuments({
-          employeeId,
-          timestamp: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-        }),
-        SystemAlert.countDocuments({ employeeId, status: "new" }),
-        Session.findOne({ employeeId }).sort({ startTime: -1 }).lean(),
-        WorkflowEvent.find({ employeeId })
-          .sort({ timestamp: -1 })
-          .limit(8)
-          .lean(),
-        WorkflowEvent.findOne({
-          employeeId,
-          moodSignal: { $exists: true, $ne: null },
-        })
-          .sort({ timestamp: -1 })
-          .lean(),
-      ]);
+    const [
+      activeSessions,
+      totalSessions,
+      recentTracking,
+      alertsCount,
+      activeSession,
+    ] = await Promise.all([
+      Session.countDocuments({ employeeId, status: "active" }),
+      Session.countDocuments({ employeeId }),
+      FullTrackingParameters.countDocuments({
+        employeeId,
+        timestamp: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      }),
+      SystemAlert.countDocuments({ employeeId, status: "new" }),
+      Session.findOne({ employeeId, status: "active" })
+        .sort({ startTime: -1 })
+        .lean(),
+    ]);
+
+    const activeSessionId = activeSession?.sessionId || null;
+
+    const [recentWorkflowEvents, latestMoodEvent] = activeSessionId
+      ? await Promise.all([
+          WorkflowEvent.find({ employeeId, sessionId: activeSessionId })
+            .sort({ timestamp: -1 })
+            .limit(8)
+            .lean(),
+          WorkflowEvent.findOne({
+            employeeId,
+            sessionId: activeSessionId,
+            moodSignal: { $exists: true, $ne: null },
+          })
+            .sort({ timestamp: -1 })
+            .lean(),
+        ])
+      : [[], null];
     const presence = buildPresenceFromEmployee(employee);
 
     const cameraAvailable = Boolean(
-      latestSession?.cameraAvailability?.camera_available
+      presence.isActive && activeSession?.cameraAvailability?.camera_available
     );
     const cameraDisabledReason =
-      latestSession?.cameraAvailability?.camera_disabled_reason ||
+      activeSession?.cameraAvailability?.camera_disabled_reason ||
       "no_camera_detected";
 
     res.json({
@@ -245,13 +260,15 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
           isAvailable: cameraAvailable,
           disabledReason: cameraDisabledReason,
           lastUpdatedAt:
-            latestSession?.cameraAvailability?.lastUpdatedAt ||
-            latestSession?.updatedAt ||
+            activeSession?.cameraAvailability?.lastUpdatedAt ||
+            activeSession?.updatedAt ||
             null,
         },
+        activeSessionId,
         latestMoodSignal: latestMoodEvent?.moodSignal
           ? {
               ...latestMoodEvent.moodSignal,
+              sessionId: activeSessionId,
               timestamp: latestMoodEvent.timestamp || latestMoodEvent.createdAt,
               recordedAt: latestMoodEvent.createdAt || null,
             }
@@ -259,6 +276,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         recentWorkflowEvents: (recentWorkflowEvents || []).map((event) => ({
           id: String(event._id),
           timestamp: event.timestamp || event.createdAt,
+          sessionId: event.sessionId || activeSessionId,
           detectedWorkflow: event.detectedWorkflow || "screen_analysis",
           riskIndicators: event.riskIndicators || [],
           confidenceScore: event.confidenceScore || 0,
