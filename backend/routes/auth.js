@@ -1,12 +1,121 @@
 import { Router } from "express";
 import pkg from "jsonwebtoken";
 const { sign, verify } = pkg;
+import mongoose from "mongoose";
 import Employee from "../models/Employee.js";
+import Session from "../models/Session.js";
 import validation from "../middleware/validation.js";
 import rate from "../middleware/auth.js";
 import { createUniqueEmployeeId } from "../utils/employeeId.js";
 
 const router = Router();
+let adminLookupConnectionPromise = null;
+
+async function getAdminLookupConnection() {
+  if (!adminLookupConnectionPromise) {
+    const adminMongoUri =
+      process.env.ADMIN_MONGODB_URI ||
+      process.env.ADMIN_MONGO_URI ||
+      process.env.MONGODB_URI;
+
+    adminLookupConnectionPromise = mongoose
+      .createConnection(adminMongoUri)
+      .asPromise()
+      .catch((error) => {
+        adminLookupConnectionPromise = null;
+        throw error;
+      });
+  }
+
+  return adminLookupConnectionPromise;
+}
+
+async function assignDefaultWorkspace(employee) {
+  if (!employee || employee.workspaceId) {
+    return employee?.workspaceId || null;
+  }
+
+  try {
+    const adminDb = await getAdminLookupConnection();
+    const WorkspaceLookup =
+      adminDb.models.WorkspaceLookup ||
+      adminDb.model(
+        "WorkspaceLookup",
+        new mongoose.Schema(
+          {
+            name: String,
+            primaryAdminId: mongoose.Schema.Types.ObjectId,
+            adminIds: [mongoose.Schema.Types.ObjectId],
+            isActive: Boolean,
+          },
+          { collection: "workspaces", strict: false },
+        ),
+      );
+    const AdminLookup =
+      adminDb.models.AdminLookup ||
+      adminDb.model(
+        "AdminLookup",
+        new mongoose.Schema(
+          {
+            email: String,
+            status: String,
+            workspaceId: mongoose.Schema.Types.ObjectId,
+          },
+          { collection: "adminusers", strict: false },
+        ),
+      );
+
+    const primaryAdmin = await AdminLookup.findOne({
+      status: "active",
+      email: { $not: /@adminview\.internal$/ },
+    })
+      .sort({ createdAt: 1 })
+      .select("_id email workspaceId")
+      .lean();
+
+    let defaultWorkspace = null;
+
+    if (primaryAdmin?._id) {
+      if (primaryAdmin.workspaceId) {
+        defaultWorkspace = await WorkspaceLookup.findOne({
+          _id: primaryAdmin.workspaceId,
+          isActive: true,
+        }).lean();
+      }
+
+      if (!defaultWorkspace) {
+        defaultWorkspace = await WorkspaceLookup.findOne({
+          primaryAdminId: primaryAdmin._id,
+          isActive: true,
+        })
+          .sort({ createdAt: 1 })
+          .lean();
+      }
+    }
+
+    if (!defaultWorkspace) {
+      defaultWorkspace = await WorkspaceLookup.findOne({ isActive: true })
+        .sort({ createdAt: 1 })
+        .lean();
+    }
+
+    if (!defaultWorkspace?._id) {
+      return null;
+    }
+
+    employee.workspaceId = defaultWorkspace._id;
+    await employee.save();
+    console.log(
+      `[Auth] Assigned new employee ${employee.email} to workspace ${defaultWorkspace.name}`,
+    );
+    return defaultWorkspace._id;
+  } catch (error) {
+    console.warn(
+      `[Auth] Workspace assignment skipped for ${employee?.email}: ${error.message}`,
+    );
+    return null;
+  }
+}
 
 router.post(
   "/employee/login",
@@ -127,6 +236,7 @@ router.post(
       });
 
       await employee.save();
+      await assignDefaultWorkspace(employee);
 
       // Return success (without sensitive data)
       res.status(201).json({
@@ -140,6 +250,7 @@ router.post(
           department: employee.department,
           position: employee.position,
           status: employee.status,
+          workspaceId: employee.workspaceId || null,
         },
       });
     } catch (error) {
@@ -300,13 +411,40 @@ router.post("/refresh", async (req, res) => {
 router.post("/logout", async (req, res) => {
   try {
     const token = req.header("Authorization")?.replace("Bearer ", "");
+    let employeeId = null;
 
     if (token) {
       try {
-        verify(token, process.env.JWT_SECRET);
+        const decoded = verify(token, process.env.JWT_SECRET);
+        employeeId = decoded?.employeeId || null;
       } catch (error) {
         // Ignore token verification errors during logout
       }
+    }
+
+    if (employeeId) {
+      await Promise.all([
+        Employee.findOneAndUpdate(
+          { employeeId },
+          {
+            $set: {
+              isOnline: false,
+              sessionEndedAt: new Date(),
+              currentSessionId: null,
+            },
+          }
+        ),
+        Session.updateMany(
+          { employeeId, status: "active" },
+          {
+            $set: {
+              status: "ended",
+              endTime: new Date(),
+              endReason: "logout",
+            },
+          }
+        ),
+      ]);
     }
 
     res.json({

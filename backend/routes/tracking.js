@@ -36,6 +36,17 @@ const updateEmployeePresence = async (employeeDoc, updates = {}) => {
   await employeeDoc.save();
 };
 
+const clearEmployeePresence = async (employeeDoc, updates = {}) => {
+  const now = new Date();
+  Object.assign(employeeDoc, {
+    isOnline: false,
+    currentSessionId: null,
+    sessionEndedAt: now,
+    ...updates,
+  });
+  await employeeDoc.save();
+};
+
 const mapSignalToTriggerType = (signalCode, severity) => {
   if (signalCode === "UPLOAD_TO_PERSONAL_DOMAIN") return "suspicious_upload";
   if (signalCode === "BULK_COPY_FILES" || signalCode === "BULK_COPY_MB") {
@@ -600,10 +611,17 @@ router.post(
         message: "Behavioral data queued for Kafka processing",
       });
 
-      await updateEmployeePresence(req.employee, {
-        isOnline: true,
-        currentSessionId: effectiveSessionId || trackingData.sessionId || null,
-      });
+      const hasRealData =
+        metrics &&
+        typeof metrics === "object" &&
+        Object.keys(metrics).length >= 5;
+
+      if (hasRealData) {
+        await updateEmployeePresence(req.employee, {
+          isOnline: true,
+          currentSessionId: effectiveSessionId || trackingData.sessionId || null,
+        });
+      }
 
       const processingTime = Date.now() - startTime;
 
@@ -1079,11 +1097,6 @@ router.post("/mood", employeeAuth, async (req, res) => {
         }
       );
 
-      await updateEmployeePresence(req.employee, {
-        isOnline: true,
-        currentSessionId: sessionId || req.employee.currentSessionId || null,
-      });
-
       if (
         moodSignal?.anomalyFlag === true ||
         Number(moodSignal?.stressIndicator || 0) >= STRESS_ALERT_THRESHOLD
@@ -1163,10 +1176,7 @@ router.post("/session/end", employeeAuth, async (req, res) => {
           totalSessions
         : sessionDurationHours;
 
-    await updateEmployeePresence(req.employee, {
-      isOnline: false,
-      currentSessionId: null,
-    });
+    await clearEmployeePresence(req.employee);
 
     res.json({
       success: true,
@@ -1226,11 +1236,6 @@ router.post("/heartbeat", employeeAuth, async (req, res) => {
         await session.save();
       }
     }
-
-    await updateEmployeePresence(req.employee, {
-      isOnline: true,
-      currentSessionId: sessionId || req.employee.currentSessionId || null,
-    });
 
     res.json({
       success: true,

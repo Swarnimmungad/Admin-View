@@ -36,17 +36,23 @@ const waitForDataSync = () => {
 };
 
 const buildPresenceFromEmployee = (employee) => {
-  const lastSeenAt = employee?.lastSeen || employee?.lastActivity || null;
+  const lastSeenAt = employee?.lastSeen || null;
+  const lastSeenAge = lastSeenAt
+    ? Date.now() - new Date(lastSeenAt).getTime()
+    : Number.POSITIVE_INFINITY;
   const isActive =
-    employee?.isOnline === true ||
-    (lastSeenAt
-      ? Date.now() - new Date(lastSeenAt).getTime() < ACTIVE_THRESHOLD_MS
-      : false);
+    employee?.isOnline === true && lastSeenAge < ACTIVE_THRESHOLD_MS;
+
+  if (employee?.isOnline === true && lastSeenAge >= ACTIVE_THRESHOLD_MS) {
+    Promise.resolve(
+      employee.updateOne({ $set: { isOnline: false } })
+    ).catch((err) => console.error("[isOnline fix]", err));
+  }
 
   console.log(
     `[EmployeeStatus] ${employee?.employeeId}: lastSeen=${lastSeenAt || "null"}, age=${
       lastSeenAt
-        ? `${Math.round((Date.now() - new Date(lastSeenAt).getTime()) / 1000)}s`
+        ? `${Math.round(lastSeenAge / 1000)}s`
         : "never"
     }, isActive=${isActive}`
   );

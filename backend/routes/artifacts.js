@@ -33,10 +33,20 @@ const upload = multer({
   },
 });
 
+const markEmployeePresenceFromScreenshot = async (employeeDoc, sessionId) => {
+  const now = new Date();
+  employeeDoc.lastActivity = now;
+  employeeDoc.lastSeen = now;
+  employeeDoc.isOnline = true;
+  employeeDoc.currentSessionId = sessionId || employeeDoc.currentSessionId || null;
+  await employeeDoc.save();
+};
+
 const enqueueFrame = async (req, res) => {
   const { eventId, triggerType, deviceId, captureType } = req.body;
   const normalizedCaptureType =
     captureType === "webcam" ? "webcam" : "screen";
+  const sessionId = req.body?.sessionId || null;
 
   if (!req.file) {
     return res.status(400).json({ success: false, message: "No image" });
@@ -97,6 +107,8 @@ const enqueueFrame = async (req, res) => {
   setImmediate(() => {
     processor.process(run._id);
   });
+
+  await markEmployeePresenceFromScreenshot(req.employee, sessionId);
 
   setImmediate(async () => {
     try {

@@ -38,13 +38,13 @@ export function SessionStatusBadge({ isActive = false, lastSeen = null, align = 
 
     const check = () => {
       const age = Date.now() - new Date(lastSeen).getTime()
-      setLiveIsActive(age < 5 * 60 * 1000)
+      setLiveIsActive(Boolean(isActive) && age < 5 * 60 * 1000)
     }
 
     check()
     const interval = window.setInterval(check, 30000)
     return () => window.clearInterval(interval)
-  }, [lastSeen])
+  }, [lastSeen, isActive])
 
   const alignClass = align === 'start' ? 'items-start text-left' : 'items-end text-right'
 

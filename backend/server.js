@@ -29,7 +29,6 @@ import artifactRoutes from "./routes/artifacts.js";
 import automationRoutes from "./routes/automation.js";
 import { sessionGuard } from "./middleware/sessionGuard.js";
 
-
 import TrackingService from "./services/TrackingService.js";
 import ModelService from "./services/ModelService.js";
 import AdminKafkaService from "./services/AdminKafkaService.js";
@@ -38,6 +37,7 @@ import ConfigStore from "./services/ConfigStore.js";
 import EvidenceService from "./services/EvidenceService.js";
 import InngestWorkflowService from "./services/InngestWorkflowService.js";
 import EvidenceArtifact from "./models/EvidenceArtifact.js";
+import Employee from "./models/Employee.js";
 
 const app = express();
 const parseOrigins = (value) =>
@@ -67,7 +67,6 @@ const io = new Server(server, {
   },
 });
 
-
 global.trackingService = new TrackingService();
 global.modelService = new ModelService();
 global.adminKafkaService = new AdminKafkaService();
@@ -92,6 +91,15 @@ const allFunctions = Array.from(global.workflowService.handlers.keys()).map(
     inngest.createFunction(
       {
         id: `workflow-${sanitizeInngestId(eventName)}`,
+        ...(eventName === "risk.score.updated"
+          ? {
+              throttle: {
+                count: 1,
+                period: "30s",
+                key: "event.data.employeeId",
+              },
+            }
+          : {}),
         ...(eventName === "terminal.policy.violation"
           ? {
               concurrency: {
@@ -105,8 +113,8 @@ const allFunctions = Array.from(global.workflowService.handlers.keys()).map(
       async ({ event }) => {
         await global.workflowService.emit(eventName, event?.data || {});
         return { ok: true, event: eventName };
-      }
-    )
+      },
+    ),
 );
 
 app.use(
@@ -136,7 +144,11 @@ app.use(
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 2000, 
+  max: 2000,
+  skip: (req) =>
+    req.path.startsWith("/api/inngest") ||
+    req.path === "/health" ||
+    req.path === "/api/health",
   message: {
     error: "Too many requests from this IP",
     retryAfter: "15 minutes",
@@ -152,11 +164,9 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api/agent", agentRoutes);
 app.use(sessionGuard);
 
-
 if (process.env.NODE_ENV !== "production") {
   app.use(morgan("dev"));
 }
-
 
 const connectDB = async () => {
   try {
@@ -175,8 +185,45 @@ const connectDB = async () => {
   }
 };
 
-
 connectDB();
+
+const STALE_SESSION_THRESHOLD = 10 * 60 * 1000;
+
+async function cleanStaleSessions() {
+  try {
+    const cutoff = new Date(Date.now() - STALE_SESSION_THRESHOLD);
+    const result = await Employee.updateMany(
+      {
+        isOnline: true,
+        lastSeen: { $lt: cutoff },
+      },
+      {
+        $set: {
+          isOnline: false,
+          sessionEndedAt: new Date(),
+        },
+        $unset: {
+          currentSessionId: "",
+        },
+      }
+    );
+
+    if (result.modifiedCount > 0) {
+      console.log(
+        `[SessionCleanup] Marked ${result.modifiedCount} stale sessions offline`
+      );
+    }
+  } catch (error) {
+    logger.warn("stale_session_cleanup_failed", { error: error.message });
+  }
+}
+
+setTimeout(() => {
+  void cleanStaleSessions();
+  setInterval(() => {
+    void cleanStaleSessions();
+  }, 5 * 60 * 1000);
+}, 5000);
 
 // Retention cleanup (evidence + tmp)
 schedule("15 3 * * *", async () => {
@@ -255,7 +302,6 @@ schedule("*/10 * * * *", async () => {
 
 // Socket.IO for real-time employee updates
 io.on("connection", (socket) => {
-
   socket.on("join-employee-room", (employeeId) => {
     socket.join(`employee-${employeeId}`);
   });
@@ -267,9 +313,7 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => {});
 });
 
-
 app.set("io", io);
-
 
 app.use("/api/auth", authRoutes);
 app.use("/api/employee", employeeRoutes);
@@ -286,7 +330,7 @@ app.use(
   serve({
     client: inngest,
     functions: allFunctions,
-  })
+  }),
 );
 
 app.get("/health", (req, res) => {
@@ -357,14 +401,6 @@ app.get("/api", (req, res) => {
       "Automated ITS Score Calculation",
     ],
   });
-});
-
-schedule("*/10 * * * * *", async () => {
-  try {
-    await global.modelService.processLatestData();
-  } catch (error) {
-    logger.error("ml_processing_cron_error", { error: error.message });
-  }
 });
 
 app.use((err, req, res, next) => {

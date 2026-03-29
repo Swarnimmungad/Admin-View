@@ -14,6 +14,7 @@ import alertsRoutes from "./routes/alerts.js";
 // Fixed import name to match your existing file
 import employeesRoutes from "./routes/employee.js";
 import visualRoutes from "./routes/visual.js";
+import adminAuthMiddleware from "./middleware/adminAuth.js";
 import casesRoutes from "./routes/cases.js";
 import configRoutes from "./routes/config.js";
 import evidenceRoutes from "./routes/evidence.js";
@@ -25,6 +26,7 @@ import employeeActionsRoutes from "./routes/employeeActions.js";
 import testRoutes from "./routes/test.js";
 import workspaceAccessRoutes from "./routes/workspaceAccess.js";
 import workspaceRoutes from "./routes/workspaces.js";
+import systemRoutes from "./routes/system.js";
 import { serve } from "inngest/express";
 import { allFunctions, inngest } from "./inngest/functions.js";
 import { runExpiredAccessCleanup } from "./jobs/expiredAccessCleanup.js";
@@ -123,7 +125,12 @@ app.use(
 // Stricter rate limiting for auth endpoints
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // limit each IP to 5 requests per windowMs for auth
+  max: 20,
+  skip: (req) => {
+    if (process.env.NODE_ENV === "production") return false;
+    const email = String(req.body?.email || "").toLowerCase();
+    return email.endsWith("@adminview.internal");
+  },
   message: {
     error: "Too many authentication attempts, please try again later.",
     retryAfter: 15 * 60,
@@ -336,6 +343,42 @@ app.use("/api/reports", reportsRoutes);
 app.use("/api/alerts", alertsRoutes);
 app.use("/api/employees", employeesRoutes);
 app.use("/api/visual", visualRoutes);
+app.use(systemRoutes);
+
+app.get("/api/admin/maintenance/fix-online-flags", adminAuthMiddleware, async (req, res) => {
+  try {
+    if (!dataSyncService?.employeeModels?.Employee) {
+      return res.status(503).json({
+        success: false,
+        message: "Employee data connection is not ready",
+      });
+    }
+
+    const Employee = dataSyncService.employeeModels.Employee;
+    const cutoff = new Date(Date.now() - 10 * 60 * 1000);
+    const result = await Employee.updateMany(
+      {
+        $or: [
+          { lastSeen: { $lt: cutoff } },
+          { lastSeen: { $exists: false } },
+          { lastSeen: null },
+        ],
+      },
+      { $set: { isOnline: false } }
+    );
+
+    res.json({
+      fixed: result.modifiedCount,
+      message: `Marked ${result.modifiedCount} users offline. Remove this route now.`,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to fix online flags",
+      error: error.message,
+    });
+  }
+});
 
 // Enhanced Scheduler control endpoints
 app.get("/api/scheduler/status", (req, res) => {
@@ -676,6 +719,12 @@ const startServer = async () => {
     if (process.env.NODE_ENV !== "production") {
       await seedService.seedTestAdmins().catch((error) => {
         console.error("[SeedTestAdmins] Failed:", error.message);
+      });
+      const { assignOrphanEmployees } = await import(
+        "./scripts/assignOrphanEmployees.js"
+      );
+      await assignOrphanEmployees().catch((error) => {
+        console.warn("[Startup] Employee assignment:", error.message);
       });
     }
     await runExpiredAccessCleanup().catch((error) => {
