@@ -77,6 +77,14 @@ export function EmployeeActionPanel({
     void loadLockState()
   }, [loadLockState])
 
+  React.useEffect(() => {
+    const intervalMs = isLocked ? 5000 : 20000
+    const id = window.setInterval(() => {
+      void loadLockState()
+    }, intervalMs)
+    return () => window.clearInterval(id)
+  }, [isLocked, loadLockState])
+
   const showStatus = (kind: 'success' | 'error', text: string) => {
     setStatusMessage({ kind, text })
     window.setTimeout(() => {
@@ -191,7 +199,7 @@ export function EmployeeActionPanel({
             onClick={() => void handleUnlock()}
             disabled={loading !== null}
           >
-            {loading === 'unlock' ? 'Unlocking...' : '🔓 Unlock'}
+            {loading === 'unlock' ? 'Unlocking...' : '🔓 Emergency Unlock'}
           </button>
         )}
 
@@ -230,7 +238,7 @@ export function EmployeeActionPanel({
             <div className="mb-3 text-4xl">🔒</div>
             <h2 className="text-xl font-bold text-white">Lock Employee Screen</h2>
             <p className="mt-2 text-sm text-white/50">
-              Add a short reason. The employee will need the generated code to unlock.
+              Add a short reason. The employee should unlock with the generated code. Use admin unlock only if the code is lost or there is a serious emergency.
             </p>
           </div>
           <textarea
@@ -265,7 +273,7 @@ export function EmployeeActionPanel({
             <div className="mb-4 text-5xl">🔒</div>
             <h2 className="text-xl font-bold text-white">Admin Unlock Code Generated</h2>
             <p className="mb-6 mt-2 text-sm text-white/50">
-              The employee workstation stays locked until this code is entered on the lock screen or an admin sends unlock.
+              This code is the primary unlock path. Keep the employee on code-based unlock whenever possible. Use admin unlock only if the code is lost or the situation is urgent.
             </p>
             <div className="mb-4 rounded-xl border-2 border-blue-500/50 bg-[#0a0a0f] p-6">
               <p className="mb-2 text-xs uppercase tracking-wider text-white/40">
@@ -275,7 +283,7 @@ export function EmployeeActionPanel({
                 {lockCode}
               </p>
               <p className="mt-3 text-xs text-white/30">
-                Lock remains active until admin unlocks or employee enters code
+                Lock remains active until the employee enters this code. Admin unlock is the emergency fallback.
               </p>
             </div>
             <button
