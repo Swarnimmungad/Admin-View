@@ -193,6 +193,19 @@ router.post("/verify-unlock-code", async (req, res) => {
       unlockedBy: "code",
     });
 
+    await Session.updateMany(
+      {
+        employeeId: employeeDoc.employeeId,
+        status: "locked",
+      },
+      {
+        $set: {
+          status: "active",
+          lockReason: "",
+        },
+      },
+    );
+
     await logUnlockAudit(AuditLogModel, {
       type: "employee_unlocked",
       action: "employee_unlocked",

@@ -385,6 +385,7 @@ router.get("/employee/:employeeId/lock-status", adminAuthMiddleware, async (req,
   try {
     const { employeeId } = req.params;
     const employee = await resolveEmployeeForAction(req, employeeId);
+    const Session = dataSyncService.employeeModels.Session;
 
     if (!employee) {
       return res.status(404).json({
@@ -398,9 +399,40 @@ router.get("/employee/:employeeId/lock-status", adminAuthMiddleware, async (req,
       isUsed: false,
     }).sort({ createdAt: -1 });
 
+    const lockedSession = Session
+      ? await Session.findOne({
+          employeeId,
+          status: "locked",
+        })
+          .select("_id")
+          .lean()
+      : null;
+
+    if (activeLock && !lockedSession) {
+      await LockCode.updateMany(
+        {
+          employeeId: employee._id,
+          isUsed: false,
+        },
+        {
+          $set: {
+            isUsed: true,
+            usedAt: new Date(),
+            unlockedBy: "code",
+          },
+        },
+      );
+
+      return res.json({
+        success: true,
+        isLocked: false,
+        lockCodeId: null,
+      });
+    }
+
     return res.json({
       success: true,
-      isLocked: Boolean(activeLock),
+      isLocked: Boolean(activeLock && lockedSession),
       lockCodeId: activeLock?._id || null,
     });
   } catch (error) {
