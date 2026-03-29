@@ -140,6 +140,8 @@ const normalizeSessionSummary = (value: any) => {
         : 'monitor',
     rateLimited: Boolean(normalized?.rateLimited),
     groqFailed: Boolean(normalized?.groqFailed),
+    noSession: Boolean(normalized?.noSession),
+    message: typeof normalized?.message === 'string' ? normalized.message : '',
   }
 }
 
@@ -263,7 +265,7 @@ export default function EmployeeDetailPage() {
   const [sessionSummary, setSessionSummary] = React.useState<any | null>(null)
   const [summaryLoading, setSummaryLoading] = React.useState(true)
   const [summaryError, setSummaryError] = React.useState('')
-  const [summarySessionId, setSummarySessionId] = React.useState('')
+  const [summaryNoSession, setSummaryNoSession] = React.useState(false)
   const [summaryLastUpdated, setSummaryLastUpdated] = React.useState<Date | null>(null)
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
@@ -338,21 +340,6 @@ export default function EmployeeDetailPage() {
           setSecuritySummary(securityRes.value.summary || null)
         }
         if (reportRes.status === 'fulfilled') setReportData(reportRes.value)
-
-        const resolvedTrackingData =
-          trackingRes.status === 'fulfilled' ? trackingRes.value.data || [] : []
-
-        if (sessionsRes.status === 'fulfilled') {
-          const latestSessionWithData = resolvedTrackingData
-            .slice()
-            .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
-            .find((item) => Boolean(item?.sessionId))?.sessionId
-          const latestSessionId = latestSessionWithData || (sessionsRes.value.sessions || [])[0]?.sessionId || ''
-          setSummarySessionId(latestSessionId)
-        } else {
-          setSummarySessionId('')
-        }
-
         const failedRequired = [
           employeeRes,
           trackingRes,
@@ -393,12 +380,7 @@ export default function EmployeeDetailPage() {
 
   const fetchSessionSummary = React.useCallback(
     async (silent = false) => {
-      if (!hasEmployeeId || !summarySessionId || summaryInFlightRef.current) {
-        if (!summarySessionId) {
-          setSessionSummary(null)
-          setSummaryError('')
-          setSummaryLoading(false)
-        }
+      if (!hasEmployeeId || summaryInFlightRef.current) {
         return
       }
 
@@ -408,19 +390,30 @@ export default function EmployeeDetailPage() {
       }
 
       try {
-        const summaryRes = await adminApi.sessionSummary(employeeId, summarySessionId)
+        const summaryRes = await adminApi.sessionSummary(employeeId)
         const normalized = normalizeSessionSummary(summaryRes.data || summaryRes || null)
+
+        if (normalized?.noSession) {
+          setSessionSummary(null)
+          setSummaryNoSession(true)
+          setSummaryError('')
+          setSummaryLastUpdated(null)
+          return
+        }
+
         setSessionSummary(normalized)
+        setSummaryNoSession(false)
         setSummaryError('')
         setSummaryLastUpdated(new Date())
       } catch (err) {
+        setSummaryNoSession(false)
         setSummaryError(err instanceof Error ? err.message : 'Failed to generate session summary')
       } finally {
         summaryInFlightRef.current = false
         setSummaryLoading(false)
       }
     },
-    [employeeId, hasEmployeeId, sessionSummary, summarySessionId]
+    [employeeId, hasEmployeeId, sessionSummary]
   )
 
   React.useEffect(() => {
@@ -428,12 +421,12 @@ export default function EmployeeDetailPage() {
   }, [fetchSessionSummary])
 
   React.useEffect(() => {
-    if (!hasEmployeeId || !summarySessionId) return
+    if (!hasEmployeeId) return
     const id = window.setInterval(() => {
       void fetchSessionSummary(true)
     }, 5 * 60 * 1000)
     return () => clearInterval(id)
-  }, [fetchSessionSummary, hasEmployeeId, summarySessionId])
+  }, [fetchSessionSummary, hasEmployeeId])
 
   const chartData = React.useMemo(() => {
     const points = trackingData
@@ -1276,6 +1269,10 @@ export default function EmployeeDetailPage() {
               {summaryLoading && !sessionSummary ? (
                 <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#d1d5db]">
                   Gathering session data...
+                </div>
+              ) : summaryNoSession ? (
+                <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
+                  No active session. Summary will appear when the employee logs in and starts a session.
                 </div>
               ) : summaryError && !sessionSummary ? (
                 <p className="text-sm text-[#f59e0b]">⚠️ {summaryError}</p>

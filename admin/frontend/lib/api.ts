@@ -387,9 +387,9 @@ export const adminApi = {
     )
   },
 
-  sessionSummary(employeeId: string, sessionId: string) {
+  sessionSummary(employeeId: string) {
     return adminRequest<{ success: boolean; data: any }>(
-      `/session-replay/session-summary/${encodeURIComponent(employeeId)}/${encodeURIComponent(sessionId)}`
+      `/session-replay/session-summary/${encodeURIComponent(employeeId)}`
     )
   },
 

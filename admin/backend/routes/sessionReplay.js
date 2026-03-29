@@ -23,6 +23,28 @@ const normalizeSummaryShape = (raw) => {
     }
   }
 
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    typeof parsed.summaryText === "string"
+  ) {
+    const cleanSummaryText = parsed.summaryText
+      .replace(/```json\s*/gi, "")
+      .replace(/```\s*/g, "")
+      .trim();
+
+    if (cleanSummaryText.startsWith("{") || cleanSummaryText.startsWith("[")) {
+      try {
+        parsed = {
+          ...parsed,
+          ...JSON.parse(cleanSummaryText),
+        };
+      } catch {
+        // Keep the original response when embedded JSON parsing fails.
+      }
+    }
+  }
+
   return {
     summaryText:
       parsed?.summaryText ||
@@ -45,46 +67,106 @@ const normalizeSummaryShape = (raw) => {
       "STABLE",
     rateLimited: Boolean(parsed?.rateLimited),
     groqFailed: Boolean(parsed?.groqFailed),
+    noSession: Boolean(parsed?.noSession),
+    message: parsed?.message || null,
   };
 };
+
+const resolveActiveSession = async (employeeId) => {
+  await sessionSummarizerService.dataSyncService.setupEmployeeDBConnection();
+  const Session = sessionSummarizerService.dataSyncService.employeeModels.Session;
+
+  if (!Session) {
+    throw new Error("Employee session model is unavailable");
+  }
+
+  const currentSession = await Session.findOne({
+    employeeId,
+    status: "active",
+  })
+    .sort({ startTime: -1, createdAt: -1 })
+    .lean();
+
+  return currentSession;
+};
+
+const handleSessionSummary = async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    if (!employeeId) {
+      return res.status(400).json({
+        success: false,
+        error: "employeeId is required",
+      });
+    }
+
+    const currentSession = await resolveActiveSession(employeeId);
+
+    if (!currentSession) {
+      return res.json({
+        success: true,
+        summaryText: null,
+        riskHighlights: [],
+        timelineEvents: [],
+        recommendedAction: "Clear",
+        overallRisk: "STABLE",
+        noSession: true,
+        message: "No active session",
+      });
+    }
+
+    const activeSessionId =
+      currentSession.sessionId || currentSession._id?.toString();
+
+    if (!activeSessionId) {
+      return res.json({
+        success: true,
+        summaryText: null,
+        riskHighlights: [],
+        timelineEvents: [],
+        recommendedAction: "Clear",
+        overallRisk: "STABLE",
+        noSession: true,
+        message: "No active session",
+      });
+    }
+
+    const summary = await sessionSummarizerService.summarizeSession(
+      employeeId,
+      activeSessionId
+    );
+    const normalized = normalizeSummaryShape(summary);
+
+    return res.json({
+      success: true,
+      sessionId: activeSessionId,
+      ...normalized,
+      data: normalized,
+    });
+  } catch (error) {
+    logger.error("session_replay_summary_failed", {
+      employeeId: req.params.employeeId,
+      requestedSessionId: req.params.sessionId || null,
+      error: error.message,
+    });
+    return res.status(500).json({
+      success: false,
+      error: "Failed to generate session summary",
+      details: error.message,
+    });
+  }
+};
+
+router.get(
+  "/session-summary/:employeeId",
+  adminAuthMiddleware,
+  handleSessionSummary
+);
 
 router.get(
   "/session-summary/:employeeId/:sessionId",
   adminAuthMiddleware,
-  async (req, res) => {
-    try {
-      const { employeeId, sessionId } = req.params;
-      if (!employeeId || !sessionId) {
-        return res.status(400).json({
-          success: false,
-          error: "employeeId and sessionId are required",
-        });
-      }
-
-      const summary = await sessionSummarizerService.summarizeSession(
-        employeeId,
-        sessionId
-      );
-      const normalized = normalizeSummaryShape(summary);
-
-      return res.json({
-        success: true,
-        ...normalized,
-        data: normalized,
-      });
-    } catch (error) {
-      logger.error("session_replay_summary_failed", {
-        employeeId: req.params.employeeId,
-        sessionId: req.params.sessionId,
-        error: error.message,
-      });
-      return res.status(500).json({
-        success: false,
-        error: "Failed to generate session summary",
-        details: error.message,
-      });
-    }
-  }
+  handleSessionSummary
 );
 
 export default router;
