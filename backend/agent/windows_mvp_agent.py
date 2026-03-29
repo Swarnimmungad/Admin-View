@@ -81,8 +81,14 @@ CONTROL_PORT = int(os.getenv("AGENT_CONTROL_PORT", "17777"))
 CONTROL_BIND_HOST = os.getenv("AGENT_BIND_HOST", "0.0.0.0")
 AGENT_SECRET = os.getenv("AGENT_SECRET", "adminview-agent-2026")
 IS_DEV = os.environ.get("AGENT_ENV", "development") == "development"
-SHOW_DEV_UNLOCK_CODE = os.getenv("AGENT_SHOW_DEV_UNLOCK_CODE", "false").lower() == "true"
-ALLOW_DEV_ESCAPE = os.getenv("AGENT_ENABLE_DEV_ESCAPE", "false").lower() == "true"
+SHOW_DEV_UNLOCK_CODE = (
+    os.getenv("AGENT_SHOW_DEV_UNLOCK_CODE", "true" if IS_DEV else "false").lower()
+    == "true"
+)
+ALLOW_DEV_ESCAPE = (
+    os.getenv("AGENT_ENABLE_DEV_ESCAPE", "true" if IS_DEV else "false").lower()
+    == "true"
+)
 CAMERA_ENABLED_DEFAULT = os.getenv("AGENT_CAMERA_ENABLED", "true").lower() == "true"
 CAMERA_IN_AGENT = os.getenv("CAMERA_IN_AGENT", "false").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
