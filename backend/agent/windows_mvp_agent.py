@@ -54,7 +54,7 @@ except Exception as exc:  # pragma: no cover
 
 
 def _load_agent_env_file() -> None:
-    env_path = Path("backend/agent/.env")
+    env_path = Path(__file__).resolve().parent / ".env"
     if not env_path.exists():
         return
     try:
@@ -184,7 +184,23 @@ def get_employee_identifier(auth: "AuthClient") -> str:
     )
 
 
+def _terminate_script_processes(script_name: str) -> None:
+    if psutil is None:
+        return
+    current_pid = os.getpid()
+    for process in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            if process.info["pid"] == current_pid:
+                continue
+            cmdline = process.info.get("cmdline") or []
+            if any(script_name in part for part in cmdline):
+                process.terminate()
+        except Exception:
+            pass
+
+
 def start_watchdog() -> None:
+    _terminate_script_processes("watchdog.py")
     process = agent_state.get("watchdog_process")
     if process and process.poll() is None:
         return
@@ -218,9 +234,10 @@ def _spawn_overlay(
         "--agent-secret",
         AGENT_SECRET,
     ]
-    if IS_DEV and unlock_code:
+    if SHOW_DEV_UNLOCK_CODE and unlock_code:
         args.extend(["--dev-mode", "--unlock-code", unlock_code])
     try:
+        _terminate_script_processes("lock_overlay.py")
         process = agent_state.get("overlay_process")
         if process and process.poll() is None:
             process.terminate()
@@ -1694,14 +1711,14 @@ class DesktopSecurityAgent:
                 reason=lock_reason,
                 backend_url=BACKEND_URL,
                 agent_secret=AGENT_SECRET,
-                dev_mode=IS_DEV,
-                unlock_code=unlock_code if IS_DEV else "",
+                dev_mode=SHOW_DEV_UNLOCK_CODE,
+                unlock_code=unlock_code if SHOW_DEV_UNLOCK_CODE else "",
             )
             _spawn_overlay(
                 employee_id=employee_id,
                 reason=lock_reason,
                 session_id=session_id,
-                unlock_code=unlock_code if IS_DEV else "",
+                unlock_code=unlock_code if SHOW_DEV_UNLOCK_CODE else "",
             )
 
             if os.name == "nt":

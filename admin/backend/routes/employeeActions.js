@@ -155,6 +155,48 @@ const handleAgentFailure = async ({ err, res, req, employeeId, action, reason })
   });
 };
 
+const sendLockCodeEmail = async ({ to, employeeId, code, reason }) => {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey || !to) {
+    return { skipped: true };
+  }
+
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM_EMAIL || "AdminView <onboarding@resend.dev>",
+      to: [to],
+      subject: `AdminView unlock code for ${employeeId}`,
+      html: `
+        <html>
+          <body style="font-family: Arial, sans-serif; line-height: 1.6;">
+            <h2>AdminView Employee Lock Code</h2>
+            <p><strong>Employee:</strong> ${employeeId}</p>
+            <p><strong>Reason:</strong> ${reason}</p>
+            <p>Use this code to unlock the employee workstation:</p>
+            <div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:16px 0;color:#2563eb;">
+              ${code}
+            </div>
+            <p>This code is the primary unlock path. Use admin emergency unlock only if the code is lost or the situation is urgent.</p>
+          </body>
+        </html>
+      `,
+    }),
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    console.warn("[AdminActions] Lock code email failed:", body);
+    return { skipped: true, status: response.status, error: body };
+  }
+
+  return response.json().catch(() => ({}));
+};
+
 const enforceSensitiveAction = async (req, res, next) => {
   try {
     const cfg = await configService.getResolved({
@@ -544,13 +586,23 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         },
       });
 
+      const emailDelivery = await sendLockCodeEmail({
+        to: req.admin?.email,
+        employeeId,
+        code,
+        reason: trimmedReason,
+      });
+
       return res.json({
         success: true,
         status: "locked",
         lockCodeId: lockCode._id,
         code,
         agentOnline,
-        message: "Screen locked. Share this code with the employee to unlock.",
+        emailSent: !emailDelivery?.skipped,
+        message: emailDelivery?.skipped
+          ? "Screen locked. Unlock code generated for admin use."
+          : "Screen locked. Unlock code emailed to the admin account.",
       });
     }
 
