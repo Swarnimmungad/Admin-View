@@ -46,12 +46,30 @@ def launch_overlay(state: dict):
 
 
 def run():
-    print('[Watchdog] Running.')
+    import os
+    from datetime import datetime, timezone
+
+    agent_env = os.environ.get('AGENT_ENV', 'development')
+    print(f'[Watchdog] Running. Mode: {agent_env}')
     while True:
         state = PersistenceManager.get_lock_state()
+
         if state and state.get('locked'):
+            if state.get('noRestoreOnReboot') and agent_env == 'development':
+                locked_at = state.get('lockedAt', '')
+                if locked_at:
+                    try:
+                        lock_time = datetime.fromisoformat(locked_at)
+                        age_seconds = (
+                            datetime.now(timezone.utc) - lock_time.replace(tzinfo=timezone.utc)
+                        ).total_seconds()
+                        if age_seconds > 600:
+                            time.sleep(INTERVAL)
+                            continue
+                    except Exception:
+                        pass
             if not overlay_running():
-                print('[Watchdog] Overlay gone - restarting.')
+                print('[Watchdog] Overlay gone — restarting.')
                 launch_overlay(state)
         time.sleep(INTERVAL)
 

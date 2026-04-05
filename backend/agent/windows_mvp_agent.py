@@ -233,9 +233,19 @@ def _spawn_overlay(
 
 
 def restore_lock_if_needed() -> None:
+    agent_env = os.environ.get("AGENT_ENV", "development")
+    if agent_env == "development":
+        print("[Agent] DEV MODE: skipping lock restore on startup")
+        return
+
     state = PersistenceManager.get_lock_state()
     if not state or not state.get("locked"):
         return
+    if state.get("noRestoreOnReboot"):
+        print("[Agent] noRestoreOnReboot flag set - clearing lock state, not restoring")
+        PersistenceManager.clear_lock_state()
+        return
+
     print("[Agent] Lock state found - restoring lock screen.")
     employee_id = str(state.get("employeeId") or "")
     try:

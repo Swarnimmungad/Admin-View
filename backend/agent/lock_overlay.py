@@ -66,6 +66,7 @@ class AdminViewLock:
         self.submit_btn = None
         self.entry_frame = None
         self._is_verifying = False
+        self._lock_time_label = None
         self._digits = []
         self._build_ui()
 
@@ -236,13 +237,14 @@ class AdminViewLock:
             bg='#0a0a0f',
             fg='#374151',
         ).pack(side='bottom', pady=8)
-        tk.Label(
+        self._lock_time_label = tk.Label(
             self.root,
             text='Locked: ' + datetime.now().strftime('%d/%m/%Y %H:%M:%S'),
             font=('Arial', 9),
             bg='#0a0a0f',
             fg='#374151',
-        ).pack(side='bottom')
+        )
+        self._lock_time_label.pack(side='bottom')
 
         self.root.after(400, self._win32_harden)
         self._start_topmost_thread()
@@ -255,12 +257,14 @@ class AdminViewLock:
         if value:
             char = value[-1]
             if char.isdigit():
-                self._digits[idx].delete(0, 'end')
-                self._digits[idx].insert(0, char)
+                current = self._digits[idx].get()
+                if current != char:
+                    self._digits[idx].delete(0, 'end')
+                    self._digits[idx].insert(0, char)
                 if idx < 5:
                     self._digits[idx + 1].focus_set()
                 else:
-                    self.root.after_idle(self._submit)
+                    self.root.after(80, self._submit)
             else:
                 self._digits[idx].delete(0, 'end')
         if event.keysym == 'BackSpace' and idx > 0 and not self._digits[idx].get():
@@ -313,18 +317,33 @@ class AdminViewLock:
     def _submit(self):
         if self._is_verifying:
             return
+        self.root.update_idletasks()
         code = self._get_entered_code()
         if len(code) != 6:
-            self.status_var.set('Enter all 6 digits.')
+            filled = sum(1 for d in self._digits if d.get())
+            if filled < 6:
+                self.status_var.set(f'Enter all 6 digits ({filled}/6 entered).')
+            else:
+                code = ''.join(
+                    d.get()[:1] for d in self._digits
+                    if d.get()
+                )
+                if len(code) != 6:
+                    self.status_var.set('Enter all 6 digits.')
+                    return
             self._focus_active_digit()
-            return
+            if len(code) != 6:
+                return
         self._is_verifying = True
         self.submit_btn.config(state='disabled', text='Verifying...')
+        self.status_var.set('')
         for entry in self._digits:
             entry.config(state='disabled')
         threading.Thread(target=self._verify, args=(code,), daemon=True).start()
 
     def _verify(self, code):
+        if not self.locked:
+            return
         self.attempts += 1
         remaining = self.MAX_ATTEMPTS - self.attempts
         self._report_unlock_attempt(code)
@@ -457,17 +476,18 @@ class AdminViewLock:
                 try:
                     self.root.attributes('-topmost', True)
                     self.root.lift()
-                    focus_widget = self.root.focus_get()
-                    if focus_widget not in self._digits and focus_widget != self.submit_btn:
-                        self._focus_active_digit()
                     self._win32_harden()
                 except Exception:
                     pass
-                time.sleep(1.0)
+                time.sleep(1.5)
 
         threading.Thread(target=enforce, daemon=True).start()
 
     def _win32_harden(self):
+        self.root.after(0, self._win32_harden_main_thread)
+
+    def _win32_harden_main_thread(self):
+        """Must only be called on the main tkinter thread."""
         try:
             hwnd = user32.FindWindowW(None, 'AdminView Security Lock')
             if not hwnd:
@@ -479,7 +499,7 @@ class AdminViewLock:
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             )
             style = user32.GetWindowLongW(hwnd, GWL_STYLE)
             style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
