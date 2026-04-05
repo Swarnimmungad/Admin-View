@@ -1,10 +1,17 @@
 {
-  "scaler_ms": 0.0331,
-  "model_inference_ms": 2.5533,
-  "full_pipeline_ms": 2.5864,
-  "warmup_calls": 200,
+  "scaler_ms": 0.0594,
+  "model_inference_ms": 3.5359,
+  "full_pipeline_ms": 3.5953,
+  "warmup_calls": 500,
   "benchmark_calls": 10000,
+  "benchmark_rounds": 1,
+  "model_rounds_ms": [
+    3.5359
+  ],
+  "scaler_rounds_ms": [
+    0.0594
+  ],
   "paper_claim_ms": 0.73,
-  "method": "direct_model_call_no_http",
+  "method": "direct_model_call_no_http_cpu_time",
   "n_jobs_used_for_benchmark": 1
 }

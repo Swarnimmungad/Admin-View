@@ -136,4 +136,34 @@ router.post("/get-workspace-id", adminAuthMiddleware, async (req, res) => {
   }
 });
 
+router.get("/workspace-id", adminAuthMiddleware, async (req, res) => {
+  if (process.env.NODE_ENV === "production") {
+    return res.status(403).json({
+      success: false,
+      error: "Test endpoints disabled in production",
+    });
+  }
+
+  try {
+    const { name } = req.query || {};
+    if (!name || typeof name !== "string") {
+      return res.status(400).json({
+        success: false,
+        error: "name query parameter is required",
+      });
+    }
+
+    const workspace = await Workspace.findOne({ name }).lean();
+    return res.json({
+      success: true,
+      workspaceId: workspace?._id || null,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message,
+    });
+  }
+});
+
 export default router;

@@ -1,0 +1,493 @@
+import argparse
+import ctypes
+import os
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import requests
+import tkinter as tk
+
+user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+
+GWL_STYLE = -16
+GWL_EXSTYLE = -20
+WS_CAPTION = 0x00C00000
+WS_THICKFRAME = 0x00040000
+WS_MINIMIZEBOX = 0x00020000
+WS_MAXIMIZEBOX = 0x00010000
+WS_SYSMENU = 0x00080000
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_APPWINDOW = 0x00040000
+HWND_TOPMOST = -1
+SWP_NOMOVE = 0x0002
+SWP_NOSIZE = 0x0001
+SWP_NOACTIVATE = 0x0010
+SWP_FRAMECHANGED = 0x0020
+
+CURRENT_DIR = Path(__file__).resolve().parent
+if str(CURRENT_DIR) not in sys.path:
+    sys.path.insert(0, str(CURRENT_DIR))
+
+from persistence_manager import PersistenceManager
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--employee-id', required=True)
+    parser.add_argument('--session-id', required=True)
+    parser.add_argument('--reason', required=True)
+    parser.add_argument('--backend-url', required=True)
+    parser.add_argument('--agent-secret', required=True)
+    parser.add_argument('--dev-mode', action='store_true')
+    parser.add_argument('--unlock-code', default='')
+    return parser.parse_args()
+
+
+class AdminViewLock:
+    MAX_ATTEMPTS = 5
+
+    def __init__(self, args):
+        self.employee_id = args.employee_id
+        self.session_id = args.session_id
+        self.reason = args.reason
+        self.backend_url = args.backend_url.rstrip('/')
+        self.agent_secret = args.agent_secret
+        self.dev_mode = args.dev_mode
+        self.dev_code = args.unlock_code or ''
+        self.attempts = 0
+        self.locked = True
+        self.root = None
+        self.status_var = None
+        self.attempts_var = None
+        self.submit_btn = None
+        self.entry_frame = None
+        self._digits = []
+        self._build_ui()
+
+    def _build_ui(self):
+        self.root = tk.Tk()
+        self.root.title('AdminView Security Lock')
+        self.root.attributes('-fullscreen', True)
+        self.root.attributes('-topmost', True)
+        self.root.configure(bg='#0a0a0f')
+        self.root.resizable(False, False)
+        self.root.protocol('WM_DELETE_WINDOW', self._blocked)
+
+        for key in (
+            '<Alt-F4>', '<Alt-Tab>', '<Control-Escape>', '<Escape>',
+            '<F1>', '<F2>', '<F3>', '<F4>', '<F5>', '<F6>',
+            '<F7>', '<F8>', '<F9>', '<F10>', '<F11>', '<F12>',
+        ):
+            self.root.bind(key, self._blocked)
+
+        screen_width = self.root.winfo_screenwidth()
+        tk.Label(
+            self.root,
+            text='ADMINVIEW',
+            font=('Arial', 16, 'bold'),
+            bg='#0a0a0f',
+            fg='#1a9e6e',
+        ).pack(pady=(48, 6))
+
+        tk.Label(
+            self.root,
+            text='WORKSTATION LOCKED',
+            font=('Arial', 30, 'bold'),
+            bg='#0a0a0f',
+            fg='#ffffff',
+        ).pack(pady=(8, 0))
+
+        tk.Label(
+            self.root,
+            text='Secured by AdminView - IT Administrator',
+            font=('Arial', 11),
+            bg='#0a0a0f',
+            fg='#6b7280',
+        ).pack()
+
+        reason_frame = tk.Frame(self.root, bg='#1c1c2e')
+        reason_frame.pack(pady=24, padx=int(screen_width * 0.25), fill='x')
+        tk.Label(
+            reason_frame,
+            text=f'Reason: {self.reason}',
+            font=('Arial', 11),
+            bg='#1c1c2e',
+            fg='#f59e0b',
+            wraplength=int(screen_width * 0.45),
+            pady=14,
+            padx=20,
+        ).pack()
+
+        tk.Label(
+            self.root,
+            text=f'Employee: {self.employee_id}',
+            font=('Arial', 10),
+            bg='#0a0a0f',
+            fg='#4b5563',
+        ).pack()
+
+        if self.dev_mode and self.dev_code:
+            dev_frame = tk.Frame(
+                self.root,
+                bg='#052e16',
+                highlightbackground='#1a9e6e',
+                highlightthickness=2,
+            )
+            dev_frame.pack(pady=12, padx=int(screen_width * 0.30), fill='x')
+            tk.Label(
+                dev_frame,
+                text='DEV MODE - Unlock Code',
+                font=('Arial', 9, 'bold'),
+                bg='#052e16',
+                fg='#86efac',
+            ).pack(pady=(8, 2))
+            tk.Label(
+                dev_frame,
+                text=' '.join(self.dev_code),
+                font=('Courier New', 28, 'bold'),
+                bg='#052e16',
+                fg='#4ade80',
+            ).pack(pady=(0, 10))
+            tk.Label(
+                dev_frame,
+                text='This box is hidden in production mode',
+                font=('Arial', 8),
+                bg='#052e16',
+                fg='#166534',
+            ).pack(pady=(0, 8))
+
+        self.entry_frame = tk.Frame(self.root, bg='#0a0a0f')
+        self.entry_frame.pack(pady=28)
+
+        tk.Label(
+            self.entry_frame,
+            text='Enter 6-Digit Unlock Code',
+            font=('Arial', 13, 'bold'),
+            bg='#0a0a0f',
+            fg='#d1d5db',
+        ).pack(pady=(0, 12))
+
+        boxes_frame = tk.Frame(self.entry_frame, bg='#0a0a0f')
+        boxes_frame.pack()
+        for idx in range(6):
+            entry = tk.Entry(
+                boxes_frame,
+                width=3,
+                font=('Courier New', 24, 'bold'),
+                justify='center',
+                bg='#1f2937',
+                fg='#1a9e6e',
+                insertbackground='#1a9e6e',
+                relief='flat',
+                bd=0,
+                show='?',
+            )
+            entry.grid(row=0, column=idx, padx=5, ipady=10)
+            entry.bind('<KeyRelease>', lambda event, current=idx: self._on_digit(event, current))
+            entry.bind('<Button-1>', self._allow_entry_focus)
+            self._digits.append(entry)
+        self._digits[0].focus_force()
+
+        self.status_var = tk.StringVar(value='')
+        tk.Label(
+            self.entry_frame,
+            textvariable=self.status_var,
+            font=('Arial', 11),
+            bg='#0a0a0f',
+            fg='#ef4444',
+        ).pack(pady=8)
+
+        self.attempts_var = tk.StringVar(value=f'Attempts remaining: {self.MAX_ATTEMPTS}')
+        tk.Label(
+            self.entry_frame,
+            textvariable=self.attempts_var,
+            font=('Arial', 9),
+            bg='#0a0a0f',
+            fg='#6b7280',
+        ).pack()
+
+        self.submit_btn = tk.Button(
+            self.entry_frame,
+            text='UNLOCK',
+            font=('Arial', 12, 'bold'),
+            bg='#1a9e6e',
+            fg='white',
+            relief='flat',
+            bd=0,
+            padx=44,
+            pady=11,
+            cursor='hand2',
+            command=self._submit,
+        )
+        self.submit_btn.pack(pady=14)
+        self.submit_btn.bind('<Button-1>', self._allow_button_click, add='+')
+
+        tk.Label(
+            self.root,
+            text='Contact IT Admin for assistance',
+            font=('Arial', 9),
+            bg='#0a0a0f',
+            fg='#374151',
+        ).pack(side='bottom', pady=8)
+        tk.Label(
+            self.root,
+            text='Locked: ' + datetime.now().strftime('%d/%m/%Y %H:%M:%S'),
+            font=('Arial', 9),
+            bg='#0a0a0f',
+            fg='#374151',
+        ).pack(side='bottom')
+
+        self.root.after(400, self._win32_harden)
+        self._start_topmost_thread()
+        self._start_poll_thread()
+
+    def _on_digit(self, event, idx):
+        value = self._digits[idx].get()
+        if value:
+            char = value[-1]
+            if char.isdigit():
+                self._digits[idx].delete(0, 'end')
+                self._digits[idx].insert(0, char)
+                if idx < 5:
+                    self._digits[idx + 1].focus_set()
+                else:
+                    self._submit()
+            else:
+                self._digits[idx].delete(0, 'end')
+        if event.keysym == 'BackSpace' and idx > 0 and not self._digits[idx].get():
+            self._digits[idx - 1].focus_set()
+
+    def _get_entered_code(self):
+        return ''.join(entry.get() for entry in self._digits)
+
+    def _focus_active_digit(self):
+        for entry in self._digits:
+            if str(entry.cget('state')) == 'normal' and not entry.get():
+                entry.focus_force()
+                return
+        for entry in reversed(self._digits):
+            if str(entry.cget('state')) == 'normal':
+                entry.focus_force()
+                return
+
+    def _allow_entry_focus(self, event):
+        try:
+            event.widget.focus_force()
+        except Exception:
+            pass
+        return None
+
+    def _allow_button_click(self, _event):
+        return None
+
+    def _submit(self):
+        code = self._get_entered_code()
+        if len(code) != 6:
+            self.status_var.set('Enter all 6 digits.')
+            return
+        self.submit_btn.config(state='disabled', text='Verifying...')
+        threading.Thread(target=self._verify, args=(code,), daemon=True).start()
+
+    def _verify(self, code):
+        self.attempts += 1
+        remaining = self.MAX_ATTEMPTS - self.attempts
+        self._report_unlock_attempt(code)
+        try:
+            response = requests.post(
+                f'{self.backend_url}/api/employee/verify-unlock-code',
+                json={
+                    'employeeId': self.employee_id,
+                    'code': code,
+                    'sessionId': self.session_id,
+                    'attemptNumber': self.attempts,
+                },
+                headers={'X-Agent-Secret': self.agent_secret},
+                timeout=10,
+            )
+            valid = response.ok and response.json().get('valid', False)
+        except Exception as exc:
+            self.root.after(0, lambda: self._set_status(f'Network error: {exc}', reset=True))
+            return
+
+        if valid:
+            self.root.after(
+                0,
+                lambda: self._unlock('CODE_ENTRY', self.employee_id, 'Correct unlock code entered'),
+            )
+            return
+
+        self.root.after(0, lambda: self._wrong_code(remaining))
+
+    def _report_unlock_attempt(self, code):
+        try:
+            requests.post(
+                f'{self.backend_url}/api/agent/security-event',
+                json={
+                    'employeeId': self.employee_id,
+                    'sessionId': self.session_id,
+                    'eventType': 'unlock_code_attempt',
+                    'attemptNumber': self.attempts,
+                    'codeLength': len(code or ''),
+                    'timestamp': datetime.utcnow().isoformat(),
+                },
+                headers={'X-Agent-Secret': self.agent_secret},
+                timeout=5,
+            )
+        except Exception:
+            pass
+
+    def _wrong_code(self, remaining):
+        for entry in self._digits:
+            entry.delete(0, 'end')
+        self._digits[0].focus_force()
+        self.attempts_var.set(f'Attempts remaining: {max(0, remaining)}')
+        if remaining <= 0:
+            self._set_status('Maximum attempts exceeded. Contact IT Admin.', reset=False)
+            self.submit_btn.config(state='disabled')
+            for entry in self._digits:
+                entry.config(state='disabled')
+            threading.Thread(target=self._report_max_attempts, daemon=True).start()
+        else:
+            self._set_status(f'Wrong code. {remaining} left.', reset=True)
+
+    def _set_status(self, message, reset=True):
+        self.status_var.set(message)
+        if reset:
+            self.submit_btn.config(state='normal', text='UNLOCK')
+
+    def _unlock(self, method, unlocked_by, reason):
+        self.locked = False
+        try:
+            requests.post(
+                f'{self.backend_url}/api/agent/unlock-event',
+                json={
+                    'employeeId': self.employee_id,
+                    'sessionId': self.session_id,
+                    'unlockMethod': method,
+                    'unlockedBy': unlocked_by,
+                    'reason': reason,
+                    'totalAttempts': self.attempts,
+                    'timestamp': datetime.utcnow().isoformat(),
+                },
+                headers={'X-Agent-Secret': self.agent_secret},
+                timeout=5,
+            )
+        except Exception:
+            pass
+        PersistenceManager.clear_lock_state(self.employee_id)
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    def _start_poll_thread(self):
+        def poll():
+            while self.locked:
+                try:
+                    response = requests.get(
+                        f'{self.backend_url}/api/agent/lock-status/{self.employee_id}',
+                        headers={'X-Agent-Secret': self.agent_secret},
+                        timeout=5,
+                    )
+                    data = response.json() if response.ok else {}
+                    force_unlock = data.get('forceUnlock') or data.get('isLocked') is False
+                    if force_unlock:
+                        self.root.after(
+                            0,
+                            lambda: self._unlock(
+                                'ADMIN_REMOTE',
+                                data.get('unlockedBy', 'Admin'),
+                                data.get('unlockReason', 'Admin override'),
+                            ),
+                        )
+                        break
+                except Exception:
+                    pass
+                time.sleep(5)
+
+        threading.Thread(target=poll, daemon=True).start()
+
+    def _start_topmost_thread(self):
+        def enforce():
+            while self.locked:
+                try:
+                    self.root.attributes('-topmost', True)
+                    self.root.lift()
+                    self._focus_active_digit()
+                    self._win32_harden()
+                except Exception:
+                    pass
+                time.sleep(0.5)
+
+        threading.Thread(target=enforce, daemon=True).start()
+
+    def _win32_harden(self):
+        try:
+            hwnd = user32.FindWindowW(None, 'AdminView Security Lock')
+            if not hwnd:
+                return
+            user32.SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+            style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+            user32.SetWindowLongW(hwnd, GWL_STYLE, style)
+            exstyle = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            exstyle |= WS_EX_TOOLWINDOW
+            exstyle &= ~WS_EX_APPWINDOW
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, exstyle)
+        except Exception:
+            pass
+
+    def _blocked(self, event=None):
+        threading.Thread(target=self._log_bypass, daemon=True).start()
+        return 'break'
+
+    def _log_bypass(self):
+        try:
+            requests.post(
+                f'{self.backend_url}/api/agent/security-event',
+                json={
+                    'employeeId': self.employee_id,
+                    'eventType': 'lock_bypass_attempt',
+                    'timestamp': datetime.utcnow().isoformat(),
+                },
+                headers={'X-Agent-Secret': self.agent_secret},
+                timeout=5,
+            )
+        except Exception:
+            pass
+
+    def _report_max_attempts(self):
+        try:
+            requests.post(
+                f'{self.backend_url}/api/agent/security-event',
+                json={
+                    'employeeId': self.employee_id,
+                    'eventType': 'max_unlock_attempts_exceeded',
+                    'attempts': self.attempts,
+                    'timestamp': datetime.utcnow().isoformat(),
+                },
+                headers={'X-Agent-Secret': self.agent_secret},
+                timeout=5,
+            )
+        except Exception:
+            pass
+
+    def run(self):
+        self.root.mainloop()
+
+
+if __name__ == '__main__':
+    arguments = parse_args()
+    AdminViewLock(arguments).run()

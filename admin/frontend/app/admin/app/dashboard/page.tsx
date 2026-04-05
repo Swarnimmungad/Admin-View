@@ -3,7 +3,6 @@
 import React, { useState } from 'react'
 import { AppShell } from '@/components/app-shell'
 import { StatCard } from '@/components/stat-card'
-import { SeverityBadge } from '@/components/severity-badge'
 import { GlassCard } from '@/components/glass-card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -20,7 +19,7 @@ import {
   Cell,
 } from 'recharts'
 import { AlertTriangle, Activity, ShieldAlert, Users, FileText } from 'lucide-react'
-import { ADMIN_API_BASE, adminApi } from '@/lib/api'
+import { adminApi } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
@@ -88,7 +87,7 @@ function ActionBadge({ type }: { type: string }) {
 function EmptyTrendState() {
   return (
     <div className="flex h-64 flex-col items-center justify-center text-white/30">
-      <div className="mb-3 text-4xl">??</div>
+      <div className="mb-3 text-4xl">📊</div>
       <p className="text-sm">No score history yet</p>
       <p className="mt-1 text-xs">Scores will appear as employees are monitored</p>
     </div>
@@ -110,25 +109,22 @@ export default function DashboardPage() {
   const inFlightRef = React.useRef(false)
 
   const loadServiceStatus = React.useCallback(async () => {
-    const checks = [
-      { name: 'ML Model', url: 'http://localhost:8000/health' },
-      { name: 'Employee Backend', url: 'http://localhost:5000/health' },
-      { name: 'Admin Backend', url: 'http://localhost:5001/health' },
-      { name: 'Inngest', url: 'http://localhost:8288' },
-    ]
-
-    const next = await Promise.all(
-      checks.map(async (service) => {
-        try {
-          const res = await fetch(service.url, { method: 'GET' })
-          return { name: service.name, online: res.ok }
-        } catch {
-          return { name: service.name, online: false }
-        }
-      })
-    )
-
-    setServices(next)
+    try {
+      const health = await adminApi.systemHealth()
+      setServices([
+        { name: 'ML Model', online: health.services?.ml?.online ?? false },
+        { name: 'Employee Backend', online: health.services?.employeeBackend?.online ?? false },
+        { name: 'Admin Backend', online: health.services?.adminBackend?.online ?? false },
+        { name: 'Inngest', online: health.services?.inngest?.online ?? false },
+      ])
+    } catch {
+      setServices([
+        { name: 'ML Model', online: false },
+        { name: 'Employee Backend', online: false },
+        { name: 'Admin Backend', online: true },
+        { name: 'Inngest', online: false },
+      ])
+    }
   }, [])
 
   const loadDashboardData = React.useCallback(async (background = false) => {
@@ -140,31 +136,56 @@ export default function DashboardPage() {
     }
 
     try {
-      const [employeeRes, auditRes, chartRes] = await Promise.all([
+      const [employeeRes, auditRes, chartAuditRes] = await Promise.all([
         adminApi.employees({ limit: 100 }),
         adminApi.audit({ limit: 10 }),
-        adminApi.chartData(timeRange, 20),
+        adminApi.audit({ type: 'threat_detected', limit: 50 }),
       ])
 
-      const nextEmployees = extractArray(employeeRes)
+      const nextEmployees = (
+        employeeRes?.employees ||
+        employeeRes?.items ||
+        employeeRes?.data ||
+        (Array.isArray(employeeRes) ? employeeRes : [])
+      ) as any[]
+      const employeeCount = Number(employeeRes?.total || employeeRes?.count || nextEmployees.length || 0)
+
       const nextAudit = extractArray(auditRes)
-      const nextChart = extractArray(chartRes)
+      const nextAuditItems = Array.isArray(nextAudit) ? nextAudit : []
+      const chartAuditItems = extractArray(chartAuditRes)
+      let nextChartData = (Array.isArray(chartAuditItems) ? chartAuditItems : [])
+        .filter((item) => typeof item?.triggerScore === 'number')
+        .map((item) => ({
+          time: new Date(item.timestamp || item.at || item.createdAt).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          its_score: Number(item.triggerScore || 0),
+          employee: item.employeeId || item.resourceId || 'unknown',
+        }))
 
-      if (!Array.isArray(nextEmployees)) {
-        console.debug('Dashboard employees raw response', employeeRes)
-      }
-      if (!Array.isArray(nextAudit)) {
-        console.debug('Dashboard audit raw response', auditRes)
-      }
-      if (!Array.isArray(nextChart)) {
-        console.debug('Dashboard chart raw response', chartRes)
+      if (!nextChartData.length && nextEmployees.length > 0) {
+        const firstEmployeeId = nextEmployees[0]?.employeeId || nextEmployees[0]?._id
+        if (firstEmployeeId) {
+          const trackingRes = await adminApi.employeeTrackingData(firstEmployeeId, { limit: 20, timeRange: '7d' })
+          const scores = trackingRes?.scores || trackingRes?.data || trackingRes?.itsScores || []
+          nextChartData = (Array.isArray(scores) ? scores : [])
+            .map((score) => ({
+              time: new Date(score.timestamp || score.createdAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+              its_score: Number(score?.its_score ?? score?.score ?? score?.itsScore?.value ?? 0),
+            }))
+            .filter((point) => !Number.isNaN(point.its_score))
+        }
       }
 
-      setEmployees(Array.isArray(nextEmployees) ? nextEmployees : [])
-      setEmployeeTotal(Number(employeeRes?.total || (Array.isArray(nextEmployees) ? nextEmployees.length : 0)))
-      setAuditItems(Array.isArray(nextAudit) ? nextAudit : [])
-      setAuditTotal(Number(auditRes?.total || (Array.isArray(nextAudit) ? nextAudit.length : 0)))
-      setChartData(Array.isArray(nextChart) ? nextChart : [])
+      setEmployees(nextEmployees)
+      setEmployeeTotal(employeeCount)
+      setAuditItems(nextAuditItems)
+      setAuditTotal(Number(auditRes?.total || auditRes?.count || nextAuditItems.length || 0))
+      setChartData(nextChartData)
     } catch (err) {
       if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load dashboard')
@@ -197,9 +218,14 @@ export default function DashboardPage() {
         .employees({ search: employeeSearch, limit: 100 })
         .then((res) => {
           if (!cancelled) {
-            const nextEmployees = extractArray(res)
-            setEmployees(Array.isArray(nextEmployees) ? nextEmployees : [])
-            setEmployeeTotal(Number(res?.total || (Array.isArray(nextEmployees) ? nextEmployees.length : 0)))
+            const nextEmployees = (
+              res?.employees ||
+              res?.items ||
+              res?.data ||
+              (Array.isArray(res) ? res : [])
+            ) as any[]
+            setEmployees(nextEmployees)
+            setEmployeeTotal(Number(res?.total || res?.count || nextEmployees.length || 0))
           }
         })
         .catch(() => {
@@ -383,7 +409,7 @@ export default function DashboardPage() {
                     labelStyle={{ color: '#ffffff' }}
                   />
                   <ReferenceLine y={0.7} stroke={chartTheme.threshold} strokeDasharray="4 4" label={{ value: 'Breach', fill: chartTheme.threshold, fontSize: 11 }} />
-                  <Line type="monotone" dataKey="threatScore" stroke={chartTheme.line} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: chartTheme.line }} />
+                  <Line type="monotone" dataKey="its_score" stroke={chartTheme.line} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: chartTheme.line }} />
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -437,9 +463,9 @@ export default function DashboardPage() {
                 </div>
               ))}
               {!auditItems.length ? (
-                <div className="rounded-lg border border-white/8 bg-white/[0.02] px-4 py-8 text-center text-sm text-white/35">
-                  No audit activity yet.
-                </div>
+                <p className="py-8 text-center text-sm text-white/30">
+                  No activity yet — start monitoring employees
+                </p>
               ) : null}
             </div>
           </GlassCard>

@@ -13,13 +13,14 @@ const { employeeAuth } = employee;
 const { validateQueryParams, validateEmployeePreferences } = validation;
 const router = Router();
 let adminSecurityConnectionPromise = null;
+const DEFAULT_ADMIN_MONGODB_URI = "mongodb://localhost:27017/adminview_admin";
 
 async function getAdminSecurityConnection() {
   if (!adminSecurityConnectionPromise) {
     const adminMongoUri =
       process.env.ADMIN_MONGODB_URI ||
       process.env.ADMIN_MONGO_URI ||
-      process.env.MONGODB_URI;
+      DEFAULT_ADMIN_MONGODB_URI;
 
     adminSecurityConnectionPromise = mongoose
       .createConnection(adminMongoUri)
@@ -120,8 +121,13 @@ router.post("/verify-unlock-code", async (req, res) => {
       });
     }
 
+    const employeeLookup = [{ employeeId: String(employeeId) }];
+    if (mongoose.Types.ObjectId.isValid(String(employeeId))) {
+      employeeLookup.push({ _id: new mongoose.Types.ObjectId(String(employeeId)) });
+    }
+
     const employeeDoc = await Employee.findOne({
-      $or: [{ employeeId: String(employeeId) }, { _id: employeeId }],
+      $or: employeeLookup,
     })
       .select("_id employeeId")
       .lean();

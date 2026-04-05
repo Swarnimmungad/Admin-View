@@ -33,6 +33,8 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import requests
 
+from persistence_manager import PersistenceManager
+
 try:
     import psutil  # type: ignore
 except Exception:  # pragma: no cover
@@ -94,6 +96,12 @@ CAMERA_IN_AGENT = os.getenv("CAMERA_IN_AGENT", "false").lower() == "true"
 CAMERA_FPS = float(os.getenv("AGENT_CAMERA_FPS", "1.5"))
 CAMERA_RETRY_BASE_SEC = int(os.getenv("AGENT_CAMERA_RETRY_BASE_SEC", "30"))
 CAMERA_RETRY_MAX_SEC = int(os.getenv("AGENT_CAMERA_RETRY_MAX_SEC", "300"))
+BACKEND_URL = os.getenv("EMPLOYEE_BACKEND_BASE", "http://localhost:5000")
+AGENT_DIR = Path(__file__).resolve().parent
+OVERLAY_PY = str(AGENT_DIR / "lock_overlay.py")
+WATCHDOG_PY = str(AGENT_DIR / "watchdog.py")
+PYTHON = sys.executable
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 TERMINAL_NAMES = {
@@ -125,6 +133,8 @@ agent_state: Dict[str, Any] = {
     "force_unlock": False,
     "lock_reason": "",
     "shell_hidden": False,
+    "overlay_process": None,
+    "watchdog_process": None,
 }
 
 
@@ -171,6 +181,85 @@ def get_employee_identifier(auth: "AuthClient") -> str:
             or payload.get("sub")
             or ""
         ).strip()
+    )
+
+
+def start_watchdog() -> None:
+    process = agent_state.get("watchdog_process")
+    if process and process.poll() is None:
+        return
+    try:
+        agent_state["watchdog_process"] = subprocess.Popen(
+            [PYTHON, WATCHDOG_PY],
+            creationflags=CREATE_NO_WINDOW,
+        )
+        print("[Agent] Watchdog started.")
+    except Exception as exc:
+        print(f"[Agent] Failed to start watchdog: {exc}")
+
+
+def _spawn_overlay(
+    employee_id: str,
+    reason: str,
+    session_id: str,
+    unlock_code: str = "",
+) -> None:
+    args = [
+        PYTHON,
+        OVERLAY_PY,
+        "--employee-id",
+        employee_id,
+        "--session-id",
+        session_id or "",
+        "--reason",
+        reason,
+        "--backend-url",
+        BACKEND_URL,
+        "--agent-secret",
+        AGENT_SECRET,
+    ]
+    if IS_DEV and unlock_code:
+        args.extend(["--dev-mode", "--unlock-code", unlock_code])
+    try:
+        process = agent_state.get("overlay_process")
+        if process and process.poll() is None:
+            process.terminate()
+        agent_state["overlay_process"] = subprocess.Popen(
+            args,
+            creationflags=CREATE_NO_WINDOW,
+        )
+    except Exception as exc:
+        print(f"[Agent] Failed to spawn overlay: {exc}")
+
+
+def restore_lock_if_needed() -> None:
+    state = PersistenceManager.get_lock_state()
+    if not state or not state.get("locked"):
+        return
+    print("[Agent] Lock state found - restoring lock screen.")
+    employee_id = str(state.get("employeeId") or "")
+    try:
+        response = requests.get(
+            f"{BACKEND_URL}/api/agent/lock-status/{employee_id}",
+            headers={"X-Agent-Secret": AGENT_SECRET},
+            timeout=5,
+        )
+        data = response.json() if response.ok else {}
+        if data.get("isLocked") is False or data.get("forceUnlock") is True:
+            PersistenceManager.clear_lock_state(employee_id)
+            agent_state["is_locked"] = False
+            agent_state["unlock_code"] = None
+            return
+    except Exception:
+        pass
+    agent_state["is_locked"] = True
+    agent_state["lock_reason"] = str(state.get("reason") or "")
+    agent_state["unlock_code"] = state.get("unlockCode") or None
+    _spawn_overlay(
+        employee_id=employee_id or DEVICE_ID,
+        reason=str(state.get("reason") or "Policy violation"),
+        session_id=str(state.get("sessionId") or ""),
+        unlock_code=str(state.get("unlockCode") or ""),
     )
 
 
@@ -1566,6 +1655,13 @@ class DesktopSecurityAgent:
             agent_state["is_locked"] = False
             agent_state["unlock_code"] = None
             agent_state["force_unlock"] = True
+            PersistenceManager.clear_lock_state(get_employee_identifier(self.auth))
+            overlay_process = agent_state.get("overlay_process")
+            if overlay_process and overlay_process.poll() is None:
+                try:
+                    overlay_process.terminate()
+                except Exception:
+                    pass
             print("[Agent] Unlock command received from admin")
             return {
                 "success": True,
@@ -1576,11 +1672,27 @@ class DesktopSecurityAgent:
         if action == "lock":
             unlock_code = str(payload.get("unlockCode") or "").strip()
             lock_reason = str(payload.get("lockReason") or "Security policy violation").strip()
+            session_id = str(payload.get("sessionId") or self.policy.session_id or "")
+            employee_id = get_employee_identifier(self.auth) or str(payload.get("employeeId") or DEVICE_ID)
             agent_state["unlock_code"] = unlock_code or None
             agent_state["lock_reason"] = lock_reason
             agent_state["is_locked"] = True
             agent_state["force_unlock"] = False
-            show_lock_overlay(lock_reason, self.auth, unlock_code if IS_DEV else None)
+            PersistenceManager.save_lock_state(
+                employee_id=employee_id,
+                session_id=session_id,
+                reason=lock_reason,
+                backend_url=BACKEND_URL,
+                agent_secret=AGENT_SECRET,
+                dev_mode=IS_DEV,
+                unlock_code=unlock_code if IS_DEV else "",
+            )
+            _spawn_overlay(
+                employee_id=employee_id,
+                reason=lock_reason,
+                session_id=session_id,
+                unlock_code=unlock_code if IS_DEV else "",
+            )
 
             if os.name == "nt":
                 if not IS_DEV and system_actions_enabled:
@@ -1598,6 +1710,7 @@ class DesktopSecurityAgent:
                     "action": action,
                     "locked": True,
                     "dryRun": not system_actions_enabled,
+                    "sessionId": session_id,
                 }
             raise RuntimeError("Lock is only supported on Windows")
 
@@ -1761,6 +1874,7 @@ class DesktopSecurityAgent:
                         "lock_state": agent.policy.last_policy_state,
                         "overlay_locked": agent_state.get("is_locked", False),
                         "overlay_force_unlock": agent_state.get("force_unlock", False),
+                        "persisted_lock_state": PersistenceManager.get_lock_state(),
                         "last_start_ts": agent.last_start_ts,
                         "last_policy_fetch_ts": agent.policy.last_policy_fetch_ts,
                         "last_policy_fetch_error": agent.policy.last_policy_fetch_error,
@@ -1857,7 +1971,9 @@ class DesktopSecurityAgent:
 
 if __name__ == "__main__":
     print("Starting Admin View Desktop Security Agent...")
+    start_watchdog()
     agent = DesktopSecurityAgent()
+    restore_lock_if_needed()
     try:
         agent.run()
     except KeyboardInterrupt:

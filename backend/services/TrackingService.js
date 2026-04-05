@@ -314,6 +314,17 @@ class TrackingService {
     return "low";
   }
 
+  buildWorkflowPayload(employee, sessionId, itsScore, riskLevel) {
+    return {
+      employeeId: employee?.employeeId || "",
+      sessionId: sessionId || "",
+      itsScore,
+      riskLevel,
+      triggeredBy: "system",
+      workspaceId: employee?.workspaceId?.toString?.() || "unknown",
+    };
+  }
+
   extractSafeParameters(trackingData) {
     const clamp = (value, min, max) => {
       const n = Number(value);

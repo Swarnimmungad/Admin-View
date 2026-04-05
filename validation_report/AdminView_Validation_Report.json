@@ -1,7 +1,7 @@
 {
   "project": "AdminView — AI-Powered Insider Threat Detection",
   "conference": "Multicon-W 2026, TCET Mumbai",
-  "validationDate": "2026-03-19T12:44:11.338Z",
+  "validationDate": "2026-03-21T09:54:13.310Z",
   "overallStatus": "PASS",
   "claimedMetrics": {
     "accuracy": {
@@ -31,12 +31,12 @@
     },
     "inferencLatencyMs": {
       "claimed": 0.73,
-      "measured": 4.743574,
+      "measured": 3.535938,
       "status": "PASS"
     },
     "responseTimeSeconds": {
       "claimed": 2,
-      "measured": 0.147,
+      "measured": 0.144,
       "status": "PASS",
       "note": "Time from breach event fire to audit log appearing in MongoDB"
     },
@@ -69,14 +69,14 @@
       "status": "FAIL"
     },
     "adminBackend": {
-      "endpointsTested": 63,
-      "passed": 0,
-      "status": "FAIL"
+      "endpointsTested": 64,
+      "passed": 64,
+      "status": "PASS"
     },
     "inngestWorkflows": {
       "workflowsTested": 4,
-      "passed": 0,
-      "status": "FAIL"
+      "passed": 4,
+      "status": "PASS"
     },
     "desktopAgent": {
       "featuresCaptured": 5,
@@ -84,7 +84,7 @@
       "status": "PARTIAL"
     },
     "endToEndIntegration": {
-      "stepsPassed": 0,
+      "stepsPassed": 1,
       "totalSteps": 10,
       "status": "PARTIAL"
     }

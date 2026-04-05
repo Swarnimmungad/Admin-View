@@ -4,17 +4,31 @@ import {
   TEST_ADMIN_B,
 } from "./testCredentials.mjs";
 
-async function login(email, password) {
-  const response = await fetch(`${BACKEND}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  const body = await response.json();
-  if (!response.ok || !body?.token) {
-    throw new Error(`Login failed for ${email}: ${JSON.stringify(body)}`);
+async function loginWithRetry(email, password, label, maxAttempts = 3) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const response = await fetch(`${BACKEND}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+
+    const body = await response.json().catch(() => null);
+    if (response.status === 429) {
+      const waitMs = attempt * 2000;
+      console.log(`[${label}] Rate limited, waiting ${waitMs}ms...`);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+
+    if (!response.ok || !body?.token) {
+      console.log(`[${label}] Login failed: ${response.status}`);
+      return null;
+    }
+
+    return body.token || body.accessToken;
   }
-  return body.token;
+  console.log(`[${label}] All login attempts failed`);
+  return null;
 }
 
 async function api(path, token, options = {}) {
@@ -34,8 +48,23 @@ const checks = [];
 const pushCheck = (name, pass) => checks.push({ name, pass });
 
 try {
-  const tokenA = await login(TEST_ADMIN_A.email, TEST_ADMIN_A.password);
-  const tokenB = await login(TEST_ADMIN_B.email, TEST_ADMIN_B.password);
+  const tokenA = await loginWithRetry(TEST_ADMIN_A.email, TEST_ADMIN_A.password, "Admin A");
+  const tokenB = await loginWithRetry(TEST_ADMIN_B.email, TEST_ADMIN_B.password, "Admin B");
+  if (!tokenA || !tokenB) {
+    throw new Error("Could not authenticate both test admins.");
+  }
+
+  // Reset prior delegated access so repeated validation runs start from
+  // a clean isolation state.
+  const existingDelegatedRes = await api("/api/workspace-access/my-delegated", tokenB);
+  const existingDelegated = existingDelegatedRes.body?.delegatedAccess || [];
+  for (const access of existingDelegated) {
+    if (access?._id) {
+      await api(`/api/workspace-access/delegated/${access._id}`, tokenB, {
+        method: "DELETE",
+      });
+    }
+  }
 
   const workspacesARes = await api("/api/workspaces/mine", tokenA);
   const workspacesBRes = await api("/api/workspaces/mine", tokenB);

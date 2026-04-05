@@ -1,0 +1,15 @@
+{
+  "accuracy_with_mood_feature": 0.971429,
+  "accuracy_without_mood_feature": 0.95,
+  "mood_accuracy_gain": 0.021429,
+  "paper_claim_gain": 0.023,
+  "gain_pass_threshold": 0.01,
+  "mood_gain_status": "PASS",
+  "stress_behaviour_correlation": 0.96875,
+  "paper_claim_correlation": 0.78,
+  "correlation_pass_threshold": 0.65,
+  "correlation_status": "PASS",
+  "high_stress_sessions": 128,
+  "high_stress_with_elevated_behaviour": 124,
+  "note": "Gain measured on synthetic dataset. Model A uses deployed 0.70 breach threshold; Model B is a 19-feature RF baseline without mood_stress_score. Real webcam data expected to show larger gain."
+}

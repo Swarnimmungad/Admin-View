@@ -28,19 +28,14 @@ const lockCodeSchema = new mongoose.Schema({
   },
   unlockedBy: {
     type: String,
-    enum: ["code", "admin", "expiry"],
+    enum: ["code", "admin"],
   },
   createdAt: {
     type: Date,
     default: Date.now,
   },
-  expiresAt: {
-    type: Date,
-    required: true,
-  },
 });
 
-lockCodeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 lockCodeSchema.index({ employeeId: 1, isUsed: 1 });
 
 export const LockCode = mongoose.model("LockCode", lockCodeSchema);

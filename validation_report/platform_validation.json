@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-03-19T05:41:55.283Z",
+  "generatedAt": "2026-03-21T09:54:02.087Z",
   "routeInventory": {
     "employee": [
       {
@@ -341,6 +341,11 @@
       },
       {
         "method": "POST",
+        "path": "/employee/:employeeId/action",
+        "file": "admin/backend/routes/employeeActions.js"
+      },
+      {
+        "method": "POST",
         "path": "/lock/:employeeId",
         "file": "admin/backend/routes/employeeActions.js"
       },
@@ -538,9 +543,54 @@
       "error": "fetch failed"
     },
     "admin-backend": {
-      "status": null,
-      "ok": false,
-      "error": "fetch failed"
+      "status": 200,
+      "ok": true,
+      "body": {
+        "status": "healthy",
+        "message": "ThreatGuard AI Admin Server is running",
+        "services": {
+          "api": "running",
+          "database": "connected",
+          "dataSync": "initialized",
+          "scheduler": "unknown"
+        },
+        "system": {
+          "uptime": 407,
+          "uptimeHuman": "6m",
+          "memoryUsage": {
+            "rss": 102,
+            "heapUsed": 39,
+            "heapTotal": 48,
+            "external": 21
+          },
+          "cpuUsage": {
+            "user": 5921,
+            "system": 718
+          },
+          "nodeVersion": "v22.13.0",
+          "platform": "win32",
+          "pid": 28288,
+          "env": "development"
+        },
+        "scheduler": {
+          "hourly": {
+            "running": false,
+            "scheduled": true,
+            "nextRun": "2026-03-21T10:30:00.000Z"
+          },
+          "daily": {
+            "running": false,
+            "scheduled": true,
+            "nextRun": "2026-03-21T20:30:00.000Z"
+          }
+        },
+        "dataSync": {
+          "status": "active",
+          "models": 3,
+          "lastSync": "2026-03-21T09:54:02.169Z"
+        },
+        "timestamp": "2026-03-21T09:54:02.169Z"
+      }
     },
     "ml-service": {
       "status": null,
@@ -569,18 +619,18 @@
   },
   "security": {
     "jwtSecretsUseEnv": true,
-    "apiKeysLeakedInSource": "admin\\backend\\server.js:39:if (!groqKey || !groqKey.startsWith(\"gsk_\")) {\r\nadmin\\backend\\server.js:41:  console.error(\"[Groq] Must start with gsk_ - check admin/backend/.env\");\r\nbackend\\services\\screenAnalysisAgent.js:14:    \"[GeminiVision] Check backend/.env - key must start with AIzaSy\"",
+    "apiKeysLeakedInSource": "backend\\services\\screenAnalysisAgent.js:14:    \"[GeminiVision] Check backend/.env - key must start with AIzaSy\"\nadmin\\backend\\server.js:45:if (!groqKey || !groqKey.startsWith(\"gsk_\")) {\r\nadmin\\backend\\server.js:47:  console.error(\"[Groq] Must start with gsk_ - check admin/backend/.env\");",
     "bcryptUsage": {
       "employee": "backend\\package.json:28:    \"bcryptjs\": \"^2.4.3\",\nbackend\\package-lock.json:14:        \"bcryptjs\": \"^2.4.3\",\nbackend\\package-lock.json:3750:    \"node_modules/bcryptjs\": {\nbackend\\package-lock.json:3752:      \"resolved\": \"https://registry.npmjs.org/bcryptjs/-/bcryptjs-2.4.3.tgz\",\nbackend\\models\\Employee.js:2:import pkg from \"bcryptjs\";\nbackend\\services\\agentAuthService.js:3:import bcrypt from \"bcryptjs\";\r\nbackend\\services\\agentAuthService.js:23:    const isMatch = await bcrypt.compare(password, employee.password);",
-      "admin": "admin/backend\\models\\AdminUser.js:2:import bcrypt from \"bcryptjs\";\r\nadmin/backend\\models\\AdminUser.js:90:  const salt = await bcrypt.genSalt(10);\r\nadmin/backend\\models\\AdminUser.js:91:  this.password = await bcrypt.hash(this.password, salt);\r\nadmin/backend\\models\\AdminUser.js:97:  return bcrypt.compare(candidatePassword, this.password);\r\nadmin/backend\\package-lock.json:12:        \"bcrypt\": \"^6.0.0\",\r\nadmin/backend\\package-lock.json:13:        \"bcryptjs\": \"^2.4.3\",\r\nadmin/backend\\package-lock.json:155:    \"node_modules/bcrypt\": {\r\nadmin/backend\\package-lock.json:157:      \"resolved\": \"https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz\",\r\nadmin/backend\\package-lock.json:169:    \"node_modules/bcryptjs\": {\r\nadmin/backend\\package-lock.json:171:      \"resolved\": \"https://registry.npmjs.org/bcryptjs/-/bcryptjs-2.4.3.tgz\",\r\nadmin/backend\\package.json:12:    \"bcrypt\": \"^6.0.0\",\r\nadmin/backend\\package.json:13:    \"bcryptjs\": \"^2.4.3\","
+      "admin": "admin/backend\\package-lock.json:12:        \"bcrypt\": \"^6.0.0\",\r\nadmin/backend\\package-lock.json:13:        \"bcryptjs\": \"^2.4.3\",\r\nadmin/backend\\package-lock.json:1927:    \"node_modules/bcrypt\": {\r\nadmin/backend\\package-lock.json:1929:      \"resolved\": \"https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz\",\r\nadmin/backend\\package-lock.json:1941:    \"node_modules/bcryptjs\": {\r\nadmin/backend\\package-lock.json:1943:      \"resolved\": \"https://registry.npmjs.org/bcryptjs/-/bcryptjs-2.4.3.tgz\",\r\nadmin/backend\\package.json:13:    \"bcrypt\": \"^6.0.0\",\r\nadmin/backend\\package.json:14:    \"bcryptjs\": \"^2.4.3\",\r\nadmin/backend\\services\\SeedService.js:1:import bcrypt from \"bcryptjs\";\nadmin/backend\\services\\SeedService.js:185:    const hashedPassword = await bcrypt.hash(\"Employee_Test_2026!\", 10);\nadmin/backend\\models\\AdminUser.js:2:import bcrypt from \"bcryptjs\";\r\nadmin/backend\\models\\AdminUser.js:99:  const salt = await bcrypt.genSalt(10);\r\nadmin/backend\\models\\AdminUser.js:100:  this.password = await bcrypt.hash(this.password, salt);\r\nadmin/backend\\models\\AdminUser.js:106:  return bcrypt.compare(candidatePassword, this.password);"
     },
     "corsConfigured": {
-      "employee": "backend/server.js:4:import cors from \"cors\";\nbackend/server.js:60:  cors: {\r\nbackend/server.js:121:  cors({\r\nbackend\\package.json:30:    \"cors\": \"^2.8.5\",\nbackend\\package-lock.json:16:        \"cors\": \"^2.8.5\",\nbackend\\package-lock.json:3065:    \"node_modules/@types/cors\": {\nbackend\\package-lock.json:3067:      \"resolved\": \"https://registry.npmjs.org/@types/cors/-/cors-2.8.19.tgz\",\nbackend\\package-lock.json:4372:    \"node_modules/cors\": {\nbackend\\package-lock.json:4374:      \"resolved\": \"https://registry.npmjs.org/cors/-/cors-2.8.5.tgz\",\nbackend\\package-lock.json:4683:        \"@types/cors\": \"^2.8.12\",\nbackend\\package-lock.json:4688:        \"cors\": \"~2.8.5\",\nbackend\\package-lock.json:9338:        \"cors\": \"~2.8.5\",\nbackend\\server.js:4:import cors from \"cors\";\nbackend\\server.js:60:  cors: {\r\nbackend\\server.js:121:  cors({\r\nbackend\\agent\\windows_mvp_agent.py:1117:            def _cors(self) -> None:\nbackend\\agent\\windows_mvp_agent.py:1124:                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1131:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1164:                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1180:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1189:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1202:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1217:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1223:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1246:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1252:                    self._cors()",
-      "admin": "admin/backend/server.js:3:import cors from \"cors\";\r\nadmin/backend/server.js:61:const corsOptions = {\r\nadmin/backend/server.js:133:app.use(cors(corsOptions));\r\nadmin/backend/server.js:134:app.options(\"*\", cors(corsOptions));\r\nadmin/backend\\package-lock.json:14:        \"cors\": \"^2.8.5\",\r\nadmin/backend\\package-lock.json:369:    \"node_modules/cors\": {\r\nadmin/backend\\package-lock.json:371:      \"resolved\": \"https://registry.npmjs.org/cors/-/cors-2.8.5.tgz\",\r\nadmin/backend\\package.json:14:    \"cors\": \"^2.8.5\",\r\nadmin/backend\\server.js:3:import cors from \"cors\";\r\nadmin/backend\\server.js:61:const corsOptions = {\r\nadmin/backend\\server.js:133:app.use(cors(corsOptions));\r\nadmin/backend\\server.js:134:app.options(\"*\", cors(corsOptions));"
+      "employee": "backend/server.js:4:import cors from \"cors\";\r\nbackend/server.js:59:  cors: {\r\nbackend/server.js:128:  cors({\r\nbackend\\package.json:30:    \"cors\": \"^2.8.5\",\nbackend\\package-lock.json:16:        \"cors\": \"^2.8.5\",\nbackend\\package-lock.json:3065:    \"node_modules/@types/cors\": {\nbackend\\package-lock.json:3067:      \"resolved\": \"https://registry.npmjs.org/@types/cors/-/cors-2.8.19.tgz\",\nbackend\\package-lock.json:4372:    \"node_modules/cors\": {\nbackend\\package-lock.json:4374:      \"resolved\": \"https://registry.npmjs.org/cors/-/cors-2.8.5.tgz\",\nbackend\\package-lock.json:4683:        \"@types/cors\": \"^2.8.12\",\nbackend\\package-lock.json:4688:        \"cors\": \"~2.8.5\",\nbackend\\package-lock.json:9338:        \"cors\": \"~2.8.5\",\nbackend\\agent\\windows_mvp_agent.py:1154:            def _cors(self) -> None:\nbackend\\agent\\windows_mvp_agent.py:1161:                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1168:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1201:                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1217:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1226:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1240:                                self._cors()\nbackend\\agent\\windows_mvp_agent.py:1247:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1262:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1268:                        self._cors()\nbackend\\agent\\windows_mvp_agent.py:1291:                    self._cors()\nbackend\\agent\\windows_mvp_agent.py:1297:                    self._cors()\nbackend\\server.js:4:import cors from \"cors\";\r\nbackend\\server.js:59:  cors: {\r\nbackend\\server.js:128:  cors({",
+      "admin": "admin/backend/server.js:3:import cors from \"cors\";\r\nadmin/backend/server.js:67:const corsOptions = {\r\nadmin/backend/server.js:144:app.use(cors(corsOptions));\r\nadmin/backend/server.js:145:app.options(\"*\", cors(corsOptions));\r\nadmin/backend\\package.json:15:    \"cors\": \"^2.8.5\",\r\nadmin/backend\\package-lock.json:14:        \"cors\": \"^2.8.5\",\r\nadmin/backend\\package-lock.json:2194:    \"node_modules/cors\": {\r\nadmin/backend\\package-lock.json:2196:      \"resolved\": \"https://registry.npmjs.org/cors/-/cors-2.8.5.tgz\",\r\nadmin/backend\\server.js:3:import cors from \"cors\";\r\nadmin/backend\\server.js:67:const corsOptions = {\r\nadmin/backend\\server.js:144:app.use(cors(corsOptions));\r\nadmin/backend\\server.js:145:app.options(\"*\", cors(corsOptions));"
     },
     "rateLimitConfigured": {
-      "employee": "backend\\middleware\\auth.js:5:import rateLimit from \"express-rate-limit\";\r\nbackend\\middleware\\auth.js:161:  return rateLimit({\r\nbackend\\middleware\\auth.js:177:const rateLimiters = {\r\nbackend\\middleware\\auth.js:278:  rateLimiters,\r\nbackend\\package.json:33:    \"express-rate-limit\": \"^6.8.1\",\nbackend\\package-lock.json:19:        \"express-rate-limit\": \"^6.8.1\",\nbackend\\package-lock.json:5143:    \"node_modules/express-rate-limit\": {\nbackend\\package-lock.json:5145:      \"resolved\": \"https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-6.11.2.tgz\",\nbackend\\routes\\auth.js:13:  rate.rateLimiters.login,\r\nbackend\\routes\\artifacts.js:16:const { employeeAuth, rateLimiters } = employee;\r\nbackend\\routes\\artifacts.js:135:  rateLimiters.tracking,\r\nbackend\\routes\\artifacts.js:152:  rateLimiters.tracking,\r\nbackend\\routes\\agentRoutes.js:34:const rateLimitBootstrap = (key) => {\nbackend\\routes\\agentRoutes.js:349:    const rate = rateLimitBootstrap(cacheKey);\nbackend\\server.js:6:import rateLimit from \"express-rate-limit\";\r\nbackend\\server.js:132:const limiter = rateLimit({\r\nbackend\\routes\\tracking.js:24:const { employeeAuth, rateLimiters } = employee;\r\nbackend\\routes\\tracking.js:104:  rateLimiters.tracking,",
-      "admin": "admin/backend\\package.json:17:    \"express-rate-limit\": \"^6.10.0\",\r\nadmin/backend\\server.js:6:import rateLimit from \"express-rate-limit\";\r\nadmin/backend\\server.js:118:const authLimiter = rateLimit({\r\nadmin/backend\\package-lock.json:17:        \"express-rate-limit\": \"^6.10.0\",\r\nadmin/backend\\package-lock.json:584:    \"node_modules/express-rate-limit\": {\r\nadmin/backend\\package-lock.json:586:      \"resolved\": \"https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-6.11.2.tgz\",\r\nadmin/backend\\routes\\aiAssistant.js:133:        rateLimited: true,\nadmin/backend\\routes\\adminAuth.js:3:import rateLimit from \"express-rate-limit\";\r\nadmin/backend\\routes\\adminAuth.js:13:const authLimit = rateLimit({\r\nadmin/backend\\routes\\adminAuth.js:24:const registerLimit = rateLimit({"
+      "employee": "backend\\server.js:6:import rateLimit from \"express-rate-limit\";\nbackend\\server.js:139:const limiter = rateLimit({\nbackend\\routes\\tracking.js:25:const { employeeAuth, rateLimiters } = employee;\nbackend\\routes\\tracking.js:203:  rateLimiters.tracking,\r\nbackend\\routes\\auth.js:13:  rate.rateLimiters.login,\r\nbackend\\routes\\artifacts.js:16:const { employeeAuth, rateLimiters } = employee;\r\nbackend\\routes\\artifacts.js:135:  rateLimiters.tracking,\r\nbackend\\routes\\artifacts.js:152:  rateLimiters.tracking,\r\nbackend\\routes\\agentRoutes.js:34:const rateLimitBootstrap = (key) => {\nbackend\\routes\\agentRoutes.js:349:    const rate = rateLimitBootstrap(cacheKey);\nbackend\\package.json:33:    \"express-rate-limit\": \"^6.8.1\",\nbackend\\package-lock.json:19:        \"express-rate-limit\": \"^6.8.1\",\nbackend\\package-lock.json:5143:    \"node_modules/express-rate-limit\": {\nbackend\\package-lock.json:5145:      \"resolved\": \"https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-6.11.2.tgz\",\nbackend\\middleware\\auth.js:5:import rateLimit from \"express-rate-limit\";\r\nbackend\\middleware\\auth.js:161:  return rateLimit({\r\nbackend\\middleware\\auth.js:177:const rateLimiters = {\r\nbackend\\middleware\\auth.js:278:  rateLimiters,",
+      "admin": "admin/backend\\package.json:18:    \"express-rate-limit\": \"^6.10.0\",\r\nadmin/backend\\package-lock.json:17:        \"express-rate-limit\": \"^6.10.0\",\r\nadmin/backend\\package-lock.json:2442:    \"node_modules/express-rate-limit\": {\r\nadmin/backend\\package-lock.json:2444:      \"resolved\": \"https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-6.11.2.tgz\",\r\nadmin/backend\\server.js:6:import rateLimit from \"express-rate-limit\";\r\nadmin/backend\\server.js:124:const authLimiter = rateLimit({\nadmin/backend\\routes\\aiAssistant.js:133:        rateLimited: true,\nadmin/backend\\routes\\adminAuth.js:3:import rateLimit from \"express-rate-limit\";\r\nadmin/backend\\routes\\adminAuth.js:13:const authLimit = rateLimit({\nadmin/backend\\routes\\adminAuth.js:29:const registerLimit = rateLimit({"
     }
   },
   "environment": {
@@ -682,10 +732,60 @@
     }
   },
   "inngest": {
-    "hasLockWorkflow": false,
-    "hasShutdownWorkflow": false,
-    "hasEmailWorkflow": false,
-    "hasAuditWorkflow": false
+    "hasLockWorkflow": true,
+    "hasShutdownWorkflow": true,
+    "hasEmailWorkflow": true,
+    "hasAuditWorkflow": true
   },
-  "apiChecks": {}
+  "apiChecks": {
+    "adminHealth": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "message": "ThreatGuard AI Admin Server is running",
+        "services": {
+          "api": "running",
+          "database": "connected",
+          "dataSync": "initialized",
+          "scheduler": "unknown"
+        },
+        "system": {
+          "uptime": 408,
+          "uptimeHuman": "6m",
+          "memoryUsage": {
+            "rss": 102,
+            "heapUsed": 40,
+            "heapTotal": 48,
+            "external": 21
+          },
+          "cpuUsage": {
+            "user": 5921,
+            "system": 718
+          },
+          "nodeVersion": "v22.13.0",
+          "platform": "win32",
+          "pid": 28288,
+          "env": "development"
+        },
+        "scheduler": {
+          "hourly": {
+            "running": false,
+            "scheduled": true,
+            "nextRun": "2026-03-21T10:30:00.000Z"
+          },
+          "daily": {
+            "running": false,
+            "scheduled": true,
+            "nextRun": "2026-03-21T20:30:00.000Z"
+          }
+        },
+        "dataSync": {
+          "status": "active",
+          "models": 3,
+          "lastSync": "2026-03-21T09:54:02.615Z"
+        },
+        "timestamp": "2026-03-21T09:54:02.615Z"
+      }
+    }
+  }
 }

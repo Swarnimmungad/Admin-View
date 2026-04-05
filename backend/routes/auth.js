@@ -10,13 +10,14 @@ import { createUniqueEmployeeId } from "../utils/employeeId.js";
 
 const router = Router();
 let adminLookupConnectionPromise = null;
+const DEFAULT_ADMIN_MONGODB_URI = "mongodb://localhost:27017/adminview_admin";
 
 async function getAdminLookupConnection() {
   if (!adminLookupConnectionPromise) {
     const adminMongoUri =
       process.env.ADMIN_MONGODB_URI ||
       process.env.ADMIN_MONGO_URI ||
-      process.env.MONGODB_URI;
+      DEFAULT_ADMIN_MONGODB_URI;
 
     adminLookupConnectionPromise = mongoose
       .createConnection(adminMongoUri)

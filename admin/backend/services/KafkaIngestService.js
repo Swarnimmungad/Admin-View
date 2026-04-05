@@ -1,22 +1,29 @@
+import mongoose from "mongoose";
 import { Kafka, logLevel } from "kafkajs";
 import Event from "../models/Event.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
+import ITSScore from "../models/ITSScore.js";
 import ScoringService from "./ScoringService.js";
 import CaseService from "./CaseService.js";
 import EvidenceStorageService from "./EvidenceStorageService.js";
 import ConfigService from "./ConfigService.js";
 import AuditService from "./AuditService.js";
 import AdminInngestWorkflowService from "./AdminInngestWorkflowService.js";
+import { inngest } from "../inngest/functions.js";
+
+const BREACH_THRESHOLD = Number(process.env.BREACH_THRESHOLD || 0.7);
+const RISK_SCORE_COOLDOWN_MS = 30_000;
 
 class KafkaIngestService {
   constructor() {
-    this.brokers = (process.env.KAFKA_BROKERS || "")
+    this.brokers = (process.env.KAFKA_BROKERS || "localhost:9092")
       .split(",")
       .map((b) => b.trim())
       .filter(Boolean);
     this.topic = process.env.ADMIN_KAFKA_TOPIC || "admin-activity-events";
     this.securityTopic =
       process.env.AGENT_TELEMETRY_TOPIC || "employee.security.events";
+    this.itsScoresTopic = process.env.KAFKA_ITS_SCORES_TOPIC || "its.scores";
     this.groupId = process.env.ADMIN_KAFKA_GROUP_ID || "admin-activity-consumer";
     this.kafka = null;
     this.consumer = null;
@@ -26,6 +33,35 @@ class KafkaIngestService {
     this.configService = new ConfigService();
     this.auditService = new AuditService();
     this.workflowService = new AdminInngestWorkflowService();
+    this.employeeDB = null;
+    this.employeeModel = null;
+    this.cooldowns = new Map();
+  }
+
+  async ensureEmployeeModel() {
+    if (this.employeeModel && this.employeeDB?.readyState === 1) {
+      return this.employeeModel;
+    }
+
+    if (!this.employeeDB || this.employeeDB.readyState !== 1) {
+      const connectionString =
+        process.env.EMPLOYEE_MONGODB_URI ||
+        "mongodb://localhost:27017/adminview_employee";
+      this.employeeDB = await mongoose.createConnection(connectionString).asPromise();
+    }
+
+    if (this.employeeDB.models.EmployeeKafkaMirror) {
+      this.employeeModel = this.employeeDB.models.EmployeeKafkaMirror;
+      return this.employeeModel;
+    }
+
+    const employeeSchema = new mongoose.Schema({}, { strict: false, collection: "employees" });
+    this.employeeModel = this.employeeDB.model(
+      "EmployeeKafkaMirror",
+      employeeSchema,
+      "employees",
+    );
+    return this.employeeModel;
   }
 
   async start() {
@@ -40,6 +76,27 @@ class KafkaIngestService {
       logLevel: logLevel.ERROR,
     });
 
+    const admin = this.kafka.admin();
+    await admin.connect();
+    try {
+      await admin.createTopics({
+        waitForLeaders: true,
+        topics: [
+          { topic: "behavioral.events", numPartitions: 1, replicationFactor: 1 },
+          { topic: this.itsScoresTopic, numPartitions: 1, replicationFactor: 1 },
+        ],
+      });
+    } catch (error) {
+      const message = error?.message || "";
+      if (
+        !message.includes("Topic creation errors") &&
+        !message.includes("TopicAlreadyExists")
+      ) {
+        throw error;
+      }
+    }
+    await admin.disconnect();
+
     this.consumer = this.kafka.consumer({ groupId: this.groupId });
     await this.consumer.connect();
     await this.consumer.subscribe({ topic: this.topic, fromBeginning: false });
@@ -49,152 +106,276 @@ class KafkaIngestService {
         fromBeginning: false,
       });
     }
+    if (![this.topic, this.securityTopic].includes(this.itsScoresTopic)) {
+      await this.consumer.subscribe({
+        topic: this.itsScoresTopic,
+        fromBeginning: false,
+      });
+    }
 
     await this.consumer.run({
-      eachMessage: async ({ message }) => {
+      eachMessage: async ({ topic, message }) => {
         try {
           const value = message.value?.toString();
           if (!value) return;
           const payload = JSON.parse(value);
-          if (payload?.type === "event" && payload?.event) {
-            const event = payload.event;
-            event.itsScore = payload.itsScore;
-            await Event.create(event);
 
-            const cfg = await this.configService.getResolved({
-              orgId: event.org_id,
-              groupId: null,
-              userId: event.user_id,
-            });
-            const risk = await this.scoringService.scoreEvent(event, cfg);
-            const createdCase = await this.caseService.upsertCase({
-              event,
-              risk,
-              config: cfg,
-            });
-            await this.workflowService.onRiskScoreUpdated({
-              event,
-              risk,
-              createdCase,
-            });
-
-            if (createdCase) {
-              await this.auditService.log({
-                action: "case_created_or_updated",
-                actorId: "system",
-                actorRole: "system",
-                resourceType: "case",
-                resourceId: createdCase.caseId,
-                payload: { score: risk.score, severity: createdCase.severity },
-              });
-            }
+          if (topic === this.itsScoresTopic) {
+            await this.handleITSScoreMessage(payload);
+            return;
           }
 
-          if (payload?.type === "terminal_policy_violation" && payload?.payload) {
-            await this.workflowService.onTerminalViolation({
-              eventId: payload.payload?.eventId,
-              userId: payload.payload?.employeeId,
-              sessionId: payload.payload?.sessionId,
-              activeWindowTitle: payload.payload?.activeWindowTitle,
-            });
-          }
-
-          if (payload?.type === "evidence_artifact" && payload?.artifact) {
-            const artifact = payload.artifact;
-            const saveResult = this.evidenceStorage.saveBase64(
-              artifact.artifactId,
-              artifact.data
-            );
-            await EvidenceArtifact.create({
-              artifactId: artifact.artifactId,
-              org_id: artifact.org_id || "default",
-              user_id: artifact.employeeId,
-              device_id: artifact.deviceId,
-              event_id: artifact.eventId,
-              storagePath: saveResult.storagePath,
-              mimeType: artifact.mimeType,
-              sizeBytes: saveResult.sizeBytes,
-              redacted: true,
-              ocr: artifact.ocr || {},
-            });
-            await this.auditService.log({
-              action: "evidence_ingested",
-              actorId: "system",
-              actorRole: "system",
-              resourceType: "evidence",
-              resourceId: artifact.artifactId,
-            });
-          }
-
-          if (payload?.type === "agent_telemetry" && Array.isArray(payload?.events)) {
-            for (const eventItem of payload.events) {
-              const processName =
-                eventItem?.payload?.process_name ||
-                eventItem?.payload?.process ||
-                "";
-              const isTerminal = /cmd\.exe|powershell\.exe|wsl\.exe|bash|zsh|gnome-terminal|konsole|iterm|terminal/i.test(
-                processName
-              );
-              await Event.create({
-                event_id:
-                  eventItem?.event_id ||
-                  `${payload.employeeId || "emp"}:${Date.now()}:${Math.random()
-                    .toString(36)
-                    .slice(2, 7)}`,
-                org_id: payload.orgId || "default",
-                user_id: payload.employeeId || "unknown",
-                device_id: payload.deviceId || "unknown",
-                ts: eventItem?.timestamp ? new Date(eventItem.timestamp) : new Date(),
-                event_type: eventItem?.eventType || "agent_telemetry",
-                severity: isTerminal ? "high" : eventItem?.payload?.risk_level || "medium",
-                app_name:
-                  eventItem?.payload?.app_name ||
-                  eventItem?.payload?.windowTitle ||
-                  "desktop-agent",
-                window_title: eventItem?.payload?.windowTitle || "",
-                process: {
-                  name: processName,
-                },
-                file_action: {
-                  op: eventItem?.payload?.file?.action || eventItem?.payload?.action || "",
-                  ext:
-                    eventItem?.payload?.file?.extension ||
-                    eventItem?.payload?.filetype ||
-                    "",
-                  path_hash:
-                    eventItem?.payload?.file?.path_hash || eventItem?.payload?.path_hash || "",
-                },
-                rule_signals: [
-                  ...(isTerminal
-                    ? [
-                        {
-                          code: "TERMINAL_DETECTED",
-                          severity: "high",
-                          details: { source: "agent", processName },
-                        },
-                      ]
-                    : []),
-                  ...(eventItem?.eventType === "security_lock_state_changed"
-                    ? [
-                        {
-                          code: "SECURITY_LOCK_STATE",
-                          severity: "medium",
-                          details: {
-                            state: eventItem?.payload?.state || "UNKNOWN",
-                            reason: eventItem?.payload?.reason || "",
-                          },
-                        },
-                      ]
-                    : []),
-                ],
-              });
-            }
-          }
+          await this.handleLegacyMessage(payload);
         } catch (error) {
-          // ignore ingest errors
+          console.error("[Admin Kafka Consumer] Error:", error.message);
         }
       },
     });
+
+    console.log(`[Admin] Kafka consumer started - listening on ${this.itsScoresTopic}`);
+  }
+
+  async handleITSScoreMessage(payload) {
+    const {
+      eventId,
+      employeeId,
+      sessionId = "",
+      its_score,
+      breach,
+      timestamp,
+      features = {},
+    } = payload || {};
+
+    if (!employeeId || typeof its_score !== "number") {
+      return;
+    }
+
+    await ITSScore.create({
+      eventId,
+      employeeId,
+      sessionId,
+      its_score,
+      breach: Boolean(breach),
+      features,
+      timestamp: timestamp ? new Date(timestamp) : new Date(),
+    });
+
+    const EmployeeModel = await this.ensureEmployeeModel();
+    const employee = await EmployeeModel.findOne({ employeeId }).lean();
+    const workspaceId = employee?.workspaceId?.toString?.() || "unknown";
+
+    const riskLevel =
+      its_score >= 0.85 ? "critical" : its_score >= BREACH_THRESHOLD ? "high" : its_score >= 0.3 ? "medium" : "low";
+
+    const historyEntry = {
+      score: its_score,
+      timestamp: timestamp ? new Date(timestamp) : new Date(),
+      factors: [],
+    };
+
+    await EmployeeModel.updateOne(
+      { employeeId },
+      {
+        $set: {
+          "itsScore.current": its_score,
+          riskLevel,
+          lastActivity: new Date(),
+        },
+        $push: {
+          "itsScore.history": {
+            $each: [historyEntry],
+            $slice: -100,
+          },
+        },
+      },
+    );
+
+    const updatedEmployee = await EmployeeModel.findOne({ employeeId })
+      .select({ itsScore: 1, workspaceId: 1 })
+      .lean();
+    const history = updatedEmployee?.itsScore?.history || [];
+    const average =
+      history.length > 0
+        ? history.reduce((sum, item) => sum + Number(item?.score || 0), 0) / history.length
+        : its_score;
+    await EmployeeModel.updateOne(
+      { employeeId },
+      {
+        $set: {
+          "itsScore.average": Number(average.toFixed(4)),
+        },
+      },
+    );
+
+    if (Boolean(breach) || its_score >= BREACH_THRESHOLD) {
+      await inngest.send({
+        name: "admin/threat.detected",
+        data: {
+          employeeId: String(employeeId),
+          sessionId,
+          itsScore: its_score,
+          triggeredBy: "system",
+          workspaceId,
+          timestamp: timestamp || new Date().toISOString(),
+        },
+      });
+    }
+
+    const cooldownKey = `rsu_${employeeId}`;
+    const lastSentAt = this.cooldowns.get(cooldownKey) || 0;
+    if (Date.now() - lastSentAt >= RISK_SCORE_COOLDOWN_MS) {
+      this.cooldowns.set(cooldownKey, Date.now());
+      await inngest.send({
+        name: "risk.score.updated",
+        data: {
+          employeeId,
+          its_score,
+          breach: Boolean(breach),
+          sessionId,
+          timestamp: timestamp || new Date().toISOString(),
+        },
+      });
+    }
+  }
+
+  async handleLegacyMessage(payload) {
+    if (payload?.type === "event" && payload?.event) {
+      const event = payload.event;
+      event.itsScore = payload.itsScore;
+      await Event.create(event);
+
+      const cfg = await this.configService.getResolved({
+        orgId: event.org_id,
+        groupId: null,
+        userId: event.user_id,
+      });
+      const risk = await this.scoringService.scoreEvent(event, cfg);
+      const createdCase = await this.caseService.upsertCase({
+        event,
+        risk,
+        config: cfg,
+      });
+      await this.workflowService.onRiskScoreUpdated({
+        event,
+        risk,
+        createdCase,
+      });
+
+      if (createdCase) {
+        await this.auditService.log({
+          action: "case_created_or_updated",
+          actorId: "system",
+          actorRole: "system",
+          resourceType: "case",
+          resourceId: createdCase.caseId,
+          payload: { score: risk.score, severity: createdCase.severity },
+        });
+      }
+      return;
+    }
+
+    if (payload?.type === "terminal_policy_violation" && payload?.payload) {
+      await this.workflowService.onTerminalViolation({
+        eventId: payload.payload?.eventId,
+        userId: payload.payload?.employeeId,
+        sessionId: payload.payload?.sessionId,
+        activeWindowTitle: payload.payload?.activeWindowTitle,
+      });
+      return;
+    }
+
+    if (payload?.type === "evidence_artifact" && payload?.artifact) {
+      const artifact = payload.artifact;
+      const saveResult = this.evidenceStorage.saveBase64(
+        artifact.artifactId,
+        artifact.data,
+      );
+      await EvidenceArtifact.create({
+        artifactId: artifact.artifactId,
+        org_id: artifact.org_id || "default",
+        user_id: artifact.employeeId,
+        device_id: artifact.deviceId,
+        event_id: artifact.eventId,
+        storagePath: saveResult.storagePath,
+        mimeType: artifact.mimeType,
+        sizeBytes: saveResult.sizeBytes,
+        redacted: true,
+        ocr: artifact.ocr || {},
+      });
+      await this.auditService.log({
+        action: "evidence_ingested",
+        actorId: "system",
+        actorRole: "system",
+        resourceType: "evidence",
+        resourceId: artifact.artifactId,
+      });
+      return;
+    }
+
+    if (payload?.type === "agent_telemetry" && Array.isArray(payload?.events)) {
+      for (const eventItem of payload.events) {
+        const processName =
+          eventItem?.payload?.process_name ||
+          eventItem?.payload?.process ||
+          "";
+        const isTerminal = /cmd\.exe|powershell\.exe|wsl\.exe|bash|zsh|gnome-terminal|konsole|iterm|terminal/i.test(
+          processName,
+        );
+        await Event.create({
+          event_id:
+            eventItem?.event_id ||
+            `${payload.employeeId || "emp"}:${Date.now()}:${Math.random()
+              .toString(36)
+              .slice(2, 7)}`,
+          org_id: payload.orgId || "default",
+          user_id: payload.employeeId || "unknown",
+          device_id: payload.deviceId || "unknown",
+          ts: eventItem?.timestamp ? new Date(eventItem.timestamp) : new Date(),
+          event_type: eventItem?.eventType || "agent_telemetry",
+          severity: isTerminal ? "high" : eventItem?.payload?.risk_level || "medium",
+          app_name:
+            eventItem?.payload?.app_name ||
+            eventItem?.payload?.windowTitle ||
+            "desktop-agent",
+          window_title: eventItem?.payload?.windowTitle || "",
+          process: {
+            name: processName,
+          },
+          file_action: {
+            op: eventItem?.payload?.file?.action || eventItem?.payload?.action || "",
+            ext:
+              eventItem?.payload?.file?.extension ||
+              eventItem?.payload?.filetype ||
+              "",
+            path_hash:
+              eventItem?.payload?.file?.path_hash || eventItem?.payload?.path_hash || "",
+          },
+          rule_signals: [
+            ...(isTerminal
+              ? [
+                  {
+                    code: "TERMINAL_DETECTED",
+                    severity: "high",
+                    details: { source: "agent", processName },
+                  },
+                ]
+              : []),
+            ...(eventItem?.eventType === "security_lock_state_changed"
+              ? [
+                  {
+                    code: "SECURITY_LOCK_STATE",
+                    severity: "medium",
+                    details: {
+                      state: eventItem?.payload?.state || "UNKNOWN",
+                      reason: eventItem?.payload?.reason || "",
+                    },
+                  },
+                ]
+              : []),
+          ],
+        });
+      }
+    }
   }
 }
 

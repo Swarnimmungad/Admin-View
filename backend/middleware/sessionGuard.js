@@ -4,6 +4,7 @@ import Session from "../models/Session.js";
 const IS_DEV_LOCK_MODE =
   process.env.AGENT_ENV === "development" ||
   process.env.NODE_ENV !== "production";
+const DEFAULT_ADMIN_MONGODB_URI = "mongodb://localhost:27017/adminview_admin";
 
 let adminSecurityConnectionPromise = null;
 
@@ -12,7 +13,7 @@ async function getAdminSecurityConnection() {
     const adminMongoUri =
       process.env.ADMIN_MONGODB_URI ||
       process.env.ADMIN_MONGO_URI ||
-      process.env.MONGODB_URI;
+      DEFAULT_ADMIN_MONGODB_URI;
 
     adminSecurityConnectionPromise = mongoose
       .createConnection(adminMongoUri)

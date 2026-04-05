@@ -6,6 +6,7 @@
     "start": "node --no-deprecation server.js",
     "dev": "nodemon --quiet --exec \"node --no-deprecation\" server.js",
     "seed:test": "node scripts/seedTestAdmins.js",
+    "assign:employees": "node scripts/assignOrphanEmployees.js",
     "test": "node --test"
   },
   "dependencies": {
