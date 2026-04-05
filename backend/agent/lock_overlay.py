@@ -65,6 +65,7 @@ class AdminViewLock:
         self.attempts_var = None
         self.submit_btn = None
         self.entry_frame = None
+        self._is_verifying = False
         self._digits = []
         self._build_ui()
 
@@ -184,13 +185,15 @@ class AdminViewLock:
                 insertbackground='#1a9e6e',
                 relief='flat',
                 bd=0,
-                show='?',
+                show='',
             )
             entry.grid(row=0, column=idx, padx=5, ipady=10)
             entry.bind('<KeyRelease>', lambda event, current=idx: self._on_digit(event, current))
             entry.bind('<Button-1>', self._allow_entry_focus)
+            entry.bind('<Control-v>', self._handle_paste)
+            entry.bind('<Control-V>', self._handle_paste)
             self._digits.append(entry)
-        self._digits[0].focus_force()
+        self.root.after(50, self._focus_active_digit)
 
         self.status_var = tk.StringVar(value='')
         tk.Label(
@@ -246,6 +249,8 @@ class AdminViewLock:
         self._start_poll_thread()
 
     def _on_digit(self, event, idx):
+        if self._is_verifying:
+            return
         value = self._digits[idx].get()
         if value:
             char = value[-1]
@@ -255,7 +260,7 @@ class AdminViewLock:
                 if idx < 5:
                     self._digits[idx + 1].focus_set()
                 else:
-                    self._submit()
+                    self.root.after_idle(self._submit)
             else:
                 self._digits[idx].delete(0, 'end')
         if event.keysym == 'BackSpace' and idx > 0 and not self._digits[idx].get():
@@ -284,12 +289,39 @@ class AdminViewLock:
     def _allow_button_click(self, _event):
         return None
 
+    def _handle_paste(self, _event):
+        try:
+            pasted = self.root.clipboard_get()
+        except Exception:
+            return 'break'
+
+        digits = ''.join(char for char in pasted if char.isdigit())[:6]
+        if not digits:
+            return 'break'
+
+        for idx, entry in enumerate(self._digits):
+            entry.delete(0, 'end')
+            if idx < len(digits):
+                entry.insert(0, digits[idx])
+
+        if len(digits) == 6:
+            self.root.after_idle(self._submit)
+        else:
+            self._focus_active_digit()
+        return 'break'
+
     def _submit(self):
+        if self._is_verifying:
+            return
         code = self._get_entered_code()
         if len(code) != 6:
             self.status_var.set('Enter all 6 digits.')
+            self._focus_active_digit()
             return
+        self._is_verifying = True
         self.submit_btn.config(state='disabled', text='Verifying...')
+        for entry in self._digits:
+            entry.config(state='disabled')
         threading.Thread(target=self._verify, args=(code,), daemon=True).start()
 
     def _verify(self, code):
@@ -310,6 +342,7 @@ class AdminViewLock:
             )
             valid = response.ok and response.json().get('valid', False)
         except Exception as exc:
+            self._is_verifying = False
             self.root.after(0, lambda: self._set_status(f'Network error: {exc}', reset=True))
             return
 
@@ -341,9 +374,11 @@ class AdminViewLock:
             pass
 
     def _wrong_code(self, remaining):
+        self._is_verifying = False
         for entry in self._digits:
+            entry.config(state='normal')
             entry.delete(0, 'end')
-        self._digits[0].focus_force()
+        self._focus_active_digit()
         self.attempts_var.set(f'Attempts remaining: {max(0, remaining)}')
         if remaining <= 0:
             self._set_status('Maximum attempts exceeded. Contact IT Admin.', reset=False)
@@ -358,9 +393,14 @@ class AdminViewLock:
         self.status_var.set(message)
         if reset:
             self.submit_btn.config(state='normal', text='UNLOCK')
+            if not self._is_verifying:
+                for entry in self._digits:
+                    if str(entry.cget('state')) != 'disabled':
+                        entry.config(state='normal')
 
     def _unlock(self, method, unlocked_by, reason):
         self.locked = False
+        self._is_verifying = False
         try:
             requests.post(
                 f'{self.backend_url}/api/agent/unlock-event',
@@ -417,11 +457,13 @@ class AdminViewLock:
                 try:
                     self.root.attributes('-topmost', True)
                     self.root.lift()
-                    self._focus_active_digit()
+                    focus_widget = self.root.focus_get()
+                    if focus_widget not in self._digits and focus_widget != self.submit_btn:
+                        self._focus_active_digit()
                     self._win32_harden()
                 except Exception:
                     pass
-                time.sleep(0.5)
+                time.sleep(1.0)
 
         threading.Thread(target=enforce, daemon=True).start()
 

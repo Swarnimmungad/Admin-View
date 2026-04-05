@@ -5,7 +5,7 @@ from pathlib import Path
 
 try:
     import winreg
-except ImportError:  # pragma: no cover
+except ImportError:
     winreg = None
 
 AGENT_DIR = Path(__file__).resolve().parent
@@ -19,7 +19,7 @@ class PersistenceManager:
     @staticmethod
     def save_lock_state(employee_id, session_id, reason, backend_url, agent_secret='', dev_mode=False, unlock_code=''):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        state = {
+        payload = {
             'locked': True,
             'employeeId': employee_id,
             'sessionId': session_id,
@@ -30,7 +30,7 @@ class PersistenceManager:
             'unlockCode': unlock_code,
             'lockedAt': datetime.utcnow().isoformat(),
         }
-        LOCK_FILE.write_text(json.dumps(state, indent=2), encoding='utf-8')
+        LOCK_FILE.write_text(json.dumps(payload, indent=2), encoding='utf-8')
         PersistenceManager._set_startup_registry()
 
     @staticmethod
