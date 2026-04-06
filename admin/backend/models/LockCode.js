@@ -15,6 +15,10 @@ const lockCodeSchema = new mongoose.Schema({
     ref: "AdminUser",
     required: true,
   },
+  issuedByEmail: {
+    type: String,
+    default: "",
+  },
   reason: {
     type: String,
     required: true,

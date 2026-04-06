@@ -50,7 +50,6 @@ export function EmployeeActionPanel({
   const [statusMessage, setStatusMessage] = React.useState<{ kind: 'success' | 'error'; text: string } | null>(null)
 
   const [showLockReasonModal, setShowLockReasonModal] = React.useState(false)
-  const [showLockCodeModal, setShowLockCodeModal] = React.useState(false)
   const [showShutdownModal, setShowShutdownModal] = React.useState(false)
   const [showAlertModal, setShowAlertModal] = React.useState(false)
 
@@ -58,8 +57,6 @@ export function EmployeeActionPanel({
   const [shutdownReason, setShutdownReason] = React.useState('')
   const [alertMessage, setAlertMessage] = React.useState('')
   const [alertSeverity, setAlertSeverity] = React.useState<Severity>('warning')
-  const [lockCode, setLockCode] = React.useState('')
-  const [copied, setCopied] = React.useState(false)
 
   const loadLockState = React.useCallback(async () => {
     try {
@@ -102,14 +99,16 @@ export function EmployeeActionPanel({
       const response = await adminApi.adminAction('lock', employeeId, {
         reason: lockReason.trim(),
       })
-      setLockCode(String(response.code || ''))
-      setCopied(false)
       setShowLockReasonModal(false)
-      setShowLockCodeModal(true)
       setLockReason('')
       setIsLocked(true)
       onLockStateChange?.(true)
-      showStatus('success', response.message || 'Screen lock command sent.')
+      showStatus(
+        'success',
+        response.emailSent
+          ? 'Screen locked. Unlock code emailed to your admin account.'
+          : response.message || 'Screen locked.',
+      )
     } catch (error) {
       showStatus('error', error instanceof Error ? error.message : 'Failed to lock employee screen.')
     } finally {
@@ -262,46 +261,6 @@ export function EmployeeActionPanel({
               className="rounded-xl bg-blue-600 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-500"
             >
               Confirm Lock
-            </button>
-          </div>
-        </Modal>
-      ) : null}
-
-      {showLockCodeModal ? (
-        <Modal onClose={() => setShowLockCodeModal(false)}>
-          <div className="text-center">
-            <div className="mb-4 text-5xl">🔒</div>
-            <h2 className="text-xl font-bold text-white">Admin Unlock Code Generated</h2>
-            <p className="mb-6 mt-2 text-sm text-white/50">
-              This code is the primary unlock path. Keep the employee on code-based unlock whenever possible. Use admin unlock only if the code is lost or the situation is urgent.
-            </p>
-            <div className="mb-4 rounded-xl border-2 border-blue-500/50 bg-[#0a0a0f] p-6">
-              <p className="mb-2 text-xs uppercase tracking-wider text-white/40">
-                Security unlock code
-              </p>
-              <p className="font-mono text-5xl font-bold tracking-[0.3em] text-blue-400">
-                {lockCode}
-              </p>
-              <p className="mt-3 text-xs text-white/30">
-                Lock remains active until the employee enters this code. Admin unlock is the emergency fallback.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={async () => {
-                await navigator.clipboard.writeText(lockCode)
-                setCopied(true)
-              }}
-              className="mb-3 w-full rounded-xl bg-blue-600 py-3 font-medium text-white transition-colors hover:bg-blue-500"
-            >
-              {copied ? '✓ Copied to clipboard' : 'Copy Code'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowLockCodeModal(false)}
-              className="w-full rounded-xl border border-white/10 py-3 text-white/60 transition-colors hover:text-white"
-            >
-              Done - keep employee locked
             </button>
           </div>
         </Modal>

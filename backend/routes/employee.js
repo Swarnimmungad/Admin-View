@@ -47,6 +47,79 @@ const stableStringify = (value) => {
     .join(",")}}`;
 };
 
+// Sends a "lock screen unlocked" notification to the admin who issued the lock code.
+// Uses the same Resend API key already configured in backend/.env.
+async function sendUnlockNotificationEmail({ adminEmail, employeeId, unlockedAt }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    console.warn('[Employee] sendUnlockNotificationEmail: RESEND_API_KEY not set, skipping.');
+    return;
+  }
+  if (!adminEmail) {
+    console.warn('[Employee] sendUnlockNotificationEmail: no adminEmail provided, skipping.');
+    return;
+  }
+
+  const timeStr = new Date(unlockedAt).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  const from = process.env.RESEND_FROM_EMAIL || 'AdminView <onboarding@resend.dev>';
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from,
+        to: [adminEmail],
+        subject: `AdminView — Lock screen unlocked by ${employeeId}`,
+        html: `
+          <html>
+            <body style="font-family:Arial,sans-serif;background:#0f0f17;color:#e5e7eb;padding:32px;">
+              <div style="max-width:480px;margin:0 auto;background:#1a1a26;border-radius:12px;padding:32px;border:1px solid #2d2d40;">
+                <h2 style="margin:0 0 8px;color:#4ade80;">&#x1F513; Lock Screen Unlocked</h2>
+                <p style="color:#9ca3af;margin:0 0 24px;font-size:14px;">This is an automatic notification from AdminView Security.</p>
+                <table style="width:100%;border-collapse:collapse;font-size:14px;">
+                  <tr>
+                    <td style="padding:8px 0;color:#6b7280;width:120px;">Employee</td>
+                    <td style="padding:8px 0;color:#f3f4f6;font-weight:600;">${employeeId}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:8px 0;color:#6b7280;">Method</td>
+                    <td style="padding:8px 0;color:#f3f4f6;">Code entry (by employee)</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:8px 0;color:#6b7280;">Time</td>
+                    <td style="padding:8px 0;color:#f3f4f6;">${timeStr}</td>
+                  </tr>
+                </table>
+                <p style="margin:24px 0 0;font-size:12px;color:#4b5563;">
+                  The employee entered the correct 6-digit unlock code. No admin action is required.<br>
+                  If you did not expect this unlock, review the audit log immediately.
+                </p>
+              </div>
+            </body>
+          </html>
+        `,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      console.warn(`[Employee] Unlock notification email failed (${res.status}):`, body);
+    } else {
+      console.log(`[Employee] Unlock notification email sent to ${adminEmail} for employee ${employeeId}`);
+    }
+  } catch (err) {
+    console.warn('[Employee] Unlock notification email threw:', err.message);
+  }
+}
+
 async function logUnlockAudit(AuditLogModel, entry) {
   const prev = await AuditLogModel.findOne().sort({ createdAt: -1 }).lean();
   const prevHash = prev?.hash || "";
@@ -149,6 +222,7 @@ router.post("/verify-unlock-code", async (req, res) => {
             employeeId: mongoose.Schema.Types.ObjectId,
             code: String,
             issuedBy: mongoose.Schema.Types.ObjectId,
+            issuedByEmail: String,
             reason: String,
             isUsed: Boolean,
             usedAt: Date,
@@ -193,11 +267,27 @@ router.post("/verify-unlock-code", async (req, res) => {
       });
     }
 
+    const unlockedAt = new Date();
+
     await LockCodeModel.findByIdAndUpdate(lockCode._id, {
       isUsed: true,
-      usedAt: new Date(),
+      usedAt: unlockedAt,
       unlockedBy: "code",
     });
+
+    // Fire-and-forget: email the admin who issued this lock code.
+    // issuedByEmail is stored directly on the LockCode at lock-time so we never
+    // need a cross-DB admin user lookup (which was silently failing before).
+    const adminEmail = lockCode.issuedByEmail || "";
+    if (adminEmail) {
+      void sendUnlockNotificationEmail({
+        adminEmail,
+        employeeId: employeeDoc.employeeId,
+        unlockedAt,
+      });
+    } else {
+      console.warn(`[Employee] verify-unlock-code: no issuedByEmail on lockCode ${lockCode._id} — unlock notification skipped.`);
+    }
 
     await Session.updateMany(
       {

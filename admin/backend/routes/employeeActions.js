@@ -531,6 +531,7 @@ router.post("/employee/:employeeId/action", adminAuthMiddleware, async (req, res
         employeeId: employee._id,
         code,
         issuedBy: req.admin._id,
+        issuedByEmail: req.admin.email || "",
         reason: trimmedReason,
       });
 
