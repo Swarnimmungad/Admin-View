@@ -1700,7 +1700,7 @@ class DesktopSecurityAgent:
             unlock_code = str(payload.get("unlockCode") or "").strip()
             lock_reason = str(payload.get("lockReason") or "Security policy violation").strip()
             session_id = str(payload.get("sessionId") or self.policy.session_id or "")
-            employee_id = get_employee_identifier(self.auth) or str(payload.get("employeeId") or DEVICE_ID)
+            employee_id = str(payload.get("employeeId") or get_employee_identifier(self.auth) or DEVICE_ID)
             agent_state["unlock_code"] = unlock_code or None
             agent_state["lock_reason"] = lock_reason
             agent_state["is_locked"] = True
