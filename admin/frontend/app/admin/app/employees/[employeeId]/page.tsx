@@ -267,6 +267,10 @@ export default function EmployeeDetailPage() {
   const [summaryError, setSummaryError] = React.useState('')
   const [summaryNoSession, setSummaryNoSession] = React.useState(false)
   const [summaryLastUpdated, setSummaryLastUpdated] = React.useState<Date | null>(null)
+  const [summaryHistory, setSummaryHistory] = React.useState<any[]>([])
+  const [summaryHistoryOpen, setSummaryHistoryOpen] = React.useState(false)
+  const [summaryHistoryLoading, setSummaryHistoryLoading] = React.useState(false)
+  const [summaryHistoryError, setSummaryHistoryError] = React.useState('')
   const [modalOpen, setModalOpen] = React.useState(false)
   const [selectedEvidenceId, setSelectedEvidenceId] = React.useState('')
   const [evidenceById, setEvidenceById] = React.useState<Record<string, string>>({})
@@ -384,6 +388,22 @@ export default function EmployeeDetailPage() {
         return
       }
 
+      if (!employee) {
+        if (!loading) {
+          setSummaryLoading(false)
+        }
+        return
+      }
+
+      if (employee && employee.isActive !== true) {
+        setSessionSummary(null)
+        setSummaryNoSession(true)
+        setSummaryError('')
+        setSummaryLastUpdated(null)
+        setSummaryLoading(false)
+        return
+      }
+
       summaryInFlightRef.current = true
       if (!silent && !sessionSummary) {
         setSummaryLoading(true)
@@ -413,12 +433,18 @@ export default function EmployeeDetailPage() {
         setSummaryLoading(false)
       }
     },
-    [employeeId, hasEmployeeId, sessionSummary]
+    [employee, employeeId, hasEmployeeId, loading, sessionSummary]
   )
 
   React.useEffect(() => {
     void fetchSessionSummary(false)
   }, [fetchSessionSummary])
+
+  React.useEffect(() => {
+    setSummaryHistory([])
+    setSummaryHistoryOpen(false)
+    setSummaryHistoryError('')
+  }, [employeeId])
 
   React.useEffect(() => {
     if (!hasEmployeeId) return
@@ -427,6 +453,34 @@ export default function EmployeeDetailPage() {
     }, 5 * 60 * 1000)
     return () => clearInterval(id)
   }, [fetchSessionSummary, hasEmployeeId])
+
+  const fetchSummaryHistory = React.useCallback(
+    async (force = false) => {
+      if (!hasEmployeeId || (summaryHistoryLoading && !force)) {
+        return
+      }
+
+      setSummaryHistoryLoading(true)
+      setSummaryHistoryError('')
+      try {
+        const response = await adminApi.sessionSummaryHistory(employeeId, 6)
+        const items = Array.isArray(response?.summaries)
+          ? response.summaries.map((item) => normalizeSessionSummary(item)).filter(Boolean)
+          : []
+        setSummaryHistory(items)
+      } catch (err) {
+        setSummaryHistoryError(err instanceof Error ? err.message : 'Failed to load past session replays')
+      } finally {
+        setSummaryHistoryLoading(false)
+      }
+    },
+    [employeeId, hasEmployeeId, summaryHistoryLoading]
+  )
+
+  React.useEffect(() => {
+    if (!summaryHistoryOpen || summaryHistory.length > 0) return
+    void fetchSummaryHistory(false)
+  }, [fetchSummaryHistory, summaryHistory.length, summaryHistoryOpen])
 
   const chartData = React.useMemo(() => {
     const points = trackingData
@@ -1334,6 +1388,80 @@ export default function EmployeeDetailPage() {
               ) : (
                 <p className="text-sm text-[#555]">No summary available for this session</p>
               )}
+              <div className="mt-5 border-t border-white/10 pt-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !summaryHistoryOpen
+                    setSummaryHistoryOpen(next)
+                    if (next && summaryHistory.length === 0) {
+                      void fetchSummaryHistory(false)
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+                >
+                  {summaryHistoryOpen ? 'Hide Past Session Replays' : 'Show Past Session Replays'}
+                  {summaryHistoryOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+                <p className="mt-2 text-xs text-[#6b7280]">
+                  Each past session replay summarizes the full login-to-logout session using the stored tracking data for that session.
+                </p>
+
+                {summaryHistoryOpen ? (
+                  <div className="mt-4 space-y-3">
+                    {summaryHistoryLoading ? (
+                      <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4 text-sm text-[#d1d5db]">
+                        Loading past session replays...
+                      </div>
+                    ) : null}
+                    {summaryHistoryError ? (
+                      <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-200">
+                        {summaryHistoryError}
+                      </div>
+                    ) : null}
+                    {!summaryHistoryLoading && !summaryHistoryError && summaryHistory.length === 0 ? (
+                      <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4 text-sm text-[#9ca3af]">
+                        No past session replays are stored yet.
+                      </div>
+                    ) : null}
+                    {summaryHistory.map((item: any, index: number) => (
+                      <div
+                        key={`${item.sessionId || item.generatedAt || index}`}
+                        className="rounded-xl border border-white/10 bg-[#171726] p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-white">
+                              Session {item.sessionId || 'unknown'}
+                            </p>
+                            <p className="text-xs text-[#9ca3af]">
+                              {formatDateTime(item.sessionStartedAt)} - {formatDateTime(item.sessionEndedAt)}
+                            </p>
+                          </div>
+                          <span className={`rounded-full px-3 py-1 text-[11px] font-semibold uppercase ${riskBadgeClass[normalizeRisk(item.overallRisk || item.overallRiskAssessment || 'stable')]}`}>
+                            {String(item.overallRisk || item.overallRiskAssessment || 'stable')}
+                          </span>
+                        </div>
+                        <p className="mt-3 text-sm leading-6 text-[#d1d5db]">
+                          {item.summaryText}
+                        </p>
+                        {item.riskHighlights?.length ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {item.riskHighlights.map((highlight: string) => (
+                              <span
+                                key={`${item.sessionId}-${highlight}`}
+                                className="rounded-full border border-white/8 bg-[#1a1a2e] px-3 py-1 text-xs text-[#cbd5e1]"
+                              >
+                                {highlight}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </section>
           </>
         ) : null}

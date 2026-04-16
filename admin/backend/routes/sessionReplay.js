@@ -5,6 +5,7 @@ import { logger } from "../utils/logger.js";
 
 const router = express.Router();
 const sessionSummarizerService = new SessionSummarizerService();
+const ACTIVE_SESSION_STALE_MS = 10 * 60 * 1000;
 
 const normalizeSummaryShape = (raw) => {
   let parsed = raw;
@@ -69,6 +70,10 @@ const normalizeSummaryShape = (raw) => {
     groqFailed: Boolean(parsed?.groqFailed),
     noSession: Boolean(parsed?.noSession),
     message: parsed?.message || null,
+    sessionId: parsed?.sessionId || null,
+    sessionStartedAt: parsed?.sessionStartedAt || null,
+    sessionEndedAt: parsed?.sessionEndedAt || null,
+    generatedAt: parsed?.generatedAt || null,
   };
 };
 
@@ -90,6 +95,19 @@ const resolveActiveSession = async (employeeId) => {
   return currentSession;
 };
 
+const isSessionFresh = (session) => {
+  if (!session) return false;
+  const lastActivity =
+    session.lastHeartbeat ||
+    session.agentLastSeen ||
+    session.updatedAt ||
+    session.startTime ||
+    session.createdAt;
+  if (!lastActivity) return false;
+  const ageMs = Date.now() - new Date(lastActivity).getTime();
+  return Number.isFinite(ageMs) && ageMs < ACTIVE_SESSION_STALE_MS;
+};
+
 const handleSessionSummary = async (req, res) => {
   try {
     const { employeeId } = req.params;
@@ -102,7 +120,7 @@ const handleSessionSummary = async (req, res) => {
 
     const currentSession = await resolveActiveSession(employeeId);
 
-    if (!currentSession) {
+    if (!currentSession || !isSessionFresh(currentSession)) {
       return res.json({
         success: true,
         summaryText: null,
@@ -131,10 +149,10 @@ const handleSessionSummary = async (req, res) => {
       });
     }
 
-    const summary = await sessionSummarizerService.summarizeSession(
-      employeeId,
-      activeSessionId
-    );
+    const summary = await sessionSummarizerService.summarizeSession(employeeId, activeSessionId, {
+      sessionDoc: currentSession,
+      persist: false,
+    });
     const normalized = normalizeSummaryShape(summary);
 
     return res.json({
@@ -156,6 +174,32 @@ const handleSessionSummary = async (req, res) => {
     });
   }
 };
+
+router.get(
+  "/session-history/:employeeId",
+  adminAuthMiddleware,
+  async (req, res) => {
+    try {
+      const { employeeId } = req.params;
+      const limit = Math.min(Math.max(Number(req.query.limit || 5), 1), 20);
+      const history = await sessionSummarizerService.listHistoricalSummaries(employeeId, limit);
+      return res.json({
+        success: true,
+        summaries: history.map((summary) => normalizeSummaryShape(summary)),
+      });
+    } catch (error) {
+      logger.error("session_replay_history_failed", {
+        employeeId: req.params.employeeId,
+        error: error.message,
+      });
+      return res.status(500).json({
+        success: false,
+        error: "Failed to load session history",
+        details: error.message,
+      });
+    }
+  }
+);
 
 router.get(
   "/session-summary/:employeeId",

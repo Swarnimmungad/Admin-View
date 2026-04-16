@@ -393,6 +393,12 @@ export const adminApi = {
     )
   },
 
+  sessionSummaryHistory(employeeId: string, limit = 5) {
+    return adminRequest<{ success: boolean; summaries: any[] }>(
+      `/session-replay/session-history/${encodeURIComponent(employeeId)}?limit=${encodeURIComponent(String(limit))}`
+    )
+  },
+
   sendEmployeeAlert(employeeId: string, payload: { message: string; severity?: string }) {
     return adminRequest<{ success: boolean; message: string; alertId?: string }>(
       `/employee-actions/send-alert/${encodeURIComponent(employeeId)}`,
