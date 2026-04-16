@@ -21,6 +21,7 @@ import evidenceRoutes from "./routes/evidence.js";
 import metricsRoutes from "./routes/metrics.js";
 import auditRoutes from "./routes/audit.js";
 import sessionReplayRoutes from "./routes/sessionReplay.js";
+import guardModeRoutes from "./routes/guardMode.js";
 import aiAssistantRoutes from "./routes/aiAssistant.js";
 import employeeActionsRoutes from "./routes/employeeActions.js";
 import testRoutes from "./routes/test.js";
@@ -39,6 +40,7 @@ import ConfigService from "./services/ConfigService.js";
 import RetentionService from "./services/RetentionService.js";
 import SeedService from "./services/SeedService.js";
 import MonitoringJobs from "./services/MonitoringJobs.js";
+import GuardModeScheduler from "./services/guardModeScheduler.js";
 import { logger } from "./utils/logger.js";
 
 dotenv.config();
@@ -90,6 +92,7 @@ const corsOptions = {
 
 // Initialize Services
 const scheduler = new SchedulerService();
+const guardModeScheduler = new GuardModeScheduler();
 let dataSyncService = null;
 const kafkaIngestService = new KafkaIngestService();
 const configService = new ConfigService();
@@ -315,6 +318,7 @@ app.use("/api/metrics", metricsRoutes);
 app.use("/api/audit", auditRoutes);
 app.use("/api/admin/audit-trail", auditRoutes);
 app.use("/api/session-replay", sessionReplayRoutes);
+app.use("/api/guard-mode", guardModeRoutes);
 app.use("/api/ai-assistant", aiAssistantRoutes);
 app.use("/api/employee-actions", employeeActionsRoutes);
 app.use("/api/admin/actions", employeeActionsRoutes);
@@ -682,6 +686,7 @@ const connectToMongoDB = async (retries = 5) => {
     try {
       await initializeDataSync();
       await scheduler.initialize();
+      await guardModeScheduler.start();
     } catch (error) {
       logger.error("admin_services_init_failed", { error: error.message });
     }
@@ -716,6 +721,9 @@ const gracefulShutdown = async (signal) => {
     // Shutdown scheduler
     if (scheduler) {
       await scheduler.shutdown();
+    }
+    if (guardModeScheduler) {
+      await guardModeScheduler.stop();
     }
 
     // Close database connections

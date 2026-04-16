@@ -10,6 +10,8 @@ import ConfigService from "./ConfigService.js";
 import AuditService from "./AuditService.js";
 import AdminInngestWorkflowService from "./AdminInngestWorkflowService.js";
 import { inngest } from "../inngest/functions.js";
+import guardModeService from "./guardModeService.js";
+import { checkSustainedBreach } from "./guardModeMonitor.js";
 
 const BREACH_THRESHOLD = Number(process.env.BREACH_THRESHOLD || 0.7);
 const RISK_SCORE_COOLDOWN_MS = 30_000;
@@ -36,6 +38,7 @@ class KafkaIngestService {
     this.employeeDB = null;
     this.employeeModel = null;
     this.cooldowns = new Map();
+    this.guardModeCooldowns = new Map();
   }
 
   async ensureEmployeeModel() {
@@ -219,6 +222,31 @@ class KafkaIngestService {
           timestamp: timestamp || new Date().toISOString(),
         },
       });
+    }
+
+    try {
+      const guardConfig = await guardModeService.getConfig();
+      if (guardConfig?.isCurrentlyActive) {
+        const sustained = await checkSustainedBreach(String(employeeId), String(sessionId || ""));
+        if (sustained) {
+          const cooldownKey = `guard_breach_${employeeId}_${sessionId || "none"}`;
+          const lastSentAt = this.guardModeCooldowns.get(cooldownKey) || 0;
+          if (Date.now() - lastSentAt >= 60000) {
+            this.guardModeCooldowns.set(cooldownKey, Date.now());
+            await inngest.send({
+              name: "admin/guard-mode.sustained-breach",
+              data: {
+                employeeId: String(employeeId),
+                sessionId: String(sessionId || ""),
+                itsScore: its_score,
+                timestamp: timestamp || new Date().toISOString(),
+              },
+            });
+          }
+        }
+      }
+    } catch (error) {
+      console.error("[GuardMode] sustained breach check failed:", error.message);
     }
 
     const cooldownKey = `rsu_${employeeId}`;

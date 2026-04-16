@@ -23,6 +23,7 @@ import { adminApi } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
+import GuardModePanel from '@/components/GuardModePanel'
 import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 type ServiceStatus = {
@@ -355,6 +356,8 @@ export default function DashboardPage() {
             <StatCard key={card.label} {...card} />
           ))}
         </div>
+
+        <GuardModePanel />
 
         <GlassCard className="px-4 py-3">
           <div className="flex flex-wrap gap-6">

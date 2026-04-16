@@ -152,6 +152,30 @@ export const adminApi = {
     }>('/system/health')
   },
 
+  guardModeStatus() {
+    return adminRequest<{ success: boolean; config: any; recentEvents: any[] }>('/guard-mode/status')
+  },
+
+  saveGuardModeConfig(payload: {
+    officeHoursStart: string
+    officeHoursEnd: string
+    officeWorkDays: number[]
+    managerEmail: string
+    sustainedBreachDurationMs: number
+  }) {
+    return adminRequest<{ success: boolean; config: any }>('/guard-mode/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  toggleGuardMode(activate: boolean) {
+    return adminRequest<{ success: boolean; config: any }>('/guard-mode/manual-toggle', {
+      method: 'POST',
+      body: JSON.stringify({ activate }),
+    })
+  },
+
   chartData(timeRange = 'daily', limit = 30) {
     return adminRequest<{ success: boolean; data: Array<{ time: string; threatScore: number; alerts: number; sessions?: number }> }>(
       `/analytics/chart-data?timeRange=${encodeURIComponent(timeRange)}&limit=${limit}`

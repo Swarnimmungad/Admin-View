@@ -1038,6 +1038,35 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
       sessionStarted: session.startTime,
     });
 
+    try {
+      const guardModeStatusResponse = await fetch(
+        `${process.env.ADMIN_BACKEND_URL || "http://localhost:5001"}/api/guard-mode/status`,
+        {
+          headers: {
+            "X-Internal-Secret":
+              process.env.GUARD_MODE_INTERNAL_SECRET ||
+              process.env.AGENT_SECRET ||
+              "adminview-agent-2026",
+          },
+        },
+      );
+      const guardModeStatus = guardModeStatusResponse.ok
+        ? await guardModeStatusResponse.json()
+        : null;
+      if (guardModeStatus?.config?.isCurrentlyActive && global.workflowService) {
+        void global.workflowService.emit("admin/employee.session-started", {
+          employeeId: req.employee.employeeId,
+          employeeName: req.employee.name,
+          sessionId,
+          timestamp: new Date().toISOString(),
+          itsScore: 0,
+          geminiLabel: "PENDING",
+        });
+      }
+    } catch (guardModeError) {
+      console.warn("[GuardMode] session-start trigger skipped:", guardModeError.message);
+    }
+
 
     res.json({
       success: true,

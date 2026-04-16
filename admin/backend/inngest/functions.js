@@ -3,6 +3,7 @@ import axios from "axios";
 import mongoose from "mongoose";
 import { Inngest } from "inngest";
 import AuditService from "../services/AuditService.js";
+import createGuardModeWorkflows from "./guardModeWorkflows.js";
 
 const auditService = new AuditService();
 const AGENT_SECRET =
@@ -274,6 +275,7 @@ export const allFunctions = [
   shutdownPCWorkflow,
   emailAlertWorkflow,
   auditLogWorkflow,
+  ...createGuardModeWorkflows(inngest),
 ];
 
 export const registerInngestFunctions = async () => ({
