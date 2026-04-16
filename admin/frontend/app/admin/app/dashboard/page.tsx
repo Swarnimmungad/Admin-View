@@ -18,7 +18,18 @@ import {
   ReferenceLine,
   Cell,
 } from 'recharts'
-import { AlertTriangle, Activity, ShieldAlert, Users, FileText } from 'lucide-react'
+import {
+  AlertTriangle,
+  Activity,
+  ShieldAlert,
+  Users,
+  FileText,
+  Lock,
+  Unlock,
+  Power,
+  BellRing,
+  Shield,
+} from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
@@ -62,6 +73,75 @@ function timeAgo(date?: string) {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
   return `${Math.floor(seconds / 86400)}d ago`
+}
+
+function formatFeedActor(item: any) {
+  const actor = String(item?.triggeredBy || item?.actorId || 'system').trim()
+  if (!actor) return 'System'
+  if (/^[a-f0-9]{24}$/i.test(actor)) return 'Admin Console'
+  if (actor === 'system') return 'System'
+  return actor
+}
+
+function formatFeedTarget(item: any) {
+  const target = String(item?.employeeId || item?.resourceId || 'platform').trim()
+  if (!target) return 'platform'
+  return target
+}
+
+function describeFeedItem(item: any) {
+  const action = String(item?.type || item?.action || 'activity').toLowerCase()
+  const actor = formatFeedActor(item)
+  const target = formatFeedTarget(item)
+
+  if (action.includes('unlock')) return `${actor} unlocked ${target}`
+  if (action.includes('lock')) return `${actor} locked ${target}`
+  if (action.includes('shutdown')) return `${actor} initiated shutdown for ${target}`
+  if (action.includes('alert')) return `${actor} sent an alert for ${target}`
+  if (action.includes('threat')) return `Threat workflow triggered for ${target}`
+  return `${actor} updated ${target}`
+}
+
+function feedAccent(action: string) {
+  const key = String(action || '').toLowerCase()
+  if (key.includes('lock') || key.includes('threat')) {
+    return {
+      icon: Lock,
+      ring: 'from-red-500/30 via-red-500/10 to-transparent',
+      iconWrap: 'bg-red-500/15 text-red-300 border-red-500/20',
+      border: 'border-red-500/10 hover:border-red-400/20',
+    }
+  }
+  if (key.includes('unlock')) {
+    return {
+      icon: Unlock,
+      ring: 'from-emerald-500/25 via-emerald-500/10 to-transparent',
+      iconWrap: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/20',
+      border: 'border-emerald-500/10 hover:border-emerald-400/20',
+    }
+  }
+  if (key.includes('shutdown')) {
+    return {
+      icon: Power,
+      ring: 'from-amber-500/25 via-amber-500/10 to-transparent',
+      iconWrap: 'bg-amber-500/15 text-amber-200 border-amber-500/20',
+      border: 'border-amber-500/10 hover:border-amber-400/20',
+    }
+  }
+  if (key.includes('alert')) {
+    return {
+      icon: BellRing,
+      ring: 'from-blue-500/25 via-blue-500/10 to-transparent',
+      iconWrap: 'bg-blue-500/15 text-blue-200 border-blue-500/20',
+      border: 'border-blue-500/10 hover:border-blue-400/20',
+    }
+  }
+  return {
+    icon: Shield,
+    ring: 'from-white/10 via-white/5 to-transparent',
+    iconWrap: 'bg-white/10 text-white/70 border-white/10',
+    border: 'border-white/10 hover:border-white/15',
+  }
 }
 
 function ActionBadge({ type }: { type: string }) {
@@ -359,20 +439,6 @@ export default function DashboardPage() {
 
         <GuardModePanel />
 
-        <GlassCard className="px-4 py-3">
-          <div className="flex flex-wrap gap-6">
-            {services.map((service) => (
-              <div key={service.name} className="flex items-center gap-2">
-                <div className={`h-2 w-2 rounded-full ${service.online ? 'bg-green-400 animate-pulse' : 'bg-red-400'}`} />
-                <span className="text-xs text-white/60">{service.name}</span>
-                <span className={`text-xs ${service.online ? 'text-green-400' : 'text-red-400'}`}>
-                  {service.online ? 'Online' : 'Offline'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </GlassCard>
-
         {loading ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, idx) => (
@@ -456,15 +522,39 @@ export default function DashboardPage() {
               </span>
             </div>
             <div className="space-y-2">
-              {auditItems.map((item) => (
-                <div key={item._id} className="flex items-center gap-3 rounded-lg bg-white/[0.03] px-4 py-3 transition-colors hover:bg-white/[0.05]">
-                  <ActionBadge type={item.type || item.action || 'activity'} />
-                  <span className="flex-1 text-sm text-white/80">
-                    {String(item.triggeredBy || item.actorId || 'system')} ? {String(item.employeeId || item.resourceId || 'platform')}
-                  </span>
-                  <span className="text-xs text-white/40">{timeAgo(item.timestamp || item.at || item.createdAt)}</span>
-                </div>
-              ))}
+              {auditItems.map((item) => {
+                const action = String(item.type || item.action || 'activity')
+                const accent = feedAccent(action)
+                const Icon = accent.icon
+
+                return (
+                  <div
+                    key={item._id}
+                    className={`group relative overflow-hidden rounded-2xl border bg-[linear-gradient(135deg,rgba(255,255,255,0.045),rgba(255,255,255,0.02))] px-4 py-4 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[linear-gradient(135deg,rgba(255,255,255,0.06),rgba(255,255,255,0.025))] ${accent.border}`}
+                  >
+                    <div className={`pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r ${accent.ring}`} />
+                    <div className="relative flex items-center gap-4">
+                      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${accent.iconWrap}`}>
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ActionBadge type={action} />
+                          <span className="text-xs uppercase tracking-[0.16em] text-white/30">
+                            {timeAgo(item.timestamp || item.at || item.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-sm font-medium text-white/90">
+                          {describeFeedItem(item)}
+                        </p>
+                        <p className="mt-1 text-xs text-white/40">
+                          Actor: {formatFeedActor(item)} · Target: {formatFeedTarget(item)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
               {!auditItems.length ? (
                 <p className="py-8 text-center text-sm text-white/30">
                   No activity yet — start monitoring employees

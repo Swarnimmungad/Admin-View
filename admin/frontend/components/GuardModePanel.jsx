@@ -26,7 +26,7 @@ function formatClock(value) {
 
 function formatEventTime(value) {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return 'Â—'
   return date.toLocaleString()
 }
 
@@ -37,9 +37,6 @@ export default function GuardModePanel() {
   const [saving, setSaving] = React.useState(false)
   const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [error, setError] = React.useState('')
-  const [statusMessage, setStatusMessage] = React.useState('')
-  const [showAutoToast, setShowAutoToast] = React.useState(false)
-  const previousActiveRef = React.useRef(null)
   const [form, setForm] = React.useState({
     officeHoursStart: '09:00',
     officeHoursEnd: '19:00',
@@ -66,11 +63,6 @@ export default function GuardModePanel() {
     const nextConfig = response?.config || null
     const nextEvents = Array.isArray(response?.recentEvents) ? response.recentEvents : []
 
-    if (previousActiveRef.current === false && nextConfig?.isCurrentlyActive === true) {
-      setShowAutoToast(true)
-      window.setTimeout(() => setShowAutoToast(false), 4000)
-    }
-    previousActiveRef.current = Boolean(nextConfig?.isCurrentlyActive)
 
     applyPayload({ ...nextConfig, recentEvents: nextEvents })
   }, [applyPayload])
@@ -102,11 +94,9 @@ export default function GuardModePanel() {
   const handleToggle = async (checked) => {
     setSaving(true)
     setError('')
-    setStatusMessage('')
     try {
       const response = await adminApi.toggleGuardMode(Boolean(checked))
       applyPayload({ ...(response?.config || {}), recentEvents: events })
-      setStatusMessage(`AI Guard Mode ${checked ? 'enabled' : 'disabled'} successfully.`)
       await loadGuardMode()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to toggle AI Guard Mode')
@@ -118,7 +108,6 @@ export default function GuardModePanel() {
   const handleSave = async () => {
     setSaving(true)
     setError('')
-    setStatusMessage('')
     try {
       const response = await adminApi.saveGuardModeConfig({
         officeHoursStart: form.officeHoursStart,
@@ -128,7 +117,6 @@ export default function GuardModePanel() {
         sustainedBreachDurationMs: Math.max(90, Math.min(120, Number(form.sustainedBreachDurationSec || 90))) * 1000,
       })
       applyPayload({ ...(response?.config || {}), recentEvents: events })
-      setStatusMessage('AI Guard Mode settings saved.')
       await loadGuardMode()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save AI Guard Mode settings')
@@ -171,13 +159,7 @@ export default function GuardModePanel() {
         </div>
       </div>
 
-      {showAutoToast ? (
-        <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-          ??? AI Guard Mode automatically activated
-        </div>
-      ) : null}
       {error ? <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div> : null}
-      {statusMessage ? <div className="mt-4 rounded-lg border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-sm text-blue-200">{statusMessage}</div> : null}
 
       <div className="mt-6 border-t border-white/10 pt-5">
         <button

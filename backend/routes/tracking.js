@@ -13,6 +13,7 @@ import { evaluateDlpRules } from "../services/dlpRuleEngine.js";
 import FullTrackingParameters from "../models/FullTrackingParameters.js";
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
+import ConsentService from "../services/ConsentService.js";
 import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
 import { securityLog } from "../utils/securityLogger.js";
 import { KafkaProducer } from "../services/KafkaIngestService.js";
@@ -25,6 +26,7 @@ const { validateTrackingData, validateFileUpload } = validation;
 const { employeeAuth, rateLimiters } = employee;
 const router = Router();
 const STRESS_ALERT_THRESHOLD = Number(process.env.MOOD_STRESS_ALERT_THRESHOLD || 0.8);
+const consentService = new ConsentService();
 
 const updateEmployeePresence = async (employeeDoc, updates = {}) => {
   const now = new Date();
@@ -1039,6 +1041,15 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
     });
 
     try {
+      const consent = await consentService.getConsent({
+        orgId: req.employee?.orgId || "default",
+        userId: req.employee?.employeeId,
+        deviceId:
+          req.header("X-Device-Id") ||
+          req.body?.deviceId ||
+          req.employee?.deviceId,
+      });
+      const aiAnalysisAllowed = consentService.hasAiAnalysisConsent(consent);
       const guardModeStatusResponse = await fetch(
         `${process.env.ADMIN_BACKEND_URL || "http://localhost:5001"}/api/guard-mode/status`,
         {
@@ -1053,7 +1064,11 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
       const guardModeStatus = guardModeStatusResponse.ok
         ? await guardModeStatusResponse.json()
         : null;
-      if (guardModeStatus?.config?.isCurrentlyActive && global.workflowService) {
+      if (
+        aiAnalysisAllowed &&
+        guardModeStatus?.config?.isCurrentlyActive &&
+        global.workflowService
+      ) {
         void global.workflowService.emit("admin/employee.session-started", {
           employeeId: req.employee.employeeId,
           employeeName: req.employee.name,
@@ -1092,6 +1107,21 @@ router.post("/session/start", employeeAuth, consentGuard, async (req, res) => {
 });
 
 router.post("/mood", employeeAuth, async (req, res) => {
+  const deviceId =
+    req.header("X-Device-Id") || req.body?.deviceId || req.employee?.deviceId;
+  const consent = await consentService.getConsent({
+    orgId: req.employee?.orgId || "default",
+    userId: req.employee?.employeeId,
+    deviceId,
+  });
+  if (!consentService.hasAiAnalysisConsent(consent)) {
+    return res.status(202).json({
+      success: true,
+      skipped: true,
+      reason: "AI analysis requires both screen-share and camera consent.",
+    });
+  }
+
   res.status(200).json({ success: true });
 
   setImmediate(async () => {

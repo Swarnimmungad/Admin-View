@@ -103,8 +103,9 @@ const enqueueFrame = async (req, res) => {
     userId: req.employee?.employeeId,
     deviceId,
   });
-  const screenshotsAllowed = Boolean(consent?.scopes?.screenshots);
-  const webcamAllowed = Boolean(consent?.scopes?.webcam);
+  const screenshotsAllowed = consentService.hasScreenConsent(consent);
+  const webcamAllowed = consentService.hasWebcamConsent(consent);
+  const aiAnalysisAllowed = consentService.hasAiAnalysisConsent(consent);
   const scopeAllowed =
     normalizedCaptureType === "webcam" ? webcamAllowed : screenshotsAllowed;
   if (!consent?.consentEnabled || !scopeAllowed) {
@@ -139,6 +140,7 @@ const enqueueFrame = async (req, res) => {
         req.body?.sessionId ||
         `${req.employee?.employeeId || "employee"}:${req.body?.deviceId || "device"}`;
       const recentContext = await getWorkflowContext(employeeId, sessionId);
+      if (!aiAnalysisAllowed) return;
       const analysis = await analyzeScreenFrame(
         employeeId,
         sessionId,

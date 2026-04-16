@@ -47,7 +47,11 @@ router.get("/status", employeeAuth, async (req, res) => {
 
 router.post("/enable", employeeAuth, async (req, res) => {
   try {
-    const { deviceId, scopes, policyVersion } = req.body;
+    const {
+      deviceId = req.header("X-Device-Id") || req.employee?.deviceId,
+      scopes,
+      policyVersion,
+    } = req.body || {};
     if (!deviceId) {
       return res.status(400).json({
         success: false,
@@ -93,7 +97,7 @@ router.post("/enable", employeeAuth, async (req, res) => {
 
 router.post("/disable", employeeAuth, async (req, res) => {
   try {
-    const { deviceId } = req.body;
+    const { deviceId = req.header("X-Device-Id") || req.employee?.deviceId } = req.body || {};
     if (!deviceId) {
       return res.status(400).json({
         success: false,
@@ -142,7 +146,10 @@ router.post("/disable", employeeAuth, async (req, res) => {
 
 router.post("/update", employeeAuth, async (req, res) => {
   try {
-    const { deviceId, scopes } = req.body;
+    const {
+      deviceId = req.header("X-Device-Id") || req.employee?.deviceId,
+      scopes,
+    } = req.body || {};
     if (!deviceId) {
       return res.status(400).json({
         success: false,

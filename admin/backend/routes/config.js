@@ -13,7 +13,7 @@ const auditService = new AuditService();
 router.get(
   "/",
   adminAuth,
-  requirePermission("CONFIG_MANAGE"),
+  requirePermission(["CONFIG_MANAGE", "MONITORING_VIEW"]),
   async (req, res) => {
     try {
       const resolved = await configService.getResolved({
@@ -31,7 +31,7 @@ router.get(
 router.put(
   "/",
   adminAuth,
-  requirePermission("CONFIG_MANAGE"),
+  requirePermission(["CONFIG_MANAGE", "MONITORING_VIEW"]),
   async (req, res) => {
     try {
       const { scope = "global", scopeId = "global", config } = req.body;

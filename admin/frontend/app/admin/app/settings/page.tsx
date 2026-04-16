@@ -154,8 +154,9 @@ export default function SettingsPage() {
           </GlassCard>
         ) : null}
         {error && !loading ? (
-          <GlassCard className="border-amber-500/30 bg-amber-500/10 p-6 text-sm text-amber-300">
-            Configuration loading... If this persists, check admin backend connection.
+          <GlassCard className="border-red-500/30 bg-red-500/10 p-6 text-sm text-red-200">
+            <p className="font-semibold text-red-300">Could not load system configuration.</p>
+            <p className="mt-2 text-red-200/80">{error}</p>
           </GlassCard>
         ) : null}
 

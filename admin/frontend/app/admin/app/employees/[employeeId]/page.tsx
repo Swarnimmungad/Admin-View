@@ -1113,7 +1113,7 @@ export default function EmployeeDetailPage() {
                   <p className={`mt-2 text-[1.6rem] font-bold ${scoreValueClass(Number(latestTracking?.itsScore?.value || latestScore || 0))}`}>
                     {Math.round(Number(latestTracking?.itsScore?.value || latestScore || 0) * 100)}%
                   </p>
-                  <p className="mt-1 text-[0.75rem] text-[#666]">? stable</p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">stable</p>
                 </div>
                 <div className={metricCardClass}>
                   <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Typing</p>
@@ -1427,34 +1427,62 @@ export default function EmployeeDetailPage() {
                     {summaryHistory.map((item: any, index: number) => (
                       <div
                         key={`${item.sessionId || item.generatedAt || index}`}
-                        className="rounded-xl border border-white/10 bg-[#171726] p-4"
+                        className="group relative overflow-hidden rounded-2xl border border-white/10 bg-[linear-gradient(135deg,rgba(255,255,255,0.04),rgba(255,255,255,0.015))] p-5 shadow-[0_18px_45px_rgba(0,0,0,0.18)] transition-all duration-200 hover:-translate-y-0.5 hover:border-white/15 hover:shadow-[0_22px_55px_rgba(0,0,0,0.28)]"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <p className="text-sm font-semibold text-white">
+                        <div className="pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-transparent opacity-80" />
+                        <div className="relative flex flex-wrap items-start justify-between gap-4">
+                          <div className="space-y-2">
+                            <p className="text-base font-semibold tracking-[0.01em] text-white">
                               Session {item.sessionId || 'unknown'}
                             </p>
-                            <p className="text-xs text-[#9ca3af]">
-                              {formatDateTime(item.sessionStartedAt)} - {formatDateTime(item.sessionEndedAt)}
-                            </p>
-                          </div>
-                          <span className={`rounded-full px-3 py-1 text-[11px] font-semibold uppercase ${riskBadgeClass[normalizeRisk(item.overallRisk || item.overallRiskAssessment || 'stable')]}`}>
-                            {String(item.overallRisk || item.overallRiskAssessment || 'stable')}
-                          </span>
-                        </div>
-                        <p className="mt-3 text-sm leading-6 text-[#d1d5db]">
-                          {item.summaryText}
-                        </p>
-                        {item.riskHighlights?.length ? (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {item.riskHighlights.map((highlight: string) => (
-                              <span
-                                key={`${item.sessionId}-${highlight}`}
-                                className="rounded-full border border-white/8 bg-[#1a1a2e] px-3 py-1 text-xs text-[#cbd5e1]"
-                              >
-                                {highlight}
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#94a3b8]">
+                              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 uppercase tracking-[0.16em] text-white/45">
+                                Replay Window
                               </span>
-                            ))}
+                              <span>{formatDateTime(item.sessionStartedAt)}</span>
+                              <span className="text-white/20">→</span>
+                              <span>{formatDateTime(item.sessionEndedAt)}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
+                                Stored Replay
+                              </span>
+                              {item.generatedAt ? (
+                                <span className="text-[11px] uppercase tracking-[0.16em] text-white/35">
+                                  Generated {formatDateTime(item.generatedAt)}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="flex items-start">
+                            <span className={`rounded-full px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] shadow-inner ${riskBadgeClass[normalizeRisk(item.overallRisk || item.overallRiskAssessment || 'stable')]}`}>
+                              {String(item.overallRisk || item.overallRiskAssessment || 'stable')}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="relative mt-5 rounded-2xl border border-white/8 bg-[#11111b]/70 p-4">
+                          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/35">
+                            Session Summary
+                          </p>
+                          <p className="text-sm leading-7 text-[#d7deea]">
+                            {item.summaryText}
+                          </p>
+                        </div>
+                        {item.riskHighlights?.length ? (
+                          <div className="relative mt-4">
+                            <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/35">
+                              Key Highlights
+                            </p>
+                            <div className="flex flex-wrap gap-2.5">
+                              {item.riskHighlights.map((highlight: string) => (
+                                <span
+                                  key={`${item.sessionId}-${highlight}`}
+                                  className="rounded-full border border-white/8 bg-[#1a1a2e] px-3.5 py-1.5 text-xs text-[#cbd5e1] shadow-[0_0_0_1px_rgba(255,255,255,0.02)]"
+                                >
+                                  {highlight}
+                                </span>
+                              ))}
+                            </div>
                           </div>
                         ) : null}
                       </div>

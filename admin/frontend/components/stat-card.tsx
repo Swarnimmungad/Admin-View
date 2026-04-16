@@ -24,16 +24,9 @@ export function StatCard({
   value,
   subtext,
   icon,
-  trend,
   accent = 'blue',
   className,
 }: StatCardProps) {
-  const trendClass =
-    trend === 'up' ? 'trend-up' : trend === 'down' ? 'trend-down' : 'trend-stable'
-
-  const trendLabel =
-    trend === 'up' ? '? Increasing' : trend === 'down' ? '? Decreasing' : '? Stable'
-
   return (
     <GlassCard hover className={cn('metric-card', accentStyles[accent], className)}>
       <div className="flex items-start justify-between gap-4">
@@ -44,8 +37,6 @@ export function StatCard({
         </div>
         {icon && <div className="mt-1 text-white/70">{icon}</div>}
       </div>
-
-      {trend && <div className={cn('mt-2 font-semibold', trendClass)}>{trendLabel}</div>}
     </GlassCard>
   )
 }

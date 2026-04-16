@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/app-shell'
 import { GlassCard } from '@/components/glass-card'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ function getEmployeeScore(employee: any) {
 }
 
 export default function DepartmentsPage() {
+  const navigate = useNavigate()
   const [searchQuery, setSearchQuery] = useState('')
   const [departments, setDepartments] = useState<Array<any>>([])
   const [selectedDepartment, setSelectedDepartment] = useState<any | null>(null)
@@ -212,9 +214,14 @@ export default function DepartmentsPage() {
                     return (
                       <div
                         key={employee.employeeId}
-                        className={`grid grid-cols-[1.5fr_1fr_1fr] items-center px-4 py-3 text-sm ${
+                        className={`grid grid-cols-[1.5fr_1fr_1fr] items-center px-4 py-3 text-sm cursor-pointer transition-colors hover:bg-white/[0.06] ${
                           index % 2 === 0 ? 'bg-[#161622]' : 'bg-[#12121a]'
                         }`}
+                        onClick={() => {
+                          if (!employee?.employeeId) return
+                          setSelectedDepartment(null)
+                          navigate(`/admin/app/employees/${encodeURIComponent(employee.employeeId)}`)
+                        }}
                       >
                         <div>
                           <p className="font-medium text-white">{employee.name || 'Unknown Employee'}</p>

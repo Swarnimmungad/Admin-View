@@ -49,6 +49,7 @@ class SessionSummarizerService {
     this.WorkflowEvent = this.getWorkflowEventModel();
     this.ItsScoreHistory = this.getItsScoreHistoryModel();
     this.Event = this.getEventModel();
+    this.Consent = this.getConsentModel();
     this.SessionReplaySummary = this.getSessionReplaySummaryModel();
   }
 
@@ -117,6 +118,32 @@ class SessionSummarizerService {
 
     const schema = new mongoose.Schema({}, { collection: "events", strict: false });
     return connection.model("EventReplay", schema);
+  }
+
+  getConsentModel() {
+    const connection = this.getEmployeeConnection();
+    if (connection.models.ConsentReplay) {
+      return connection.models.ConsentReplay;
+    }
+
+    const schema = new mongoose.Schema(
+      {
+        orgId: String,
+        userId: String,
+        deviceId: String,
+        consentEnabled: Boolean,
+        scopes: {
+          screenshots: Boolean,
+          webcam: Boolean,
+        },
+        enabledAt: Date,
+        disabledAt: Date,
+        lastUpdatedAt: Date,
+      },
+      { collection: "consents", strict: false },
+    );
+
+    return connection.model("ConsentReplay", schema);
   }
 
   getSessionReplaySummaryModel() {
@@ -195,6 +222,41 @@ class SessionSummarizerService {
       moodSignals: sessionData.moodSignals?.length || 0,
       trackingData: sessionData.trackingData?.length || 0,
     };
+  }
+
+  async hasAiConsentForSession(employeeId, sessionDoc = null) {
+    await this.dataSyncService.setupEmployeeDBConnection();
+    this.Consent = this.getConsentModel();
+
+    const consentDocs = await this.Consent.find({
+      userId: employeeId,
+      consentEnabled: true,
+      "scopes.screenshots": true,
+      "scopes.webcam": true,
+    })
+      .sort({ enabledAt: -1, lastUpdatedAt: -1, updatedAt: -1 })
+      .lean();
+
+    if (!consentDocs.length) {
+      return false;
+    }
+
+    const { start, end } = this.buildSessionRangeFilter(sessionDoc);
+    if (!start && !end) {
+      return true;
+    }
+
+    return consentDocs.some((consent) => {
+      const enabledAt = this.normalizeDate(consent?.enabledAt || consent?.lastUpdatedAt || consent?.createdAt);
+      const disabledAt = this.normalizeDate(consent?.disabledAt);
+      if (start && enabledAt && enabledAt > (end || start)) {
+        return false;
+      }
+      if (start && disabledAt && disabledAt < start) {
+        return false;
+      }
+      return true;
+    });
   }
 
   normalizeSummaryRecord(summary, sessionDoc = null) {
@@ -631,6 +693,24 @@ class SessionSummarizerService {
     };
   }
 
+  buildConsentRequiredSummary(employeeId, sessionId, sessionDoc = null) {
+    return this.normalizeSummaryRecord(
+      {
+        employeeId,
+        sessionId,
+        summaryText:
+          "AI summary is unavailable because screen-share and camera consent were not both active for this session.",
+        riskHighlights: [],
+        timelineEvents: [],
+        overallRiskAssessment: "AI summary blocked until consent requirements are satisfied.",
+        recommendedAction: "clear",
+        generatedAt: new Date(),
+        generatedBy: "consent_gate",
+      },
+      sessionDoc,
+    );
+  }
+
   async summarizeSession(employeeId, sessionId, options = {}) {
     try {
       if (Date.now() < groqSummaryBackoffUntil) {
@@ -638,6 +718,20 @@ class SessionSummarizerService {
       }
 
       const sessionData = await this.loadSessionData(employeeId, sessionId, options.sessionDoc);
+      const consentSatisfied = await this.hasAiConsentForSession(
+        employeeId,
+        sessionData.sessionDoc || options.sessionDoc || null,
+      );
+      if (!consentSatisfied) {
+        const result = this.buildConsentRequiredSummary(
+          employeeId,
+          sessionId,
+          sessionData.sessionDoc || options.sessionDoc || null,
+        );
+        return options.persist
+          ? this.persistSessionSummary(employeeId, sessionId, result, sessionData.sessionDoc, sessionData)
+          : result;
+      }
       const { workflowEvents, itsHistory, trackingData } = sessionData;
       if (
         workflowEvents.length === 0 &&
