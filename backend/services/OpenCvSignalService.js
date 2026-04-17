@@ -10,6 +10,26 @@ class OpenCvSignalService {
     this.attentionWindow = new Map();
   }
 
+  buildPhoneSignal({
+    confidence = 0,
+    candidateCount = 0,
+    detectionSource = "heuristic",
+    rectangularity = 0,
+    screenGlow = 0,
+  } = {}) {
+    const boundedConfidence = Number(clamp01(confidence).toFixed(3));
+    return {
+      phoneDetected: boundedConfidence >= 0.7,
+      confidence: boundedConfidence,
+      candidateCount: Math.max(0, Number(candidateCount) || 0),
+      detectionSource,
+      signalBreakdown: {
+        rectangularity: Number(clamp01(rectangularity).toFixed(3)),
+        screenGlow: Number(clamp01(screenGlow).toFixed(3)),
+      },
+    };
+  }
+
   async ensure() {
     if (this.checked) return;
     this.checked = true;
@@ -204,14 +224,25 @@ class OpenCvSignalService {
       riskBoost: personCount > 1 || faceCount > 1 ? 0.2 : 0,
     };
 
+    const portraitBias =
+      frameType === "webcam" ? clamp01(1 - Math.abs(aspect - 0.55)) : 0;
+    const screenGlow =
+      frameType === "webcam"
+        ? clamp01((Math.abs(meanB - meanR) / 90 + brightness / 255) / 2)
+        : 0;
     const phoneConfidence =
       frameType === "webcam"
-        ? Number(clamp01((Math.abs(meanB - meanR) / 110 + contrast * 0.4) / 1.4).toFixed(3))
+        ? clamp01(
+            portraitBias * 0.35 + screenGlow * 0.35 + contrast * 0.3
+          )
         : 0;
-    const phoneSignal = {
-      phoneDetected: phoneConfidence > 0.7,
+    const phoneSignal = this.buildPhoneSignal({
       confidence: phoneConfidence,
-    };
+      candidateCount: phoneConfidence >= 0.52 ? 1 : 0,
+      detectionSource: "heuristic",
+      rectangularity: portraitBias,
+      screenGlow,
+    });
 
     const headDownScore =
       frameType === "webcam"
@@ -321,11 +352,57 @@ class OpenCvSignalService {
         riskBoost: personCount > 1 || faceCount > 1 ? 0.22 : 0,
       };
 
-      const phoneConfidence = Number(clamp01(tableLikeDensity * 0.6 + edgeDensity).toFixed(3));
-      phoneSignal = {
-        phoneDetected: phoneConfidence > 0.72,
+      const contours = edges.findContours(
+        cv.RETR_EXTERNAL,
+        cv.CHAIN_APPROX_SIMPLE
+      );
+      let bestRectangularity = 0;
+      let candidateCount = 0;
+      let screenGlow = 0;
+
+      for (const contour of contours) {
+        const area = contour.area || 0;
+        if (area < 350 || area > mat.rows * mat.cols * 0.2) continue;
+        const rect = contour.boundingRect();
+        const width = rect.width || 1;
+        const height = rect.height || 1;
+        const aspectRatio = height / Math.max(width, 1);
+        const fillRatio = area / Math.max(width * height, 1);
+        const portraitScore = clamp01(1 - Math.abs(aspectRatio - 1.9) / 1.4);
+        const fillScore = clamp01((fillRatio - 0.35) / 0.45);
+        const rectangularity = clamp01(portraitScore * 0.65 + fillScore * 0.35);
+        if (rectangularity < 0.45) continue;
+
+        candidateCount += 1;
+        bestRectangularity = Math.max(bestRectangularity, rectangularity);
+
+        try {
+          const region = mat.getRegion(
+            new cv.Rect(rect.x, rect.y, rect.width, rect.height)
+          );
+          const regionMean = region.mean();
+          const localGlow = clamp01(
+            ((regionMean.w || 0) + (regionMean.z || 0) - (regionMean.x || 0)) / 255
+          );
+          screenGlow = Math.max(screenGlow, localGlow);
+        } catch {
+          // ignore candidate region failures
+        }
+      }
+
+      const phoneConfidence = clamp01(
+        bestRectangularity * 0.45 +
+          screenGlow * 0.3 +
+          tableLikeDensity * 0.15 +
+          edgeDensity * 0.1
+      );
+      phoneSignal = this.buildPhoneSignal({
         confidence: phoneConfidence,
-      };
+        candidateCount,
+        detectionSource: "opencv4nodejs",
+        rectangularity: bestRectangularity,
+        screenGlow,
+      });
 
       const headDownScore = Number(clamp01(edgeDensity * 1.4).toFixed(3));
       const lookingAwayScore = Number(clamp01(tableLikeDensity * 1.2).toFixed(3));

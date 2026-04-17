@@ -5,6 +5,7 @@ const runSchema = new Schema(
     orgId: { type: String, required: true },
     userId: { type: String, required: true },
     deviceId: { type: String, required: true },
+    sessionId: { type: String, default: null, index: true },
     eventId: { type: String, required: true },
     triggerType: { type: String, required: true },
     frameType: {
@@ -34,5 +35,6 @@ const runSchema = new Schema(
 
 runSchema.index({ startedAt: 1 });
 runSchema.index({ eventId: 1 });
+runSchema.index({ userId: 1, sessionId: 1, frameType: 1, startedAt: -1 });
 
 export default model("ScreenshotProcessingRun", runSchema);

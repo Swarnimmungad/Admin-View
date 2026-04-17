@@ -33,6 +33,8 @@ test("OpenCvSignalService returns privacy-safe module outputs", async () => {
   assert.equal(typeof result?.screenIntelligence?.category, "string");
   assert.equal(typeof result?.shoulderSurfing?.personCount, "number");
   assert.equal(typeof result?.phoneSignal?.phoneDetected, "boolean");
+  assert.equal(typeof result?.phoneSignal?.confidence, "number");
+  assert.equal(typeof result?.phoneSignal?.candidateCount, "number");
   assert.equal(typeof result?.attentionProxy?.headDownScore, "number");
   assert.equal(result?.screenIntelligence?.redactionApplied, true);
   assert.equal(result?.faceEmbedding, undefined);

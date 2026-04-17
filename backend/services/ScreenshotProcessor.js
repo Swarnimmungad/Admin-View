@@ -5,7 +5,13 @@ import sharp from "sharp";
 import ScreenshotProcessingRun from "../models/ScreenshotProcessingRun.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
+import AdminNotification from "../models/AdminNotification.js";
 import OpenCvSignalService from "./OpenCvSignalService.js";
+
+const PHONE_DETECTION_MIN_CONFIDENCE = 0.7;
+const PHONE_DETECTION_WINDOW_MS = 3 * 60 * 1000;
+const PHONE_DETECTION_MIN_OCCURRENCES = 3;
+const PHONE_DETECTION_ALERT_COOLDOWN_MS = 2 * 60 * 1000;
 
 const safeUnlink = (p) => {
   try {
@@ -45,6 +51,69 @@ class ScreenshotProcessor {
     if (!fs.existsSync(this.redactedDir)) {
       fs.mkdirSync(this.redactedDir, { recursive: true });
     }
+  }
+
+  async maybeCreateRepeatedPhoneAlert(run, cvSignals) {
+    if (!run?.userId || !run?.sessionId) return;
+    if ((run.frameType || "screen") !== "webcam") return;
+
+    const phoneSignal = cvSignals?.phoneSignal;
+    const phoneDetected =
+      Boolean(cvSignals?.phoneLikeObject) || Boolean(phoneSignal?.phoneDetected);
+    const confidence = Number(
+      phoneSignal?.confidence ?? cvSignals?.confidence?.phoneLikeObject ?? 0
+    );
+
+    if (!phoneDetected || confidence < PHONE_DETECTION_MIN_CONFIDENCE) return;
+
+    const windowStart = new Date(Date.now() - PHONE_DETECTION_WINDOW_MS);
+    const recentDetections = await ScreenshotProcessingRun.find({
+      userId: run.userId,
+      sessionId: run.sessionId,
+      frameType: "webcam",
+      startedAt: { $gte: windowStart },
+      "cvSignals.phoneSignal.phoneDetected": true,
+      "cvSignals.phoneSignal.confidence": { $gte: PHONE_DETECTION_MIN_CONFIDENCE },
+    })
+      .sort({ startedAt: -1 })
+      .limit(10)
+      .lean();
+
+    if (recentDetections.length < PHONE_DETECTION_MIN_OCCURRENCES) return;
+
+    const cooldownStart = new Date(Date.now() - PHONE_DETECTION_ALERT_COOLDOWN_MS);
+    const existingAlert = await AdminNotification.findOne({
+      type: "screen_risk",
+      employeeId: run.userId,
+      createdAt: { $gte: cooldownStart },
+      "data.code": "REPEATED_PHONE_DETECTION",
+      "data.sessionId": run.sessionId,
+    }).lean();
+
+    if (existingAlert) return;
+
+    const peakConfidence = recentDetections.reduce((max, item) => {
+      const current = Number(item?.cvSignals?.phoneSignal?.confidence || 0);
+      return Math.max(max, current);
+    }, confidence);
+
+    await AdminNotification.create({
+      type: "screen_risk",
+      employeeId: run.userId,
+      priority: peakConfidence >= 0.9 ? "high" : "medium",
+      data: {
+        code: "REPEATED_PHONE_DETECTION",
+        title: "Repeated phone detection during active session",
+        summary: `Phone-like object detected ${recentDetections.length} times in the current session window.`,
+        employeeId: run.userId,
+        sessionId: run.sessionId,
+        occurrenceCount: recentDetections.length,
+        peakConfidence: Number(peakConfidence.toFixed(3)),
+        latestConfidence: Number(confidence.toFixed(3)),
+        detectionSource: phoneSignal?.detectionSource || cvSignals?.source || "unknown",
+        timestamp: new Date().toISOString(),
+      },
+    });
   }
 
   async process(runId) {
@@ -189,6 +258,7 @@ class ScreenshotProcessor {
       run.keywords = keywordHits;
       run.cvSignals = cvSignals || undefined;
       await run.save();
+      await this.maybeCreateRepeatedPhoneAlert(run, cvSignals);
     } catch (error) {
       const rawDeletedAt = safeUnlink(run.rawUploadPath);
       run.status = "error";

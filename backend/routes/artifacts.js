@@ -117,6 +117,7 @@ const enqueueFrame = async (req, res) => {
     orgId: req.employee?.orgId || "default",
     userId: req.employee?.employeeId,
     deviceId,
+    sessionId,
     eventId,
     triggerType: normalizedTrigger,
     frameType: normalizedCaptureType,
