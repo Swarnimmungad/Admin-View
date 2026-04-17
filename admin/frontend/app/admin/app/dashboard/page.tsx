@@ -76,7 +76,7 @@ function timeAgo(date?: string) {
 }
 
 function formatFeedActor(item: any) {
-  const actor = String(item?.triggeredBy || item?.actorId || 'system').trim()
+  const actor = String(item?.triggeredBy || item?.actorId || item?.payload?.triggeredBy || 'system').trim()
   if (!actor) return 'System'
   if (/^[a-f0-9]{24}$/i.test(actor)) return 'Admin Console'
   if (actor === 'system') return 'System'
@@ -84,7 +84,7 @@ function formatFeedActor(item: any) {
 }
 
 function formatFeedTarget(item: any) {
-  const target = String(item?.employeeId || item?.resourceId || 'platform').trim()
+  const target = String(item?.employeeId || item?.payload?.employeeId || item?.resourceId || 'platform').trim()
   if (!target) return 'platform'
   return target
 }
@@ -93,7 +93,15 @@ function describeFeedItem(item: any) {
   const action = String(item?.type || item?.action || 'activity').toLowerCase()
   const actor = formatFeedActor(item)
   const target = formatFeedTarget(item)
+  const code = String(item?.payload?.code || item?.data?.code || '').toUpperCase()
+  const occurrenceCount = Number(item?.payload?.occurrenceCount || item?.data?.occurrenceCount || 0)
+  const peakConfidence = Number(item?.payload?.peakConfidence || item?.data?.peakConfidence || 0)
 
+  if (code === 'REPEATED_PHONE_DETECTION' || action.includes('phone_detection_repeated')) {
+    const countText = occurrenceCount > 0 ? `${occurrenceCount} times` : 'repeatedly'
+    const confidenceText = peakConfidence > 0 ? ` (${Math.round(peakConfidence * 100)}% peak confidence)` : ''
+    return `Phone-like object detected ${countText} for ${target}${confidenceText}`
+  }
   if (action.includes('unlock')) return `${actor} unlocked ${target}`
   if (action.includes('lock')) return `${actor} locked ${target}`
   if (action.includes('shutdown')) return `${actor} initiated shutdown for ${target}`
@@ -104,6 +112,14 @@ function describeFeedItem(item: any) {
 
 function feedAccent(action: string) {
   const key = String(action || '').toLowerCase()
+  if (key.includes('phone_detection_repeated') || key.includes('phone')) {
+    return {
+      icon: BellRing,
+      ring: 'from-fuchsia-500/30 via-fuchsia-500/12 to-transparent',
+      iconWrap: 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/20',
+      border: 'border-fuchsia-500/10 hover:border-fuchsia-400/20',
+    }
+  }
   if (key.includes('lock') || key.includes('threat')) {
     return {
       icon: Lock,
@@ -146,7 +162,9 @@ function feedAccent(action: string) {
 
 function ActionBadge({ type }: { type: string }) {
   const key = String(type || '').toLowerCase()
-  const style = key === 'threat_detected'
+  const style = key === 'phone_detection_repeated'
+    ? 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30'
+    : key === 'threat_detected'
     ? 'bg-red-500/20 text-red-400 border-red-500/30'
     : key === 'workspace_access_granted'
       ? 'bg-green-500/20 text-green-400 border-green-500/30'
@@ -160,7 +178,7 @@ function ActionBadge({ type }: { type: string }) {
 
   return (
     <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${style}`}>
-      {key.replace(/_/g, ' ') || 'activity'}
+      {key === 'phone_detection_repeated' ? 'phone detection alert' : key.replace(/_/g, ' ') || 'activity'}
     </span>
   )
 }
