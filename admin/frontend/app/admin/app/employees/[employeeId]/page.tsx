@@ -1276,10 +1276,57 @@ export default function EmployeeDetailPage() {
                           {safeSignals ? (
                             <div className="mt-3 rounded-md border border-white/10 bg-[#12121f] p-3 text-[11px] text-[#9ca3af]">
                               <p className="text-xs font-semibold text-white">Safe Signals</p>
-                              <p className="mt-1">
-                                Phone-like object:{' '}
-                                {(safeSignals.phoneLikeObject || safeSignals?.phoneSignal?.phoneDetected) ? 'Yes' : 'No'}
-                              </p>
+                              {(() => {
+                                const phoneConfidence = Math.round(
+                                  Number(
+                                    safeSignals?.phoneSignal?.confidence ??
+                                      safeSignals?.confidence?.phoneLikeObject ??
+                                      0
+                                  ) * 100
+                                )
+                                const phoneDetected =
+                                  Boolean(safeSignals.phoneLikeObject) ||
+                                  Boolean(safeSignals?.phoneSignal?.phoneDetected)
+                                const detectionSource =
+                                  safeSignals?.phoneSignal?.detectionSource ||
+                                  safeSignals?.source ||
+                                  'privacy-safe detector'
+                                const candidateCount = Number(
+                                  safeSignals?.phoneSignal?.candidateCount || 0
+                                )
+                                return (
+                                  <div className="mt-2 space-y-2">
+                                    <div className="flex items-center justify-between gap-3">
+                                      <p>
+                                        Phone-like object: {phoneDetected ? 'Yes' : 'No'}
+                                      </p>
+                                      <span
+                                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${
+                                          phoneDetected
+                                            ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
+                                            : 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                                        }`}
+                                      >
+                                        {phoneConfidence}% confidence
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 overflow-hidden rounded-full bg-white/8">
+                                      <div
+                                        className={`h-full rounded-full transition-all ${
+                                          phoneConfidence >= 70
+                                            ? 'bg-gradient-to-r from-amber-400 to-red-400'
+                                            : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                                        }`}
+                                        style={{ width: `${Math.max(6, phoneConfidence)}%` }}
+                                      />
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] uppercase tracking-[0.14em] text-white/35">
+                                      <span>Source: {String(detectionSource).replace(/_/g, ' ')}</span>
+                                      <span>Candidates: {candidateCount}</span>
+                                    </div>
+                                  </div>
+                                )
+                              })()}
                               <p>
                                 Multiple persons:{' '}
                                 {(safeSignals.multiplePersonsNearScreen || (safeSignals?.shoulderSurfing?.personCount || 0) > 1)
