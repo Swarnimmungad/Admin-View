@@ -6,6 +6,7 @@ import ScreenshotProcessingRun from "../models/ScreenshotProcessingRun.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
 import AdminNotification from "../models/AdminNotification.js";
+import AuditLog from "../models/AuditLog.js";
 import OpenCvSignalService from "./OpenCvSignalService.js";
 
 const PHONE_DETECTION_MIN_CONFIDENCE = 0.7;
@@ -113,6 +114,28 @@ class ScreenshotProcessor {
         detectionSource: phoneSignal?.detectionSource || cvSignals?.source || "unknown",
         timestamp: new Date().toISOString(),
       },
+    });
+
+    await AuditLog.create({
+      type: "phone_detection_repeated",
+      action: "phone_detection_repeated",
+      actorId: "system",
+      actorRole: "system",
+      resourceType: "employee_session",
+      resourceId: run.sessionId,
+      reason: "Repeated phone-like object detected during active webcam monitoring.",
+      payload: {
+        employeeId: run.userId,
+        sessionId: run.sessionId,
+        occurrenceCount: recentDetections.length,
+        peakConfidence: Number(peakConfidence.toFixed(3)),
+        latestConfidence: Number(confidence.toFixed(3)),
+        detectionSource: phoneSignal?.detectionSource || cvSignals?.source || "unknown",
+        code: "REPEATED_PHONE_DETECTION",
+      },
+      prevHash: "",
+      hash: `phone_detection_repeated_${run.userId}_${run.sessionId}_${Date.now()}`,
+      at: new Date(),
     });
   }
 
