@@ -25,6 +25,39 @@ export const DEFAULT_VISIBLE_PARAMETERS = [
   { key: "recentFileEvents", label: "Recent File Events", group: "file", unit: "" },
 ];
 
+const PARAMETER_ALIASES = {
+  activeTime: "activeMs",
+  idleTime: "idleMs",
+  blurEvents: "blurCount",
+  focusEvents: "focusCount",
+  fileUploads: "fileUploadCount",
+  uploads: "fileUploadCount",
+  clipboardRisk: "clipboardMetadata",
+  recentFiles: "recentFileEvents",
+  recentFileActivity: "recentFileEvents",
+};
+
+const DEFAULT_BY_KEY = new Map(
+  DEFAULT_VISIBLE_PARAMETERS.map((item) => [item.key, item])
+);
+
+const normalizeParameterKey = (key) => {
+  const raw = String(key || "").trim();
+  return PARAMETER_ALIASES[raw] || raw;
+};
+
+const normalizeParameter = (item = {}) => {
+  const key = normalizeParameterKey(item.key);
+  const defaults = DEFAULT_BY_KEY.get(key);
+  return {
+    key,
+    label: item.label || defaults?.label || key,
+    group: item.group || defaults?.group || "behavior",
+    unit: item.unit || defaults?.unit || "",
+    enabled: item.enabled !== false,
+  };
+};
+
 export async function getVisibleParameters(employeeId, role) {
   const query = {
     enabled: true,
@@ -35,22 +68,22 @@ export async function getVisibleParameters(employeeId, role) {
     .lean();
 
   if (!found.length) {
-    return DEFAULT_VISIBLE_PARAMETERS.map((p) => ({ ...p, enabled: true }));
+    return DEFAULT_VISIBLE_PARAMETERS.map((p) =>
+      normalizeParameter({ ...p, enabled: true })
+    );
   }
 
   const uniqueByKey = new Map();
   for (const item of found) {
     if (!item?.key) continue;
-    if (!uniqueByKey.has(item.key)) uniqueByKey.set(item.key, item);
+    const normalized = normalizeParameter(item);
+    if (!normalized.key) continue;
+    if (!uniqueByKey.has(normalized.key)) {
+      uniqueByKey.set(normalized.key, normalized);
+    }
   }
 
-  return Array.from(uniqueByKey.values()).map((p) => ({
-    key: p.key,
-    label: p.label || p.key,
-    group: p.group || "behavior",
-    unit: p.unit || "",
-    enabled: p.enabled !== false,
-  }));
+  return Array.from(uniqueByKey.values()).map((p) => normalizeParameter(p));
 }
 
 export async function getVisibleParameterKeys(employeeId, role) {
