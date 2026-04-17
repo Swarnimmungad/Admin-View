@@ -3,6 +3,8 @@ import { Kafka, logLevel } from "kafkajs";
 import Event from "../models/Event.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import ITSScore from "../models/ITSScore.js";
+import SystemAlert from "../models/SystemAlerts.js";
+import AdminUser from "../models/AdminUser.js";
 import ScoringService from "./ScoringService.js";
 import CaseService from "./CaseService.js";
 import EvidenceStorageService from "./EvidenceStorageService.js";
@@ -39,6 +41,122 @@ class KafkaIngestService {
     this.employeeModel = null;
     this.cooldowns = new Map();
     this.guardModeCooldowns = new Map();
+  }
+
+  async resolveAlertRecipient() {
+    const admin = await AdminUser.findOne({
+      email: { $exists: true, $ne: null },
+      status: "active",
+    })
+      .sort({ createdAt: 1 })
+      .select("email")
+      .lean();
+    return admin?.email || "";
+  }
+
+  async sendSensitiveFileEmail({
+    recipient,
+    employee,
+    sessionId,
+    fileName,
+    operation,
+    matchedKeyword,
+    suspiciousReasons = [],
+  }) {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey || !recipient) return false;
+
+    const verb = operation === "closed" ? "closed" : "opened";
+    const reasonText =
+      suspiciousReasons.length > 0
+        ? suspiciousReasons.map((item) => String(item).replace(/_/g, " ")).join(", ")
+        : "sensitive file monitoring rule";
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from:
+          process.env.RESEND_FROM_EMAIL || "AdminView <onboarding@resend.dev>",
+        to: [recipient],
+        subject: `[Admin View] Sensitive file ${verb} — ${employee?.name || employee?.employeeId || "Employee"}`,
+        html: `
+          <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
+              <h2 style="margin-bottom: 12px;">Sensitive file ${verb}</h2>
+              <p><strong>Employee:</strong> ${employee?.name || employee?.employeeId || "Unknown"} (${employee?.employeeId || "unknown"})</p>
+              <p><strong>Session:</strong> ${sessionId || "unknown"}</p>
+              <p><strong>File:</strong> ${fileName || "unknown"}</p>
+              <p><strong>Matched rule:</strong> ${matchedKeyword || "manual sensitive watchlist"}</p>
+              <p><strong>Reason:</strong> ${reasonText}</p>
+            </body>
+          </html>
+        `,
+      }),
+    });
+    return response.ok;
+  }
+
+  async handleFileActivityEvent({ employee, payload, eventType, sessionId }) {
+    const fileName = payload?.file_name || payload?.fileName || "unknown";
+    const operation = payload?.operation || eventType.replace("file_", "");
+    const sensitiveMatch = Boolean(payload?.sensitive_match);
+    const suspiciousActivity = Boolean(payload?.suspicious_activity);
+    const matchedKeyword = payload?.matched_keyword || "";
+    const suspiciousReasons = Array.isArray(payload?.suspicious_reasons)
+      ? payload.suspicious_reasons
+      : [];
+
+    if (suspiciousActivity && operation !== "closed") {
+      await SystemAlert.create({
+        alertId: `file-${employee?.employeeId || "unknown"}-${sessionId || "none"}-${payload?.path_hash || fileName}-${operation}-${Date.now()}`,
+        severity: sensitiveMatch ? "high" : "medium",
+        category: "suspicious-activity",
+        employeeId: employee?.employeeId || "unknown",
+        workspaceId: employee?.workspaceId || undefined,
+        employeeName: employee?.name || employee?.employeeId || "Unknown Employee",
+        department: employee?.department || "",
+        sessionId: sessionId || "",
+        title: sensitiveMatch
+          ? "Sensitive file activity detected"
+          : "Suspicious file activity detected",
+        description: `${employee?.name || employee?.employeeId || "Employee"} ${operation} ${fileName}`,
+        triggerData: {
+          confidence: sensitiveMatch ? 0.9 : 0.65,
+          riskFactors: suspiciousReasons,
+        },
+        detectedAt: new Date(),
+        source: "desktop-agent",
+      }).catch(() => null);
+    }
+
+    if (!sensitiveMatch || !["opened", "closed"].includes(operation)) {
+      return;
+    }
+
+    const cfg = await this.configService.getResolved({
+      orgId: employee?.orgId || "default",
+      groupId: employee?.department || null,
+      userId: employee?.employeeId || null,
+    });
+    const shouldEmail =
+      operation === "opened"
+        ? cfg?.file_monitoring?.email_on_sensitive_open !== false
+        : cfg?.file_monitoring?.email_on_sensitive_close !== false;
+    if (!shouldEmail) return;
+
+    const recipient = await this.resolveAlertRecipient();
+    await this.sendSensitiveFileEmail({
+      recipient,
+      employee,
+      sessionId,
+      fileName,
+      operation,
+      matchedKeyword,
+      suspiciousReasons,
+    });
   }
 
   async ensureEmployeeModel() {
@@ -341,6 +459,13 @@ class KafkaIngestService {
     }
 
     if (payload?.type === "agent_telemetry" && Array.isArray(payload?.events)) {
+      const EmployeeModel = await this.ensureEmployeeModel();
+      const employee = await EmployeeModel.findOne({
+        employeeId: payload.employeeId || "unknown",
+      })
+        .select("employeeId name workspaceId department orgId")
+        .lean();
+
       for (const eventItem of payload.events) {
         const processName =
           eventItem?.payload?.process_name ||
@@ -370,13 +495,26 @@ class KafkaIngestService {
             name: processName,
           },
           file_action: {
-            op: eventItem?.payload?.file?.action || eventItem?.payload?.action || "",
+            op: eventItem?.payload?.operation || eventItem?.payload?.file?.action || eventItem?.payload?.action || "",
+            name: eventItem?.payload?.file_name || eventItem?.payload?.file?.name || "",
             ext:
+              eventItem?.payload?.file_extension ||
               eventItem?.payload?.file?.extension ||
               eventItem?.payload?.filetype ||
               "",
+            directory_class:
+              eventItem?.payload?.directory_class ||
+              eventItem?.payload?.file?.directory_class ||
+              "",
+            size_bucket:
+              eventItem?.payload?.size_bucket ||
+              eventItem?.payload?.file?.size_bucket ||
+              "",
             path_hash:
               eventItem?.payload?.file?.path_hash || eventItem?.payload?.path_hash || "",
+            sensitive_match: Boolean(eventItem?.payload?.sensitive_match),
+            matched_keyword: eventItem?.payload?.matched_keyword || "",
+            suspicious_activity: Boolean(eventItem?.payload?.suspicious_activity),
           },
           rule_signals: [
             ...(isTerminal
@@ -400,8 +538,37 @@ class KafkaIngestService {
                   },
                 ]
               : []),
+            ...((Boolean(eventItem?.payload?.sensitive_match) || Boolean(eventItem?.payload?.suspicious_activity))
+              ? [
+                  {
+                    code: eventItem?.payload?.sensitive_match
+                      ? "SENSITIVE_FILE_ACTIVITY"
+                      : "SUSPICIOUS_FILE_ACTIVITY",
+                    severity: eventItem?.payload?.sensitive_match ? "high" : "medium",
+                    details: {
+                      fileName: eventItem?.payload?.file_name || "",
+                      operation: eventItem?.payload?.operation || "",
+                      matchedKeyword: eventItem?.payload?.matched_keyword || "",
+                      suspiciousReasons: eventItem?.payload?.suspicious_reasons || [],
+                    },
+                  },
+                ]
+              : []),
           ],
         });
+
+        if (
+          ["file_opened", "file_closed", "file_modified"].includes(
+            String(eventItem?.eventType || "")
+          )
+        ) {
+          await this.handleFileActivityEvent({
+            employee,
+            payload: eventItem?.payload || {},
+            eventType: String(eventItem?.eventType || ""),
+            sessionId: payload.sessionId || "",
+          });
+        }
       }
     }
   }

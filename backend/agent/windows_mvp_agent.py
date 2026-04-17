@@ -1150,27 +1150,48 @@ class TelemetryClient:
             if not self.auth.login_if_needed():
                 self._spool(events)
                 return
+            agent_resp = requests.post(
+                f"{API_BASE}/agent/telemetry",
+                headers=self.headers(),
+                data=json.dumps(
+                    {
+                        "sessionId": session_id,
+                        "deviceId": self.auth.get_device_id(),
+                        "agentIp": get_local_ip(),
+                        "agentPort": CONTROL_PORT,
+                        "events": events,
+                        "capabilities": capability_payload,
+                        "aggregates": aggregates,
+                    }
+                ),
+                timeout=8,
+            )
+            if agent_resp.status_code in (401, 403):
+                self.auth.invalidate()
+                self._spool(events)
+                return
+            if agent_resp.status_code >= 300:
+                self._spool(events)
+                return
+
             print(
                 f"[Agent] Sending behavioral data - "
                 f"terminal={metrics['terminal_open_flag']} "
                 f"clipboard={metrics['clipboard_copy_count']}"
             )
-            resp = requests.post(
+            tracking_resp = requests.post(
                 f"{API_BASE}/tracking/submit",
                 headers=self.headers(),
                 data=json.dumps(payload),
                 timeout=8,
             )
-            if resp.status_code in (401, 403):
+            if tracking_resp.status_code in (401, 403):
                 self.auth.invalidate()
-                self._spool(events)
                 return
-            if resp.status_code >= 300:
-                self._spool(events)
-                return
+
             response_data = {}
             try:
-                response_data = resp.json()
+                response_data = tracking_resp.json()
             except Exception:
                 response_data = {}
             print(f"[Agent] Data queued - eventId={response_data.get('eventId')}")
@@ -1229,6 +1250,7 @@ class PolicyEngine:
         self.camera_allowed = False
         self.screen_allowed = False
         self.session_active = False
+        self.file_monitoring_policy: Dict[str, Any] = {}
         self.last_policy_state = "LOCKED"
         self.last_policy_fetch_ts = ""
         self.last_policy_fetch_error = ""
@@ -1265,6 +1287,7 @@ class PolicyEngine:
             scopes = data.get("scopes") or {}
             self.camera_allowed = bool(scopes.get("webcam", data.get("require_camera", False)))
             self.screen_allowed = bool(scopes.get("screenshots", True))
+            self.file_monitoring_policy = data.get("file_monitoring") or {}
             self.session_id = data.get("sessionId") or self.session_id
 
             if self.session_active and self.consent_active and self.monitoring_active:
@@ -1492,6 +1515,154 @@ class ProtectedDirectoryWatcher:
                 )
 
 
+class FileActivityMonitor:
+    def __init__(self, telemetry: TelemetryClient) -> None:
+        self.telemetry = telemetry
+        self.enabled = False
+        self.poll_interval_sec = 5
+        self.watched_paths: List[Path] = []
+        self.sensitive_keywords: List[str] = []
+        self.suspicious_extensions: set[str] = set()
+        self._last_poll_ts = 0.0
+        self._open_handles: Dict[str, Dict[str, Any]] = {}
+
+    def configure(self, policy: Optional[Dict[str, Any]] = None, enabled: bool = False) -> None:
+        policy = policy or {}
+        self.enabled = bool(enabled) and psutil is not None
+        self.poll_interval_sec = max(2, int(policy.get("poll_interval_sec") or 5))
+        self.sensitive_keywords = [
+            str(keyword).strip().lower()
+            for keyword in (policy.get("sensitive_keywords") or [])
+            if str(keyword).strip()
+        ]
+        self.suspicious_extensions = {
+            str(ext).strip().lower()
+            for ext in (policy.get("suspicious_extensions") or [])
+            if str(ext).strip()
+        }
+        self.watched_paths = []
+        for raw_path in policy.get("watched_paths") or []:
+            expanded = os.path.expandvars(str(raw_path).strip())
+            if not expanded:
+                continue
+            self.watched_paths.append(Path(expanded))
+        if not self.enabled:
+            self._open_handles = {}
+
+    def poll(self) -> None:
+        if not self.enabled or psutil is None:
+            return
+        now = time.time()
+        if now - self._last_poll_ts < self.poll_interval_sec:
+            return
+        self._last_poll_ts = now
+
+        current_handles: Dict[str, Dict[str, Any]] = {}
+        for process in psutil.process_iter(["pid", "name"]):
+            try:
+                process_name = str(process.info.get("name") or "unknown").strip() or "unknown"
+                for file_info in process.open_files() or []:
+                    metadata = self._build_metadata(file_info.path, process_name)
+                    if not metadata:
+                        continue
+                    key = f"{process.info.get('pid')}:{str(file_info.path).lower()}"
+                    previous = self._open_handles.get(key)
+                    current_handles[key] = metadata
+                    if previous is None:
+                        self._emit("file_opened", metadata)
+                    elif previous.get("mtime") != metadata.get("mtime") or previous.get("size_bytes") != metadata.get("size_bytes"):
+                        self._emit("file_modified", metadata)
+            except Exception:
+                continue
+
+        for key, previous in self._open_handles.items():
+            if key not in current_handles:
+                self._emit("file_closed", previous)
+
+        self._open_handles = current_handles
+
+    def _build_metadata(self, raw_path: str, process_name: str) -> Optional[Dict[str, Any]]:
+        if not raw_path:
+            return None
+        file_path = Path(raw_path)
+        normalized = str(file_path).lower()
+        if self.watched_paths:
+            matches_root = False
+            for root in self.watched_paths:
+                try:
+                    if normalized.startswith(str(root).lower()):
+                        matches_root = True
+                        break
+                except Exception:
+                    continue
+            if not matches_root:
+                return None
+
+        file_name = file_path.name or "unknown"
+        extension = (file_path.suffix or "unknown").lower()
+        lower_name = file_name.lower()
+        matched_keyword = next((keyword for keyword in self.sensitive_keywords if keyword in lower_name), "")
+        sensitive_match = bool(matched_keyword)
+        suspicious_extension = extension in self.suspicious_extensions
+        directory_class = self._directory_class(normalized)
+        try:
+            stat = file_path.stat()
+            size_bytes = int(stat.st_size)
+            mtime = int(stat.st_mtime)
+        except Exception:
+            size_bytes = 0
+            mtime = 0
+
+        reasons = []
+        if sensitive_match:
+            reasons.append("sensitive_keyword")
+        if suspicious_extension:
+            reasons.append("suspicious_extension")
+        if directory_class in {"desktop", "downloads"}:
+            reasons.append("high_visibility_directory")
+
+        suspicious_activity = bool(sensitive_match or suspicious_extension)
+        return {
+            "file_name": file_name,
+            "file_extension": extension,
+            "path_hash": hashlib.sha256(str(file_path).encode("utf-8", errors="ignore")).hexdigest(),
+            "directory_class": directory_class,
+            "process_name": process_name,
+            "sensitive_match": sensitive_match,
+            "matched_keyword": matched_keyword,
+            "suspicious_activity": suspicious_activity,
+            "suspicious_reasons": reasons,
+            "size_bucket": EncryptionEngine._size_bucket(size_bytes),
+            "size_bytes": size_bytes,
+            "mtime": mtime,
+            "risk_level": "high" if sensitive_match else "medium" if suspicious_extension else "low",
+        }
+
+    def _emit(self, event_type: str, metadata: Dict[str, Any]) -> None:
+        self.telemetry.enqueue(
+            TelemetryEvent(
+                event_type,
+                {
+                    "operation": event_type.replace("file_", ""),
+                    **metadata,
+                },
+            )
+        )
+
+    @staticmethod
+    def _directory_class(path_value: str) -> str:
+        normalized = path_value.replace("/", "\\").lower()
+        if "\\desktop\\" in normalized:
+            return "desktop"
+        if "\\downloads\\" in normalized:
+            return "downloads"
+        if "\\documents\\" in normalized:
+            return "documents"
+        if normalized.startswith("\\\\"):
+            return "network"
+        return "workspace"
+
+
 class CameraRiskMonitor:
     def __init__(self, telemetry: TelemetryClient) -> None:
         self.telemetry = telemetry
@@ -1654,6 +1825,7 @@ class DesktopSecurityAgent:
         self.policy = PolicyEngine(self.encryption, self.telemetry, self.auth)
         self.proc_monitor = ProcessMonitor(self.telemetry)
         self.watcher = ProtectedDirectoryWatcher(self.encryption, self.telemetry)
+        self.file_monitor = FileActivityMonitor(self.telemetry)
         self.camera = CameraRiskMonitor(self.telemetry)
         self.running = False
         self.capture_active = self.auth.has_valid_token()
@@ -1765,6 +1937,7 @@ class DesktopSecurityAgent:
         next_process_heartbeat = 0.0
         next_agent_heartbeat = 0.0
         next_camera_poll = 0.0
+        next_file_monitor_poll = 0.0
 
         while self.running:
             now = time.time()
@@ -1783,6 +1956,14 @@ class DesktopSecurityAgent:
                     self.camera.start()
                 else:
                     self.camera.stop()
+                self.file_monitor.configure(
+                    self.policy.file_monitoring_policy,
+                    enabled=(
+                        self.policy.consent_active
+                        and self.policy.monitoring_active
+                        and self.policy.session_active
+                    ),
+                )
                 next_monitoring_poll = now + MONITORING_POLL_SEC
 
             if now >= next_encrypt_scan:
@@ -1809,6 +1990,10 @@ class DesktopSecurityAgent:
                 ):
                     self.camera.poll()
                 next_camera_poll = now + max(0.3, 1.0 / max(0.5, CAMERA_FPS))
+
+            if now >= next_file_monitor_poll:
+                self.file_monitor.poll()
+                next_file_monitor_poll = now + 1
 
             self.telemetry.flush(
                 self.policy.session_id,

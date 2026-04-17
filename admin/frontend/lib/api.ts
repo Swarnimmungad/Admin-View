@@ -369,12 +369,19 @@ export const adminApi = {
     return adminRequest<{
       success: boolean
       events: Array<any>
+      fileActivity?: {
+        current?: Array<any>
+        timeline?: Array<any>
+        alerts?: Array<any>
+      }
       summary: {
         total: number
         encryptedFiles: number
         blockedAttempts: number
         terminalEvents: number
         usbEvents: number
+        fileEvents?: number
+        sensitiveFileEvents?: number
         policyState: string
         lastUnlockTimestamp?: string | null
       }

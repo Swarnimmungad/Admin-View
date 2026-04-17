@@ -19,6 +19,9 @@ export default function SettingsPage() {
   const [error, setError] = useState('')
   const [rawConfig, setRawConfig] = useState<any>(null)
   const [ocrKeywordsText, setOcrKeywordsText] = useState('')
+  const [watchedPathsText, setWatchedPathsText] = useState('')
+  const [sensitiveKeywordsText, setSensitiveKeywordsText] = useState('')
+  const [suspiciousExtensionsText, setSuspiciousExtensionsText] = useState('')
   const [retentionDays, setRetentionDays] = useState(30)
   const [settings, setSettings] = useState({
     eventTriggered: true,
@@ -30,6 +33,10 @@ export default function SettingsPage() {
     dedupeWindow: 24,
     reasonRequired: true,
     twoStepConfirm: true,
+    fileMonitoringEnabled: true,
+    filePollInterval: 5,
+    emailOnSensitiveOpen: true,
+    emailOnSensitiveClose: true,
   })
 
   React.useEffect(() => {
@@ -50,8 +57,15 @@ export default function SettingsPage() {
           dedupeWindow: cfg?.alerts?.dedupe_window_minutes ?? 60,
           reasonRequired: cfg?.admin_actions?.require_reason_for_access ?? true,
           twoStepConfirm: cfg?.admin_actions?.lock_device_requires_2step ?? true,
+          fileMonitoringEnabled: cfg?.file_monitoring?.enabled !== false,
+          filePollInterval: cfg?.file_monitoring?.poll_interval_sec ?? 5,
+          emailOnSensitiveOpen: cfg?.file_monitoring?.email_on_sensitive_open !== false,
+          emailOnSensitiveClose: cfg?.file_monitoring?.email_on_sensitive_close !== false,
         })
         setOcrKeywordsText((cfg?.evidence?.ocr_triggers || []).join('\n'))
+        setWatchedPathsText((cfg?.file_monitoring?.watched_paths || []).join('\n'))
+        setSensitiveKeywordsText((cfg?.file_monitoring?.sensitive_keywords || []).join('\n'))
+        setSuspiciousExtensionsText((cfg?.file_monitoring?.suspicious_extensions || []).join('\n'))
         setRetentionDays(cfg?.privacy?.retention_days_thumbnails ?? 30)
       })
       .catch((err) => {
@@ -110,6 +124,16 @@ export default function SettingsPage() {
         privacy: {
           ...(rawConfig?.privacy || {}),
           retention_days_thumbnails: retentionDays,
+        },
+        file_monitoring: {
+          ...(rawConfig?.file_monitoring || {}),
+          enabled: settings.fileMonitoringEnabled,
+          poll_interval_sec: settings.filePollInterval,
+          watched_paths: watchedPathsText.split('\n').map((item) => item.trim()).filter(Boolean),
+          sensitive_keywords: sensitiveKeywordsText.split('\n').map((item) => item.trim()).filter(Boolean),
+          suspicious_extensions: suspiciousExtensionsText.split('\n').map((item) => item.trim()).filter(Boolean),
+          email_on_sensitive_open: settings.emailOnSensitiveOpen,
+          email_on_sensitive_close: settings.emailOnSensitiveClose,
         },
       }
 
@@ -173,6 +197,9 @@ export default function SettingsPage() {
             </TabsTrigger>
             <TabsTrigger value="admin" className={tabClass}>
               Admin Actions
+            </TabsTrigger>
+            <TabsTrigger value="files" className={tabClass}>
+              File Monitoring
             </TabsTrigger>
           </TabsList>
 
@@ -442,6 +469,144 @@ export default function SettingsPage() {
                         })
                       }
                     />
+                  </div>
+                </div>
+              </div>
+            </GlassCard>
+          </TabsContent>
+
+          <TabsContent value="files" className="mt-6 space-y-6">
+            <GlassCard className="border-white/10 bg-[#12121f] p-8">
+              <h2 className="mb-8 text-2xl font-bold text-foreground">
+                Desktop File Monitoring
+              </h2>
+              <div className="space-y-8">
+                <div className="border-b border-border/40 pb-8">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h3 className="text-lg font-semibold text-foreground">
+                        Enable Desktop File Metadata Tracking
+                      </h3>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Monitor active file usage from the desktop agent and replace the older browser-only file tracking.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={settings.fileMonitoringEnabled}
+                      onCheckedChange={(checked) =>
+                        setSettings({
+                          ...settings,
+                          fileMonitoringEnabled: checked,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="border-b border-border/40 pb-8">
+                  <label className="block">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
+                      Watched Paths
+                    </p>
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      One Windows path per line. The agent will watch only these folders for active file handles.
+                    </p>
+                    <textarea
+                      className="h-28 w-full rounded-lg border border-white/10 bg-[#1e1e32] p-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#1a9e6e] focus:outline-none"
+                      value={watchedPathsText}
+                      onChange={(e) => setWatchedPathsText(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <label className="block">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
+                      Sensitive File Keywords
+                    </p>
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      One keyword per line. Admin View sends an email when a filename containing one of these is opened or closed.
+                    </p>
+                    <textarea
+                      className="h-40 w-full rounded-lg border border-white/10 bg-[#1e1e32] p-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#1a9e6e] focus:outline-none"
+                      value={sensitiveKeywordsText}
+                      onChange={(e) => setSensitiveKeywordsText(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="block">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
+                      Suspicious Extensions
+                    </p>
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      One extension per line, for example <code>.zip</code> or <code>.sql</code>.
+                    </p>
+                    <textarea
+                      className="h-40 w-full rounded-lg border border-white/10 bg-[#1e1e32] p-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#1a9e6e] focus:outline-none"
+                      value={suspiciousExtensionsText}
+                      onChange={(e) => setSuspiciousExtensionsText(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-6 md:grid-cols-3">
+                  <label className="block">
+                    <p className="mb-2 text-lg font-semibold text-foreground">
+                      Agent Poll Interval (sec)
+                    </p>
+                    <Input
+                      type="number"
+                      min={2}
+                      max={30}
+                      value={settings.filePollInterval}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          filePollInterval: parseInt(e.target.value || '5', 10),
+                        })
+                      }
+                      className="border-white/10 bg-[#1e1e32] text-foreground"
+                    />
+                  </label>
+
+                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-base font-semibold text-foreground">Email on sensitive open</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Send the initial email the moment a watched sensitive file is opened.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={settings.emailOnSensitiveOpen}
+                        onCheckedChange={(checked) =>
+                          setSettings({
+                            ...settings,
+                            emailOnSensitiveOpen: checked,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-base font-semibold text-foreground">Email on sensitive close</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Send the follow-up email when the employee closes or leaves that file.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={settings.emailOnSensitiveClose}
+                        onCheckedChange={(checked) =>
+                          setSettings({
+                            ...settings,
+                            emailOnSensitiveClose: checked,
+                          })
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

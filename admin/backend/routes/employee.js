@@ -16,6 +16,11 @@ const router = express.Router();
 const dataSyncService = new DataSyncService();
 router.use(adminAuthMiddleware, workspaceScope);
 const ACTIVE_THRESHOLD_MS = 5 * 60 * 1000;
+const FILE_EVENT_TYPES = [
+  "file_opened",
+  "file_closed",
+  "file_modified",
+];
 
 // Wait for DataSync to be ready
 const waitForDataSync = () => {
@@ -619,12 +624,80 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
           "compression_tool_detected",
           "security_lock_state_changed",
           "process_activity",
+          ...FILE_EVENT_TYPES,
         ],
       },
     })
       .sort({ ts: -1 })
       .limit(limitNum)
       .lean();
+
+    const chronologicalFileEvents = events
+      .filter((event) => FILE_EVENT_TYPES.includes(String(event?.event_type || "")))
+      .slice()
+      .sort((a, b) => new Date(a?.ts || 0).getTime() - new Date(b?.ts || 0).getTime());
+
+    const activeFiles = new Map();
+    for (const event of chronologicalFileEvents) {
+      const fileKey =
+        event?.file_action?.path_hash ||
+        `${event?.file_action?.name || "unknown"}:${event?.process?.name || ""}`;
+      if (!fileKey) continue;
+
+      const descriptor = {
+        fileName: event?.file_action?.name || "unknown",
+        extension: event?.file_action?.ext || "unknown",
+        directoryClass: event?.file_action?.directory_class || "workspace",
+        processName: event?.process?.name || "unknown",
+        lastSeenAt: event?.ts || null,
+        sensitive: Boolean(event?.file_action?.sensitive_match),
+        suspicious: Boolean(event?.file_action?.suspicious_activity),
+        matchedKeyword: event?.file_action?.matched_keyword || "",
+        sizeBucket: event?.file_action?.size_bucket || "",
+      };
+
+      if (event?.event_type === "file_closed") {
+        activeFiles.delete(fileKey);
+        continue;
+      }
+      activeFiles.set(fileKey, descriptor);
+    }
+
+    const fileActivity = {
+      current: Array.from(activeFiles.values())
+        .sort((a, b) => new Date(b.lastSeenAt || 0).getTime() - new Date(a.lastSeenAt || 0).getTime())
+        .slice(0, 6),
+      timeline: chronologicalFileEvents
+        .slice()
+        .sort((a, b) => new Date(b?.ts || 0).getTime() - new Date(a?.ts || 0).getTime())
+        .slice(0, 12)
+        .map((event) => ({
+          at: event?.ts || null,
+          operation: event?.file_action?.op || event?.event_type?.replace("file_", "") || "opened",
+          fileName: event?.file_action?.name || "unknown",
+          extension: event?.file_action?.ext || "unknown",
+          directoryClass: event?.file_action?.directory_class || "workspace",
+          processName: event?.process?.name || "unknown",
+          sensitive: Boolean(event?.file_action?.sensitive_match),
+          suspicious: Boolean(event?.file_action?.suspicious_activity),
+          matchedKeyword: event?.file_action?.matched_keyword || "",
+        })),
+      alerts: chronologicalFileEvents
+        .filter((event) => event?.file_action?.sensitive_match || event?.file_action?.suspicious_activity)
+        .slice()
+        .sort((a, b) => new Date(b?.ts || 0).getTime() - new Date(a?.ts || 0).getTime())
+        .slice(0, 6)
+        .map((event) => ({
+          at: event?.ts || null,
+          title: event?.file_action?.sensitive_match
+            ? "Sensitive file activity"
+            : "Suspicious file activity",
+          detail: `${event?.file_action?.op || event?.event_type?.replace("file_", "") || "opened"} ${event?.file_action?.name || "unknown"}`,
+          matchedKeyword: event?.file_action?.matched_keyword || "",
+          suspicious: Boolean(event?.file_action?.suspicious_activity),
+          sensitive: Boolean(event?.file_action?.sensitive_match),
+        })),
+    };
 
     const summary = {
       total: events.length,
@@ -640,6 +713,8 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
         ).length,
       terminalEvents: events.filter((e) => e.event_type === "terminal_detected").length,
       usbEvents: events.filter((e) => e.event_type === "usb_activity").length,
+      fileEvents: chronologicalFileEvents.length,
+      sensitiveFileEvents: chronologicalFileEvents.filter((e) => e?.file_action?.sensitive_match).length,
       policyState:
         events.find((e) => e.event_type === "security_lock_state_changed")
           ?.rule_signals?.[0]?.details?.state || "UNKNOWN",
@@ -654,6 +729,7 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
     res.json({
       success: true,
       events,
+      fileActivity,
       summary,
     });
   } catch (error) {

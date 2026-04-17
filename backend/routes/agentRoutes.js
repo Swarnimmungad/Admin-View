@@ -192,6 +192,12 @@ const buildPolicy = async ({ employee, deviceId }) => {
     userId: employee?.employeeId,
     deviceId,
   });
+  const config =
+    global.configStore?.get({
+      orgId: employee?.orgId || "default",
+      groupId: employee?.department || null,
+      userId: employee?.employeeId || null,
+    }) || {};
   const visible = await getVisibleParameters(employee?.employeeId, employee?.role);
   const session = await Session.findOne({
     employeeId: employee?.employeeId,
@@ -206,6 +212,7 @@ const buildPolicy = async ({ employee, deviceId }) => {
     : Number.POSITIVE_INFINITY;
   const trackingActive = session?.status === "active" && heartbeatMs <= 15000;
   const sessionActive = session?.status === "active";
+  const fileMonitoring = config?.file_monitoring || {};
 
   return {
     consentEnabled: Boolean(consent?.consentEnabled),
@@ -225,6 +232,21 @@ const buildPolicy = async ({ employee, deviceId }) => {
         label: item.label || item.key,
         group: item.group || "behavior",
       })),
+    file_monitoring: {
+      enabled: fileMonitoring.enabled !== false,
+      poll_interval_sec: Number(fileMonitoring.poll_interval_sec || 5),
+      watched_paths: Array.isArray(fileMonitoring.watched_paths)
+        ? fileMonitoring.watched_paths.filter(Boolean)
+        : [],
+      sensitive_keywords: Array.isArray(fileMonitoring.sensitive_keywords)
+        ? fileMonitoring.sensitive_keywords.filter(Boolean)
+        : [],
+      suspicious_extensions: Array.isArray(fileMonitoring.suspicious_extensions)
+        ? fileMonitoring.suspicious_extensions.filter(Boolean)
+        : [],
+      email_on_sensitive_open: fileMonitoring.email_on_sensitive_open !== false,
+      email_on_sensitive_close: fileMonitoring.email_on_sensitive_close !== false,
+    },
     timestamp: new Date().toISOString(),
   };
 };

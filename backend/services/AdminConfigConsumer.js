@@ -34,8 +34,18 @@ class AdminConfigConsumer {
           const payload = JSON.parse(value);
 
           if (payload?.config) {
-            const { scope = "global", id = null, data = {} } = payload.config;
-            global.configStore?.update(scope, id, data);
+            const scope = payload.scope || payload?.config?.scope || "global";
+            const scopeId =
+              payload.scopeId ||
+              payload.id ||
+              payload?.config?.scopeId ||
+              payload?.config?.id ||
+              null;
+            const data =
+              payload?.config?.data && typeof payload.config.data === "object"
+                ? payload.config.data
+                : payload.config;
+            global.configStore?.update(scope, scopeId, data);
           }
         } catch {
           // ignore config errors

@@ -19,10 +19,7 @@ export const DEFAULT_VISIBLE_PARAMETERS = [
   { key: "idleMs", label: "Idle Time", group: "session", unit: "ms" },
   { key: "blurCount", label: "Blur Events", group: "behavior", unit: "count" },
   { key: "focusCount", label: "Focus Events", group: "behavior", unit: "count" },
-  { key: "fileUploadCount", label: "File Uploads", group: "file", unit: "count" },
-  { key: "downloadCount", label: "Downloads", group: "file", unit: "count" },
   { key: "clipboardMetadata", label: "Clipboard Risk", group: "system", unit: "" },
-  { key: "recentFileEvents", label: "Recent File Events", group: "file", unit: "" },
 ];
 
 const PARAMETER_ALIASES = {
@@ -30,12 +27,18 @@ const PARAMETER_ALIASES = {
   idleTime: "idleMs",
   blurEvents: "blurCount",
   focusEvents: "focusCount",
-  fileUploads: "fileUploadCount",
-  uploads: "fileUploadCount",
   clipboardRisk: "clipboardMetadata",
-  recentFiles: "recentFileEvents",
-  recentFileActivity: "recentFileEvents",
 };
+
+const REMOVED_FILE_KEYS = new Set([
+  "fileUploadCount",
+  "downloadCount",
+  "recentFileEvents",
+  "fileUploads",
+  "uploads",
+  "recentFiles",
+  "recentFileActivity",
+]);
 
 const DEFAULT_BY_KEY = new Map(
   DEFAULT_VISIBLE_PARAMETERS.map((item) => [item.key, item])
@@ -78,6 +81,7 @@ export async function getVisibleParameters(employeeId, role) {
     if (!item?.key) continue;
     const normalized = normalizeParameter(item);
     if (!normalized.key) continue;
+    if (REMOVED_FILE_KEYS.has(normalized.key)) continue;
     if (!uniqueByKey.has(normalized.key)) {
       uniqueByKey.set(normalized.key, normalized);
     }

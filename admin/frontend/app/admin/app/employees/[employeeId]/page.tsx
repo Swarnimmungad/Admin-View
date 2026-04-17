@@ -160,28 +160,6 @@ const buildBehaviorTimeline = (trackingData: any[]) => {
         risk,
       })
     }
-
-    const fileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
-    fileEvents.forEach((evt: any) => {
-      items.push({
-        ts: new Date(evt?.timestamp || item?.timestamp || Date.now()).getTime(),
-        title: 'File Activity',
-        detail: `${evt?.action || 'open'} ${evt?.filetype || 'unknown'} in ${evt?.directory_class || evt?.directoryClass || 'workspace'}`,
-        risk,
-      })
-    })
-
-    const fileMovement = Array.isArray(item?.fileSystemActivity?.lastSevenFiles)
-      ? item.fileSystemActivity.lastSevenFiles
-      : []
-    fileMovement.forEach((evt: any) => {
-      items.push({
-        ts: new Date(evt?.accessTime || item?.timestamp || Date.now()).getTime(),
-        title: 'File Movement',
-        detail: `${evt?.operation || 'open'} ${evt?.fileName || evt?.filePath || 'file'}`,
-        risk: normalizeRisk(evt?.riskLevel || risk),
-      })
-    })
   })
 
   return items
@@ -261,6 +239,7 @@ export default function EmployeeDetailPage() {
   const [screenshots, setScreenshots] = React.useState<any[]>([])
   const [securityEvents, setSecurityEvents] = React.useState<any[]>([])
   const [securitySummary, setSecuritySummary] = React.useState<any | null>(null)
+  const [fileActivity, setFileActivity] = React.useState<any>({ current: [], timeline: [], alerts: [] })
   const [reportData, setReportData] = React.useState<any | null>(null)
   const [sessionSummary, setSessionSummary] = React.useState<any | null>(null)
   const [summaryLoading, setSummaryLoading] = React.useState(true)
@@ -342,6 +321,7 @@ export default function EmployeeDetailPage() {
         if (securityRes.status === 'fulfilled') {
           setSecurityEvents(securityRes.value.events || [])
           setSecuritySummary(securityRes.value.summary || null)
+          setFileActivity(securityRes.value.fileActivity || { current: [], timeline: [], alerts: [] })
         }
         if (reportRes.status === 'fulfilled') setReportData(reportRes.value)
         const failedRequired = [
@@ -579,30 +559,6 @@ export default function EmployeeDetailPage() {
     if (!path.length) return 'Waiting for processed screen or file activity from the current employee session.'
     return path.reverse().join(' -> ')
   }, [workflowCards])
-
-  const recentFileMovement = React.useMemo(() => {
-    return trackingData
-      .flatMap((item: any) => {
-        const fileEvents = Array.isArray(item?.behavior?.recentFileEvents) ? item.behavior.recentFileEvents : []
-        const fileSystemEvents = Array.isArray(item?.fileSystemActivity?.lastSevenFiles) ? item.fileSystemActivity.lastSevenFiles : []
-        return [
-          ...fileEvents.map((event: any) => ({
-            at: event?.timestamp || item?.timestamp || null,
-            label: `${event?.action || 'open'} ${event?.filetype || 'file'}`,
-            detail: event?.directory_class || event?.directoryClass || 'workspace',
-            risk: normalizeRisk(item?.itsScore?.riskLevel || item?.riskLevel || 'medium'),
-          })),
-          ...fileSystemEvents.map((event: any) => ({
-            at: event?.accessTime || item?.timestamp || null,
-            label: `${event?.operation || 'open'} ${event?.fileName || event?.filePath || 'file'}`,
-            detail: event?.fileType || event?.riskLevel || 'workspace',
-            risk: normalizeRisk(event?.riskLevel || item?.itsScore?.riskLevel || 'medium'),
-          })),
-        ]
-      })
-      .sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime())
-      .slice(0, 6)
-  }, [trackingData])
 
   const timelineEvents = React.useMemo(
     () => buildTimelineEvents({ trackingData, sessions, alerts, securityEvents }),
@@ -984,36 +940,102 @@ export default function EmployeeDetailPage() {
                     Risk indicators found:{' '}
                     {sessionSummary?.riskHighlights?.length ? sessionSummary.riskHighlights.join(', ') : 'None in last 30 minutes'}
                   </p>
-                  <div className="mt-5 rounded-lg border border-white/10 bg-[#181826] p-4">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
-                        Employee File Movement
-                      </h3>
-                      <span className="text-xs text-white/35">{recentFileMovement.length} recent events</span>
-                    </div>
-                    {recentFileMovement.length ? (
-                      <div className="space-y-2">
-                        {recentFileMovement.map((item, index) => (
-                          <div
-                            key={`${item.label}-${String(item.at)}-${index}`}
-                            className="flex flex-col gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3 md:flex-row md:items-center md:justify-between"
-                          >
-                            <div>
-                              <p className="text-sm font-medium text-white">{item.label}</p>
-                              <p className="mt-1 text-xs text-white/40">{item.detail}</p>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase ${riskBadgeClass[item.risk]}`}>
-                                {item.risk}
-                              </span>
-                              <span className="text-xs text-white/35">{formatTimeOnly(item.at)}</span>
-                            </div>
-                          </div>
-                        ))}
+                  <div className="mt-5 grid gap-4 xl:grid-cols-3">
+                    <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                          Current File Activity
+                        </h3>
+                        <span className="text-xs text-white/35">{fileActivity?.current?.length || 0} open</span>
                       </div>
-                    ) : (
-                      <p className="text-sm text-white/35">No file movement captured yet for this session.</p>
-                    )}
+                      {fileActivity?.current?.length ? (
+                        <div className="space-y-3">
+                          {fileActivity.current.map((item: any, index: number) => (
+                            <div
+                              key={`${item.fileName}-${String(item.lastSeenAt)}-${index}`}
+                              className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
+                            >
+                              <p className="text-sm font-medium text-white">{item.fileName}</p>
+                              <p className="mt-1 text-xs text-white/40">
+                                {item.processName} · {item.directoryClass}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                {item.sensitive ? (
+                                  <span className="rounded-full border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase text-red-300">
+                                    Sensitive
+                                  </span>
+                                ) : null}
+                                {item.suspicious ? (
+                                  <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase text-amber-300">
+                                    Watched
+                                  </span>
+                                ) : null}
+                                <span className="text-xs text-white/35">{formatTimeOnly(item.lastSeenAt)}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-white/35">No active file handles detected right now.</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                          Recent File Timeline
+                        </h3>
+                        <span className="text-xs text-white/35">{fileActivity?.timeline?.length || 0} events</span>
+                      </div>
+                      {fileActivity?.timeline?.length ? (
+                        <div className="space-y-2">
+                          {fileActivity.timeline.map((item: any, index: number) => (
+                            <div
+                              key={`${item.fileName}-${item.operation}-${String(item.at)}-${index}`}
+                              className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
+                            >
+                              <p className="text-sm font-medium capitalize text-white">
+                                {String(item.operation || 'opened').replace(/_/g, ' ')} {item.fileName}
+                              </p>
+                              <p className="mt-1 text-xs text-white/40">
+                                {item.directoryClass} · {item.processName}
+                              </p>
+                              <p className="mt-2 text-xs text-white/35">{formatDateTime(item.at)}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-white/35">The desktop agent has not reported file activity yet.</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                          Suspicious File Alerts
+                        </h3>
+                        <span className="text-xs text-white/35">{fileActivity?.alerts?.length || 0} flagged</span>
+                      </div>
+                      {fileActivity?.alerts?.length ? (
+                        <div className="space-y-2">
+                          {fileActivity.alerts.map((item: any, index: number) => (
+                            <div
+                              key={`${item.title}-${item.detail}-${String(item.at)}-${index}`}
+                              className="rounded-lg border border-red-500/15 bg-red-500/5 px-3 py-3"
+                            >
+                              <p className="text-sm font-medium text-white">{item.title}</p>
+                              <p className="mt-1 text-xs text-red-200/80">{item.detail}</p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-red-300/80">
+                                {item.matchedKeyword ? <span>Keyword: {item.matchedKeyword}</span> : null}
+                                <span>{formatTimeOnly(item.at)}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-white/35">No suspicious file movement alerts for this employee yet.</p>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
