@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { Inngest } from "inngest";
 import AuditService from "../services/AuditService.js";
 import createGuardModeWorkflows from "./guardModeWorkflows.js";
+import createCollusionWorkflows from "./collusionWorkflows.js";
 
 const auditService = new AuditService();
 const AGENT_SECRET =
@@ -276,6 +277,7 @@ export const allFunctions = [
   emailAlertWorkflow,
   auditLogWorkflow,
   ...createGuardModeWorkflows(inngest),
+  ...createCollusionWorkflows(inngest),
 ];
 
 export const registerInngestFunctions = async () => ({

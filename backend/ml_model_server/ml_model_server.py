@@ -15,6 +15,7 @@ from flask import Flask, jsonify, request
 from kafka import KafkaConsumer, KafkaProducer
 from kafka.errors import KafkaError, NoBrokersAvailable
 
+from collusion_detector import register_collusion_routes
 from feature_pipeline import load_feature_schema, vectorize_features
 
 
@@ -39,6 +40,7 @@ BEHAVIORAL_EVENTS_TOPIC = os.getenv("KAFKA_BEHAVIORAL_TOPIC", "behavioral.events
 ITS_SCORES_TOPIC = os.getenv("KAFKA_ITS_SCORES_TOPIC", "its.scores")
 
 app = Flask(__name__)
+register_collusion_routes(app)
 FEATURE_SCHEMA = load_feature_schema()
 FEATURES = FEATURE_SCHEMA["ordered_features"]
 

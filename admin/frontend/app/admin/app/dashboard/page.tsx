@@ -35,6 +35,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { EmployeeSummaryCard } from '@/components/employee-summary-card'
 import GuardModePanel from '@/components/GuardModePanel'
+import CollusionGraphPanel from '@/components/CollusionGraphPanel'
+import CollusionAlertsFeed from '@/components/CollusionAlertsFeed'
 import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 type ServiceStatus = {
@@ -203,6 +205,7 @@ export default function DashboardPage() {
   const [employeeSearch, setEmployeeSearch] = useState('')
   const [employeesLoading, setEmployeesLoading] = useState(false)
   const [services, setServices] = useState<ServiceStatus[]>([])
+  const [collusionAlerts, setCollusionAlerts] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const inFlightRef = React.useRef(false)
@@ -295,19 +298,30 @@ export default function DashboardPage() {
     }
   }, [timeRange])
 
+  const loadCollusionAlerts = React.useCallback(async () => {
+    try {
+      const response = await adminApi.collusionAlerts()
+      setCollusionAlerts(Array.isArray(response?.alerts) ? response.alerts : [])
+    } catch {
+      setCollusionAlerts([])
+    }
+  }, [])
+
   React.useEffect(() => {
     void loadDashboardData(false)
     void loadServiceStatus()
-  }, [loadDashboardData, loadServiceStatus])
+    void loadCollusionAlerts()
+  }, [loadDashboardData, loadServiceStatus, loadCollusionAlerts])
 
   React.useEffect(() => {
     const pollMs = Number(import.meta.env.VITE_ADMIN_REALTIME_POLL_MS || 15000)
     const id = setInterval(() => {
       void loadDashboardData(true)
       void loadServiceStatus()
+      void loadCollusionAlerts()
     }, Number.isFinite(pollMs) ? Math.max(5000, pollMs) : 15000)
     return () => clearInterval(id)
-  }, [loadDashboardData, loadServiceStatus])
+  }, [loadDashboardData, loadServiceStatus, loadCollusionAlerts])
 
   React.useEffect(() => {
     let cancelled = false
@@ -362,6 +376,14 @@ export default function DashboardPage() {
   const employeeCards = React.useMemo(
     () => filterEmployeesForCards(employees, employeeSearch),
     [employees, employeeSearch]
+  )
+
+  const activeCollusionAlert = React.useMemo(
+    () =>
+      collusionAlerts.find(
+        (alert) => !alert?.resolvedByAdmin && Number(alert?.groupCollusionScore || 0) >= 0.65
+      ) || null,
+    [collusionAlerts]
   )
 
   const highRiskEmployees = React.useMemo(
@@ -441,7 +463,18 @@ export default function DashboardPage() {
     <AppShell>
       <div className="max-w-7xl mx-auto space-y-8">
         <div>
-          <h1 className="text-4xl font-bold text-foreground">Security Dashboard</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-4xl font-bold text-foreground">Security Dashboard</h1>
+            {activeCollusionAlert ? (
+              <button
+                type="button"
+                onClick={() => document.getElementById('collusion-detection')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="inline-flex animate-pulse items-center rounded-full border border-red-500/30 bg-red-500/15 px-4 py-1.5 text-sm font-medium text-red-200 shadow-[0_0_0_1px_rgba(239,68,68,0.08)]"
+              >
+                🔗 Collusion Alert Active
+              </button>
+            ) : null}
+          </div>
           <p className="text-muted-foreground mt-2">Real-time threat monitoring and case management</p>
         </div>
 
@@ -527,6 +560,22 @@ export default function DashboardPage() {
             </ResponsiveContainer>
           </GlassCard>
         </div>
+
+        <section id="collusion-detection" className="space-y-6">
+          <CollusionGraphPanel />
+          <CollusionAlertsFeed
+            alerts={collusionAlerts}
+            onResolved={(alertId) =>
+              setCollusionAlerts((current) =>
+                current.map((alert) =>
+                  alert.alertId === alertId
+                    ? { ...alert, resolvedByAdmin: true, resolvedAt: new Date().toISOString() }
+                    : alert
+                )
+              )
+            }
+          />
+        </section>
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.35fr_0.9fr]">
           <GlassCard className="p-6">

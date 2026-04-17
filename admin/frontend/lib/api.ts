@@ -176,6 +176,20 @@ export const adminApi = {
     })
   },
 
+  collusionGraphLatest() {
+    return adminRequest<{ success: boolean; snapshot: any | null }>('/collusion/graph/latest')
+  },
+
+  collusionAlerts() {
+    return adminRequest<{ success: boolean; alerts: any[] }>('/collusion/alerts')
+  },
+
+  resolveCollusionAlert(alertId: string) {
+    return adminRequest<{ success: boolean; alert: any }>(`/collusion/alerts/${encodeURIComponent(alertId)}/resolve`, {
+      method: 'POST',
+    })
+  },
+
   chartData(timeRange = 'daily', limit = 30) {
     return adminRequest<{ success: boolean; data: Array<{ time: string; threatScore: number; alerts: number; sessions?: number }> }>(
       `/analytics/chart-data?timeRange=${encodeURIComponent(timeRange)}&limit=${limit}`
