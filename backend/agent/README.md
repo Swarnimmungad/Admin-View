@@ -26,6 +26,18 @@ python backend/agent/windows_mvp_agent.py
 
 Agent starts in `waiting_for_token` mode until web app calls local `/start`.
 
+### MediaPipe head pose setup
+
+The desktop agent now runs local MediaPipe Face Mesh on the same webcam frame used for
+camera risk monitoring. This adds:
+
+- head pitch / head-down posture detection
+- eyes-looking-down detection
+- sustained head-down timing
+
+If `mediapipe` is unavailable, the agent falls back to safe neutral posture values and
+continues running without crashing.
+
 ## Web bootstrap flow
 1. Employee logs in and accepts consent.
 2. Frontend calls `POST /api/agent/bootstrap` with employee JWT.

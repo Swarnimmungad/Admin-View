@@ -10,6 +10,7 @@ const itsScoreSchema = new mongoose.Schema(
     itsScoreFinal: { type: Number, min: 0, max: 1, default: null },
     phoneBoost: { type: Number, min: 0, max: 1, default: 0 },
     headPoseBoost: { type: Number, min: 0, max: 1, default: 0 },
+    headPoseData: { type: mongoose.Schema.Types.Mixed, default: {} },
     collusionBoost: { type: Number, min: 0, max: 1, default: 0 },
     zeroDayBoost: { type: Number, min: 0, max: 1, default: 0 },
     zeroDayResult: { type: mongoose.Schema.Types.Mixed, default: {} },

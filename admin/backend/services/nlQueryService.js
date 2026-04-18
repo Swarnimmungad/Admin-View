@@ -9,7 +9,7 @@ MongoDB collections available:
 - itsScores: { employeeId, employeeName, itsScoreFinal, itsScoreRaw, phoneBoost, headPoseBoost, dnaBoost, browserExfilBoost, collusionBoost, zeroDayBoost, timestamp, sessionId }
 - sessions: { employeeId, employeeName, startTime, endTime, keystrokesPerMinute, typingSpeedWpm, afterHoursFlag, usbInsertionEvents, clipboardCopyCount, terminalOpenFlag, applicationSwitchFreq }
 - collusionAlerts: { employeeIds, employeeNames, groupCollusionScore, dominantPattern, timestamp, resolvedByAdmin }
-- phoneDetectionLogs: { employeeId, riskLabel, confidenceScore, phoneBoost, timestamp }
+- phoneDetectionLogs: { employeeId, riskLabel, confidenceScore, phoneBoost, headBoost, headPoseData, timestamp }
 - auditTrail: { employeeId, triggerScore, sessionId, timestamp, workflowsFired }
 - guardModeEvents: { employeeId, eventType, itsScoreAtEvent, timestamp, shutdownTriggered }
 - generatedReports: { employeeId, employeeName, sessionId, generatedAt, generatedBy, fileSizeKb }

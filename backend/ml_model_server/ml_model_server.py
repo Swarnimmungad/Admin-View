@@ -464,6 +464,7 @@ def _handle_behavioral_message(event: Dict[str, Any]) -> None:
     }
     dna_boost = compute_dna_boost(dna_result)
     browser_exfil_data = event.get("browserExfilData") or event.get("browser_exfil_data") or {}
+    head_pose_data = event.get("headPoseData") or event.get("head_pose_data") or {}
     browser_exfil_boost = compute_browser_exfil_boost(browser_exfil_data)
     phone_boost = float(event.get("phoneBoost", 0.0) or 0.0)
     head_pose_boost = float(event.get("headPoseBoost", 0.0) or 0.0)
@@ -480,6 +481,7 @@ def _handle_behavioral_message(event: Dict[str, Any]) -> None:
         "itsScoreFinal": round(its_score_final, 4),
         "phoneBoost": round(phone_boost, 4),
         "headPoseBoost": round(head_pose_boost, 4),
+        "headPoseData": head_pose_data,
         "collusionBoost": round(collusion_boost, 4),
         "zeroDayBoost": round(zero_day_boost, 4),
         "zeroDayResult": zero_day_result,

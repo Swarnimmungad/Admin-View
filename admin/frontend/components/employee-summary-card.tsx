@@ -56,6 +56,7 @@ function EmployeeSummaryCardBase({ employee }: EmployeeSummaryCardProps) {
   const zeroDay = employee?.latestItsSignal?.zeroDayResult
   const dna = employee?.latestItsSignal?.dnaResult
   const browser = employee?.latestItsSignal?.browserExfilData
+  const posture = employee?.latestItsSignal?.headPoseData
 
   return (
     <Link to={`/admin/app/employees/${encodeURIComponent(employee.employeeId)}`}>
@@ -87,6 +88,11 @@ function EmployeeSummaryCardBase({ employee }: EmployeeSummaryCardProps) {
         <div className="mt-3 flex flex-wrap gap-2">
           {zeroDay?.isAnomaly && Number(zeroDay?.anomalyScore || 0) >= 0.7 ? <SignalBadge label="Novel Threat" tone="red" /> : Number(zeroDay?.anomalyScore || 0) >= 0.55 ? <SignalBadge label="Borderline" tone="yellow" /> : null}
           {dna?.profileReady ? (dna?.isMatch ? (Number(dna?.similarityScore || 0) < 0.8 ? <SignalBadge label="Weak DNA Match" tone="yellow" /> : <SignalBadge label="DNA Match" tone="green" />) : <SignalBadge label="DNA Mismatch" tone="red" />) : <SignalBadge label="Building DNA" tone="slate" />}
+          {String(posture?.postureLabel || 'NEUTRAL') === 'HEAD_DOWN'
+            ? posture?.eyesLookingDown
+              ? <SignalBadge label="Head + Eyes Down" tone="yellow" />
+              : <SignalBadge label="Head Down" tone="slate" />
+            : null}
           {String(browser?.exfilRisk || "CLEAR") === "HIGH" ? <SignalBadge label="Uploading" tone="red" /> : String(browser?.exfilRisk || "CLEAR") === "MEDIUM" ? <SignalBadge label="Cloud Access" tone="yellow" /> : String(browser?.exfilRisk || "CLEAR") === "LOW" ? <SignalBadge label="Suspicious Site" tone="yellow" /> : null}
         </div>
 

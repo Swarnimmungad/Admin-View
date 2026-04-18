@@ -267,6 +267,7 @@ class KafkaIngestService {
       itsScoreFinal = null,
       phoneBoost = 0,
       headPoseBoost = 0,
+      headPoseData = {},
       collusionBoost = 0,
       zeroDayBoost = 0,
       zeroDayResult = {},
@@ -293,6 +294,7 @@ class KafkaIngestService {
       itsScoreFinal: itsScoreFinal ?? its_score,
       phoneBoost,
       headPoseBoost,
+      headPoseData,
       collusionBoost,
       zeroDayBoost,
       zeroDayResult,
@@ -305,6 +307,24 @@ class KafkaIngestService {
       features,
       timestamp: timestamp ? new Date(timestamp) : new Date(),
     });
+
+    if (Number(phoneBoost || 0) > 0) {
+      try {
+        await mongoose.connection.db.collection("phoneDetectionLogs").insertOne({
+          employeeId,
+          employeeName: employeeName || employeeId,
+          sessionId,
+          timestamp: timestamp ? new Date(timestamp) : new Date(),
+          riskLabel: Number(phoneBoost || 0) >= 0.2 ? "PHONE_DETECTED" : "PHONE_SIGNAL",
+          confidenceScore: Number(features?.screen_risk_score || 0),
+          phoneBoost: Number(phoneBoost || 0),
+          headBoost: Number(headPoseBoost || 0),
+          headPoseData,
+        });
+      } catch (error) {
+        console.error("[Admin Kafka] Failed to log phoneDetectionLogs entry:", error.message);
+      }
+    }
 
     const EmployeeModel = await this.ensureEmployeeModel();
     const employee = await EmployeeModel.findOne({ employeeId }).lean();

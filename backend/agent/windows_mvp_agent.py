@@ -46,6 +46,16 @@ except Exception:  # pragma: no cover
     cv2 = None
 
 try:
+    import mediapipe as mp  # type: ignore
+except Exception:  # pragma: no cover
+    mp = None
+
+try:
+    import numpy as np  # type: ignore
+except Exception:  # pragma: no cover
+    np = None
+
+try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 except Exception as exc:  # pragma: no cover
     raise RuntimeError(
@@ -102,6 +112,22 @@ OVERLAY_PY = str(AGENT_DIR / "lock_overlay.py")
 WATCHDOG_PY = str(AGENT_DIR / "watchdog.py")
 PYTHON = sys.executable
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+SAFE_HEAD_POSE_DATA = {
+    "headDown": False,
+    "eyesLookingDown": False,
+    "pitchAngleDegrees": 0.0,
+    "gazeScore": 0.5,
+    "postureLabel": "NEUTRAL",
+    "sustainedHeadDownSeconds": 0.0,
+}
+
+
+def _safe_head_pose_payload(**overrides: Any) -> Dict[str, Any]:
+    payload = dict(SAFE_HEAD_POSE_DATA)
+    payload.update(overrides)
+    return payload
 
 
 TERMINAL_NAMES = {
@@ -1085,6 +1111,7 @@ class TelemetryClient:
             "exfilRisk": "CLEAR",
             "browserProcessActive": False,
         }
+        self.last_head_pose_data = dict(SAFE_HEAD_POSE_DATA)
 
     def headers(self) -> Dict[str, str]:
         return {
@@ -1118,6 +1145,7 @@ class TelemetryClient:
             (event.get("payload", {}) for event in reversed(events) if event.get("eventType") == "camera_risk"),
             {},
         )
+        latest_head_pose = latest_camera.get("headPoseData") or {}
         latest_window = next(
             (event.get("payload", {}) for event in reversed(events) if event.get("eventType") == "app_switch"),
             {},
@@ -1191,6 +1219,9 @@ class TelemetryClient:
             "screenshot_event_count": float(feature_vector[19] if len(feature_vector) > 19 else 0),
         }
         self.last_browser_exfil_data = monitor_browser_connections()
+        self.last_head_pose_data = _safe_head_pose_payload(
+            **(latest_head_pose if isinstance(latest_head_pose, dict) else {})
+        )
         payload = {
             "sessionId": session_id,
             "deviceId": self.auth.get_device_id(),
@@ -1227,6 +1258,7 @@ class TelemetryClient:
             "screen_risk_score": 0.0,
             "mood_stress_score": 0.2,
             "browserExfilData": self.last_browser_exfil_data,
+            "headPoseData": self.last_head_pose_data,
         }
 
         try:
@@ -1757,6 +1789,9 @@ class CameraRiskMonitor:
         self.retry_delay_sec = max(5, CAMERA_RETRY_BASE_SEC)
         self.capture = None
         self.face_cascade = None
+        self.face_mesh = None
+        self.head_down_start_time: Optional[float] = None
+        self.head_down_duration_seconds = 0.0
         if cv2 is not None:
             try:
                 if hasattr(cv2, "utils") and hasattr(cv2.utils, "logging"):
@@ -1768,10 +1803,32 @@ class CameraRiskMonitor:
                 self.face_cascade = cv2.CascadeClassifier(cascade_path)
             except Exception:
                 self.face_cascade = None
+        if mp is not None:
+            try:
+                self.face_mesh = mp.solutions.face_mesh.FaceMesh(
+                    static_image_mode=False,
+                    max_num_faces=1,
+                    refine_landmarks=True,
+                    min_detection_confidence=0.5,
+                    min_tracking_confidence=0.5,
+                )
+            except Exception:
+                self.face_mesh = None
 
     def start(self) -> None:
         if not CAMERA_ENABLED_DEFAULT or cv2 is None or self.enabled:
             return
+        if self.face_mesh is None and mp is not None:
+            try:
+                self.face_mesh = mp.solutions.face_mesh.FaceMesh(
+                    static_image_mode=False,
+                    max_num_faces=1,
+                    refine_landmarks=True,
+                    min_detection_confidence=0.5,
+                    min_tracking_confidence=0.5,
+                )
+            except Exception:
+                self.face_mesh = None
         now = time.time()
         if now < self.next_retry_ts:
             return
@@ -1811,12 +1868,73 @@ class CameraRiskMonitor:
 
     def stop(self) -> None:
         self.enabled = False
+        self.head_down_start_time = None
+        self.head_down_duration_seconds = 0.0
         if self.capture is not None:
             try:
                 self.capture.release()
             except Exception:
                 pass
         self.capture = None
+        if self.face_mesh is not None:
+            try:
+                self.face_mesh.close()
+            except Exception:
+                pass
+            self.face_mesh = None
+
+    def analyze_head_pose(self, frame: Any) -> Dict[str, Any]:
+        try:
+            if cv2 is None or self.face_mesh is None or np is None or frame is None:
+                return _safe_head_pose_payload()
+
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = self.face_mesh.process(rgb_frame)
+            if not results.multi_face_landmarks:
+                return _safe_head_pose_payload(gazeScore=0.0)
+
+            landmarks = results.multi_face_landmarks[0].landmark
+            forehead_y = float(landmarks[10].y)
+            chin_y = float(landmarks[152].y)
+            nose_y = float(landmarks[1].y)
+
+            face_height = chin_y - forehead_y
+            if face_height <= 1e-6:
+                return _safe_head_pose_payload(gazeScore=0.0)
+
+            nose_position_ratio = (nose_y - forehead_y) / face_height
+            pitch_offset = nose_position_ratio - 0.5
+            pitch_angle_degrees = float(pitch_offset * 90.0)
+
+            left_eye_height = float(landmarks[145].y - landmarks[159].y)
+            right_eye_height = float(landmarks[374].y - landmarks[386].y)
+            left_iris_ratio = float(
+                (landmarks[468].y - landmarks[159].y) / (left_eye_height + 1e-6)
+            )
+            right_iris_ratio = float(
+                (landmarks[473].y - landmarks[386].y) / (right_eye_height + 1e-6)
+            )
+            avg_iris_ratio = (left_iris_ratio + right_iris_ratio) / 2.0
+            gaze_score = float(np.clip(avg_iris_ratio, 0.0, 1.0))
+            eyes_looking_down = avg_iris_ratio > 0.65
+            head_down = pitch_angle_degrees > 15.0
+
+            if head_down:
+                posture_label = "HEAD_DOWN"
+            elif pitch_angle_degrees < -15.0:
+                posture_label = "HEAD_UP"
+            else:
+                posture_label = "NEUTRAL"
+
+            return _safe_head_pose_payload(
+                headDown=bool(head_down),
+                eyesLookingDown=bool(eyes_looking_down),
+                pitchAngleDegrees=round(pitch_angle_degrees, 2),
+                gazeScore=round(gaze_score, 3),
+                postureLabel=posture_label,
+            )
+        except Exception:
+            return _safe_head_pose_payload()
 
     def capabilities(self) -> Dict[str, Any]:
         if self.enabled:
@@ -1835,6 +1953,7 @@ class CameraRiskMonitor:
             "camera_permission_denied": self.permission_denied,
             "camera_in_use": self.camera_in_use,
             "phone_detection_mode": "heuristic",
+            "head_pose_mode": "mediapipe" if self.face_mesh is not None else "disabled",
             "biometric_identity": False,
             "last_camera_error": self.last_error,
             "camera_status_reason": reason,
@@ -1879,6 +1998,20 @@ class CameraRiskMonitor:
                 phone_confidence = max(0.0, min(1.0, rect_density * 1.4))
                 phone_detected = phone_confidence > 0.35
 
+        head_pose_data = self.analyze_head_pose(frame)
+        if bool(head_pose_data.get("headDown")):
+            if self.head_down_start_time is None:
+                self.head_down_start_time = time.time()
+            self.head_down_duration_seconds = max(
+                0.0, time.time() - self.head_down_start_time
+            )
+        else:
+            self.head_down_start_time = None
+            self.head_down_duration_seconds = 0.0
+        head_pose_data["sustainedHeadDownSeconds"] = round(
+            self.head_down_duration_seconds, 2
+        )
+
         motion_level = float(cv2.Laplacian(gray, cv2.CV_64F).var()) / 1000.0
         self.telemetry.enqueue(
             TelemetryEvent(
@@ -1889,6 +2022,7 @@ class CameraRiskMonitor:
                     "phone_confidence": round(phone_confidence, 3),
                     "head_pose": head_pose,
                     "eye_gaze_direction": eye_gaze,
+                    "headPoseData": head_pose_data,
                     "motion_level": round(max(0.0, motion_level), 4),
                     "risk_level": "medium" if phone_detected else "low",
                 },

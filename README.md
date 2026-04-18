@@ -41,6 +41,21 @@ npm run ml:dev
 docker compose up -d
 ```
 
+## Desktop Agent Setup
+
+```powershell
+pip install -r backend/agent/requirements.txt
+python backend/agent/windows_mvp_agent.py
+```
+
+Desktop agent webcam analysis now includes local MediaPipe Face Mesh for:
+
+- phone-like object signal support
+- head pitch / head-down posture detection
+- eye gaze down detection
+
+This runs locally on the employee machine and does not consume Gemini quota.
+
 ## Postman Quick Checks
 
 Use `docs/postman/*.json` as request bodies:

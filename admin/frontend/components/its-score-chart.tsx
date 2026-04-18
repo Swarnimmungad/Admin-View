@@ -14,6 +14,8 @@ import {
 type ScorePoint = {
   timestamp: string
   itsScore: number
+  phoneBoost?: number
+  headPoseBoost?: number
 }
 
 function formatTimeLabel(timestamp: string) {
@@ -38,7 +40,41 @@ export function ITSScoreChart({
     .map((point) => ({
       time: formatTimeLabel(point.timestamp),
       its_score: Number(point.itsScore.toFixed(3)),
+      phoneBoost: Number(point.phoneBoost || 0),
+      headPoseBoost: Number(point.headPoseBoost || 0),
     }))
+
+  const tooltipContent = ({ active, payload, label }: any) => {
+    if (!active || !Array.isArray(payload) || !payload.length) return null
+    const point = payload[0]?.payload || {}
+    const boostParts = []
+    if (Number(point.phoneBoost || 0) > 0) {
+      boostParts.push(`Phone Boost: +${Number(point.phoneBoost).toFixed(2)}`)
+    }
+    if (Number(point.headPoseBoost || 0) > 0) {
+      boostParts.push(`Head Pose Boost: +${Number(point.headPoseBoost).toFixed(2)}`)
+    }
+
+    return (
+      <div
+        style={{
+          background: '#1a1a26',
+          border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: '8px',
+          color: '#ffffff',
+          padding: '10px 12px',
+        }}
+      >
+        <p style={{ color: '#ffffff', fontSize: '12px', fontWeight: 600 }}>{label}</p>
+        <p style={{ color: '#dbe3ff', fontSize: '12px', marginTop: 6 }}>
+          ITS Score: {Number(point.its_score || 0).toFixed(3)}
+        </p>
+        {boostParts.length ? (
+          <p style={{ color: '#9ca3af', fontSize: '11px', marginTop: 6 }}>{boostParts.join(' | ')}</p>
+        ) : null}
+      </div>
+    )
+  }
 
   if (!chartData.length) {
     return (
@@ -81,15 +117,7 @@ export function ITSScoreChart({
             stroke="#a0a0b8"
             tick={{ fill: '#a0a0b8', fontSize: 11 }}
           />
-          <Tooltip
-            contentStyle={{
-              background: '#1a1a26',
-              border: '1px solid rgba(255,255,255,0.1)',
-              borderRadius: '8px',
-              color: '#ffffff',
-            }}
-            labelStyle={{ color: '#ffffff' }}
-          />
+          <Tooltip content={tooltipContent} />
           <ReferenceLine
             y={threshold}
             stroke="#ef4444"

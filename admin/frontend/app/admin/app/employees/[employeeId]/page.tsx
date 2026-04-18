@@ -470,13 +470,22 @@ export default function EmployeeDetailPage() {
       .map((item) => ({
         timestamp: item?.timestamp ? new Date(item.timestamp).toISOString() : '',
         itsScore: typeof item?.itsScore?.value === 'number' ? Number(item.itsScore.value.toFixed(3)) : null,
+        phoneBoost: Number(item?.mlResults?.phoneBoost || item?.phoneBoost || 0),
+        headPoseBoost: Number(item?.mlResults?.headPoseBoost || item?.headPoseBoost || 0),
       }))
-      .filter((item) => item.timestamp && typeof item.itsScore === 'number') as Array<{ timestamp: string; itsScore: number }>
+      .filter((item) => item.timestamp && typeof item.itsScore === 'number') as Array<{ timestamp: string; itsScore: number; phoneBoost?: number; headPoseBoost?: number }>
 
     if (points.length > 0) return points
 
     const fallbackScore = typeof employee?.itsScore?.current === 'number' ? Number(employee.itsScore.current.toFixed(3)) : null
-    return fallbackScore !== null ? [{ timestamp: new Date().toISOString(), itsScore: fallbackScore }] : []
+    return fallbackScore !== null
+      ? [{
+          timestamp: new Date().toISOString(),
+          itsScore: fallbackScore,
+          phoneBoost: Number(employee?.latestItsSignal?.phoneBoost || 0),
+          headPoseBoost: Number(employee?.latestItsSignal?.headPoseBoost || 0),
+        }]
+      : []
   }, [employee?.itsScore?.current, trackingData])
 
   const latestScore =
@@ -496,6 +505,7 @@ export default function EmployeeDetailPage() {
   const zeroDayResult = latestItsSignal?.zeroDayResult || null
   const dnaResult = latestItsSignal?.dnaResult || null
   const browserExfilData = latestItsSignal?.browserExfilData || null
+  const headPoseData = latestItsSignal?.headPoseData || null
 
 
   const incidentCount = alerts.length + cases.length
@@ -1225,6 +1235,15 @@ export default function EmployeeDetailPage() {
                     {Math.round(Number(latestTracking?.systemUsage?.copyPasteActivity || 0))}
                   </p>
                   <p className="mt-1 text-[0.75rem] text-[#666]">events</p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Posture Signal</p>
+                  <p className={`mt-2 text-[1.6rem] font-bold ${String(headPoseData?.postureLabel || 'NEUTRAL') === 'HEAD_DOWN' ? 'text-[#facc15]' : 'text-white'}`}>
+                    {String(headPoseData?.postureLabel || 'NEUTRAL').replace('_', ' ')}
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">
+                    Eyes down: {headPoseData?.eyesLookingDown ? 'Yes' : 'No'} · {Number(headPoseData?.sustainedHeadDownSeconds || 0).toFixed(1)}s · +{Number(latestItsSignal?.headPoseBoost || 0).toFixed(2)}
+                  </p>
                 </div>
                 <div className={metricCardClass}>
                   <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Browser Exfiltration</p>

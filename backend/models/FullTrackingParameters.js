@@ -411,6 +411,19 @@ const fullTrackingParametersSchema = new Schema(
       },
     },
 
+    headPoseData: {
+      headDown: { type: Boolean, default: false },
+      eyesLookingDown: { type: Boolean, default: false },
+      pitchAngleDegrees: { type: Number, default: 0 },
+      gazeScore: { type: Number, default: 0.5 },
+      postureLabel: {
+        type: String,
+        enum: ["HEAD_DOWN", "NEUTRAL", "HEAD_UP"],
+        default: "NEUTRAL",
+      },
+      sustainedHeadDownSeconds: { type: Number, default: 0 },
+    },
+
     // Environmental Context
     context: {
       timeOfDay: {
@@ -466,6 +479,8 @@ const fullTrackingParametersSchema = new Schema(
       zeroDayResult: Schema.Types.Mixed,
       dnaBoost: Number,
       dnaResult: Schema.Types.Mixed,
+      headPoseBoost: Number,
+      headPoseData: Schema.Types.Mixed,
       browserExfilBoost: Number,
       browserExfilData: Schema.Types.Mixed,
       riskFactors: [String],

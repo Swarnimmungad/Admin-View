@@ -14,6 +14,7 @@ import FullTrackingParameters from "../models/FullTrackingParameters.js";
 import WorkflowEvent from "../models/WorkflowEvent.js";
 import AdminNotification from "../models/AdminNotification.js";
 import ConsentService from "../services/ConsentService.js";
+import { computeHeadPoseBoost } from "../services/headPoseBoostService.js";
 import { normalizeApplicationPatterns } from "../utils/trackingPayload.js";
 import { securityLog } from "../utils/securityLogger.js";
 import { KafkaProducer } from "../services/KafkaIngestService.js";
@@ -451,6 +452,15 @@ router.post(
           },
         },
 
+        headPoseData: {
+          headDown: bool(req.body.headPoseData?.headDown),
+          eyesLookingDown: bool(req.body.headPoseData?.eyesLookingDown),
+          pitchAngleDegrees: num(req.body.headPoseData?.pitchAngleDegrees),
+          gazeScore: num(req.body.headPoseData?.gazeScore),
+          postureLabel: req.body.headPoseData?.postureLabel || "NEUTRAL",
+          sustainedHeadDownSeconds: num(req.body.headPoseData?.sustainedHeadDownSeconds),
+        },
+
         // 22-23: Session & Time Analysis
         sessionData: {
           duration: num(req.body.sessionData?.duration),
@@ -601,8 +611,9 @@ router.post(
         metrics,
         keystrokeDNA: trackingData.keystrokeDNA,
         browserExfilData: trackingData.browserExfilData,
+        headPoseData: trackingData.headPoseData,
         phoneBoost: Number(req.body.phoneBoost || 0),
-        headPoseBoost: Number(req.body.headPoseBoost || 0),
+        headPoseBoost: computeHeadPoseBoost(trackingData.headPoseData),
         collusionBoost: Number(req.body.collusionBoost || 0),
         source: req.body.agentIp ? "desktop_agent" : "employee_web",
       };
