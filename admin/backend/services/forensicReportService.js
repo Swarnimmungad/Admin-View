@@ -7,6 +7,14 @@ import CollusionAlert from "../models/CollusionAlert.js";
 
 const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
+function getHeadPoseBoostTotal(record = {}) {
+  const value = record?.headPoseBoost;
+  if (value && typeof value === "object") {
+    return Number(value.total || 0);
+  }
+  return Number(value || 0);
+}
+
 function collectPdfBuffer(doc) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -108,7 +116,7 @@ export async function generateForensicReport(employeeId, sessionId, options = {}
   const latestBrowser = lastRecord?.browserExfilData || {};
   const signals = [
     Number(peakRecord?.phoneBoost || 0) > 0 ? `Phone +${Number(peakRecord.phoneBoost).toFixed(2)}` : null,
-    Number(peakRecord?.headPoseBoost || 0) > 0 ? `Head Pose +${Number(peakRecord.headPoseBoost).toFixed(2)}` : null,
+    getHeadPoseBoostTotal(peakRecord) > 0 ? `Head Pose +${getHeadPoseBoostTotal(peakRecord).toFixed(2)}` : null,
     Number(peakRecord?.zeroDayBoost || 0) > 0 ? `Zero-Day +${Number(peakRecord.zeroDayBoost).toFixed(2)}` : null,
     Number(peakRecord?.dnaBoost || 0) > 0 ? `DNA +${Number(peakRecord.dnaBoost).toFixed(2)}` : null,
     Number(peakRecord?.browserExfilBoost || 0) > 0 ? `Browser Exfil +${Number(peakRecord.browserExfilBoost).toFixed(2)}` : null,
@@ -180,7 +188,7 @@ export async function generateForensicReport(employeeId, sessionId, options = {}
   }
   doc.moveDown();
   doc.font("Helvetica").fontSize(13).text("Peak Score Boost Breakdown");
-  [["RF Base Score", Number(peakRecord?.itsScoreRaw ?? peakRecord?.its_score ?? 0)],["Phone Detection", `+${Number(peakRecord?.phoneBoost || 0).toFixed(2)}`],["Head Pose", `+${Number(peakRecord?.headPoseBoost || 0).toFixed(2)}`],["Zero-Day Anomaly", `+${Number(peakRecord?.zeroDayBoost || 0).toFixed(2)}`],["DNA Mismatch", `+${Number(peakRecord?.dnaBoost || 0).toFixed(2)}`],["Browser Exfil", `+${Number(peakRecord?.browserExfilBoost || 0).toFixed(2)}`],["Collusion", `+${Number(peakRecord?.collusionBoost || 0).toFixed(2)}`],["FINAL SCORE", Number(peakRecord?.itsScoreFinal ?? peakRecord?.its_score ?? 0).toFixed(2)]].forEach(([label, value]) => {
+  [["RF Base Score", Number(peakRecord?.itsScoreRaw ?? peakRecord?.its_score ?? 0)],["Phone Detection", `+${Number(peakRecord?.phoneBoost || 0).toFixed(2)}`],["Head Pose", `+${getHeadPoseBoostTotal(peakRecord).toFixed(2)}`],["Zero-Day Anomaly", `+${Number(peakRecord?.zeroDayBoost || 0).toFixed(2)}`],["DNA Mismatch", `+${Number(peakRecord?.dnaBoost || 0).toFixed(2)}`],["Browser Exfil", `+${Number(peakRecord?.browserExfilBoost || 0).toFixed(2)}`],["Collusion", `+${Number(peakRecord?.collusionBoost || 0).toFixed(2)}`],["FINAL SCORE", Number(peakRecord?.itsScoreFinal ?? peakRecord?.its_score ?? 0).toFixed(2)]].forEach(([label, value]) => {
     doc.fontSize(10).text(`${label}: ${value}`);
   });
   footer(doc, employee?.name || employeeId, sessionId, generatedAt, 3, totalPages);

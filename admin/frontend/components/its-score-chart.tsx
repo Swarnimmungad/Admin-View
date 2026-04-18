@@ -15,13 +15,31 @@ type ScorePoint = {
   timestamp: string
   itsScore: number
   phoneBoost?: number
-  headPoseBoost?: number
+  headPoseBoost?: {
+    total?: number
+    layer1?: number
+    layer2?: number
+    layer3?: number
+  } | number
 }
 
 function formatTimeLabel(timestamp: string) {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function normalizeHeadPoseBoost(value: ScorePoint['headPoseBoost']) {
+  if (value && typeof value === 'object') {
+    return {
+      total: Number(value.total || 0),
+      layer1: Number(value.layer1 || 0),
+      layer2: Number(value.layer2 || 0),
+      layer3: Number(value.layer3 || 0),
+    }
+  }
+  const total = Number(value || 0)
+  return { total, layer1: total, layer2: 0, layer3: 0 }
 }
 
 export function ITSScoreChart({
@@ -37,12 +55,15 @@ export function ITSScoreChart({
       (a, b) =>
         new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
     )
-    .map((point) => ({
-      time: formatTimeLabel(point.timestamp),
-      its_score: Number(point.itsScore.toFixed(3)),
-      phoneBoost: Number(point.phoneBoost || 0),
-      headPoseBoost: Number(point.headPoseBoost || 0),
-    }))
+    .map((point) => {
+      const headPoseBoost = normalizeHeadPoseBoost(point.headPoseBoost)
+      return {
+        time: formatTimeLabel(point.timestamp),
+        its_score: Number(point.itsScore.toFixed(3)),
+        phoneBoost: Number(point.phoneBoost || 0),
+        headPoseBoost,
+      }
+    })
 
   const tooltipContent = ({ active, payload, label }: any) => {
     if (!active || !Array.isArray(payload) || !payload.length) return null
@@ -51,8 +72,10 @@ export function ITSScoreChart({
     if (Number(point.phoneBoost || 0) > 0) {
       boostParts.push(`Phone Boost: +${Number(point.phoneBoost).toFixed(2)}`)
     }
-    if (Number(point.headPoseBoost || 0) > 0) {
-      boostParts.push(`Head Pose Boost: +${Number(point.headPoseBoost).toFixed(2)}`)
+    if (Number(point.headPoseBoost?.total || 0) > 0) {
+      boostParts.push(
+        `Head Pose Boost: +${Number(point.headPoseBoost.total).toFixed(2)} (L1:${Number(point.headPoseBoost.layer1 || 0).toFixed(2)} L2:${Number(point.headPoseBoost.layer2 || 0).toFixed(2)} L3:${Number(point.headPoseBoost.layer3 || 0).toFixed(2)})`
+      )
     }
 
     return (

@@ -266,7 +266,7 @@ class KafkaIngestService {
       itsScoreRaw = null,
       itsScoreFinal = null,
       phoneBoost = 0,
-      headPoseBoost = 0,
+      headPoseBoost = {},
       headPoseData = {},
       collusionBoost = 0,
       zeroDayBoost = 0,
@@ -318,8 +318,8 @@ class KafkaIngestService {
           riskLabel: Number(phoneBoost || 0) >= 0.2 ? "PHONE_DETECTED" : "PHONE_SIGNAL",
           confidenceScore: Number(features?.screen_risk_score || 0),
           phoneBoost: Number(phoneBoost || 0),
-          headBoost: Number(headPoseBoost || 0),
-          headPoseData,
+      headBoost: Number(headPoseBoost?.total || 0),
+      headPoseData,
         });
       } catch (error) {
         console.error("[Admin Kafka] Failed to log phoneDetectionLogs entry:", error.message);

@@ -479,7 +479,7 @@ const fullTrackingParametersSchema = new Schema(
       zeroDayResult: Schema.Types.Mixed,
       dnaBoost: Number,
       dnaResult: Schema.Types.Mixed,
-      headPoseBoost: Number,
+      headPoseBoost: Schema.Types.Mixed,
       headPoseData: Schema.Types.Mixed,
       browserExfilBoost: Number,
       browserExfilData: Schema.Types.Mixed,

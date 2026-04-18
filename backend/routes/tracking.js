@@ -602,6 +602,11 @@ router.post(
         });
       }
 
+      const headBoostResult = computeHeadPoseBoost(trackingData.headPoseData, {
+        keystrokesPerMinute: metrics.keystrokes_per_min,
+        typingSpeedWpm: metrics.typing_speed_wpm,
+      });
+
       const behavioralEvent = {
         eventId: event.event_id,
         employeeId: req.employee.employeeId,
@@ -613,7 +618,8 @@ router.post(
         browserExfilData: trackingData.browserExfilData,
         headPoseData: trackingData.headPoseData,
         phoneBoost: Number(req.body.phoneBoost || 0),
-        headPoseBoost: computeHeadPoseBoost(trackingData.headPoseData),
+        headPoseBoost: headBoostResult.totalBoost,
+        headPoseBoostBreakdown: headBoostResult.breakdown,
         collusionBoost: Number(req.body.collusionBoost || 0),
         source: req.body.agentIp ? "desktop_agent" : "employee_web",
       };

@@ -471,9 +471,9 @@ export default function EmployeeDetailPage() {
         timestamp: item?.timestamp ? new Date(item.timestamp).toISOString() : '',
         itsScore: typeof item?.itsScore?.value === 'number' ? Number(item.itsScore.value.toFixed(3)) : null,
         phoneBoost: Number(item?.mlResults?.phoneBoost || item?.phoneBoost || 0),
-        headPoseBoost: Number(item?.mlResults?.headPoseBoost || item?.headPoseBoost || 0),
+        headPoseBoost: item?.mlResults?.headPoseBoost || item?.headPoseBoost || null,
       }))
-      .filter((item) => item.timestamp && typeof item.itsScore === 'number') as Array<{ timestamp: string; itsScore: number; phoneBoost?: number; headPoseBoost?: number }>
+      .filter((item) => item.timestamp && typeof item.itsScore === 'number') as Array<{ timestamp: string; itsScore: number; phoneBoost?: number; headPoseBoost?: any }>
 
     if (points.length > 0) return points
 
@@ -483,7 +483,7 @@ export default function EmployeeDetailPage() {
           timestamp: new Date().toISOString(),
           itsScore: fallbackScore,
           phoneBoost: Number(employee?.latestItsSignal?.phoneBoost || 0),
-          headPoseBoost: Number(employee?.latestItsSignal?.headPoseBoost || 0),
+          headPoseBoost: employee?.latestItsSignal?.headPoseBoost || null,
         }]
       : []
   }, [employee?.itsScore?.current, trackingData])
@@ -506,6 +506,7 @@ export default function EmployeeDetailPage() {
   const dnaResult = latestItsSignal?.dnaResult || null
   const browserExfilData = latestItsSignal?.browserExfilData || null
   const headPoseData = latestItsSignal?.headPoseData || null
+  const headPoseBoost = latestItsSignal?.headPoseBoost || { total: 0, layer1: 0, layer2: 0, layer3: 0, rawCombined: 0, ceilingApplied: false }
 
 
   const incidentCount = alerts.length + cases.length
@@ -1241,9 +1242,20 @@ export default function EmployeeDetailPage() {
                   <p className={`mt-2 text-[1.6rem] font-bold ${String(headPoseData?.postureLabel || 'NEUTRAL') === 'HEAD_DOWN' ? 'text-[#facc15]' : 'text-white'}`}>
                     {String(headPoseData?.postureLabel || 'NEUTRAL').replace('_', ' ')}
                   </p>
-                  <p className="mt-1 text-[0.75rem] text-[#666]">
-                    Eyes down: {headPoseData?.eyesLookingDown ? 'Yes' : 'No'} · {Number(headPoseData?.sustainedHeadDownSeconds || 0).toFixed(1)}s · +{Number(latestItsSignal?.headPoseBoost || 0).toFixed(2)}
-                  </p>
+                  <div className="mt-2 space-y-1 text-[0.75rem] text-[#666]">
+                    <p>Posture: {String(headPoseData?.postureLabel || 'NEUTRAL').replace('_', ' ')}</p>
+                    <p>Eyes Looking Down: {headPoseData?.eyesLookingDown ? 'Yes' : 'No'}</p>
+                    <p>Sustained Duration: {Number(headPoseData?.sustainedHeadDownSeconds || 0).toFixed(1)}s</p>
+                    {Number(headPoseBoost?.layer1 || 0) > 0 ? <p>Base Posture · +{Number(headPoseBoost.layer1 || 0).toFixed(2)}</p> : null}
+                    {Number(headPoseBoost?.layer2 || 0) > 0 ? <p>Typing Speed · +{Number(headPoseBoost.layer2 || 0).toFixed(2)}</p> : null}
+                    {Number(headPoseBoost?.layer3 || 0) > 0 ? <p>Time Escalation · +{Number(headPoseBoost.layer3 || 0).toFixed(2)}</p> : null}
+                    <p className="text-white/80">Total · +{Number(headPoseBoost?.total || 0).toFixed(2)}</p>
+                    {headPoseBoost?.ceilingApplied ? (
+                      <span className="inline-flex rounded-full border border-orange-500/30 bg-orange-500/10 px-2 py-0.5 text-[11px] font-semibold uppercase text-orange-300">
+                        Ceiling Applied
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <div className={metricCardClass}>
                   <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Browser Exfiltration</p>

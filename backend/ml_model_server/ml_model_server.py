@@ -467,10 +467,23 @@ def _handle_behavioral_message(event: Dict[str, Any]) -> None:
     head_pose_data = event.get("headPoseData") or event.get("head_pose_data") or {}
     browser_exfil_boost = compute_browser_exfil_boost(browser_exfil_data)
     phone_boost = float(event.get("phoneBoost", 0.0) or 0.0)
-    head_pose_boost = float(event.get("headPoseBoost", 0.0) or 0.0)
+    head_pose_boost_value = event.get("headPoseBoost", 0.0)
+    head_pose_breakdown = event.get("headPoseBoostBreakdown") or {}
+    if isinstance(head_pose_boost_value, dict):
+        head_pose_total = float(head_pose_boost_value.get("total", 0.0) or 0.0)
+        if not head_pose_breakdown and isinstance(head_pose_boost_value, dict):
+            head_pose_breakdown = {
+                "layer1Boost": float(head_pose_boost_value.get("layer1", 0.0) or 0.0),
+                "layer2Boost": float(head_pose_boost_value.get("layer2", 0.0) or 0.0),
+                "layer3Boost": float(head_pose_boost_value.get("layer3", 0.0) or 0.0),
+                "rawCombined": float(head_pose_boost_value.get("rawCombined", head_pose_total) or head_pose_total),
+                "ceilingApplied": bool(head_pose_boost_value.get("ceilingApplied", False)),
+            }
+    else:
+        head_pose_total = float(head_pose_boost_value or 0.0)
     collusion_boost = float(event.get("collusionBoost", 0.0) or 0.0)
     its_score_raw = float(prediction["its_score"])
-    its_score_final = min(1.0, its_score_raw + phone_boost + head_pose_boost + collusion_boost + zero_day_boost + dna_boost + browser_exfil_boost)
+    its_score_final = min(1.0, its_score_raw + phone_boost + head_pose_total + collusion_boost + zero_day_boost + dna_boost + browser_exfil_boost)
     result = {
         "eventId": event.get("eventId"),
         "employeeId": event.get("employeeId"),
@@ -480,7 +493,14 @@ def _handle_behavioral_message(event: Dict[str, Any]) -> None:
         "itsScoreRaw": round(its_score_raw, 4),
         "itsScoreFinal": round(its_score_final, 4),
         "phoneBoost": round(phone_boost, 4),
-        "headPoseBoost": round(head_pose_boost, 4),
+        "headPoseBoost": {
+            "total": round(head_pose_total, 4),
+            "layer1": round(float(head_pose_breakdown.get("layer1Boost", 0.0) or 0.0), 4),
+            "layer2": round(float(head_pose_breakdown.get("layer2Boost", 0.0) or 0.0), 4),
+            "layer3": round(float(head_pose_breakdown.get("layer3Boost", 0.0) or 0.0), 4),
+            "rawCombined": round(float(head_pose_breakdown.get("rawCombined", head_pose_total) or head_pose_total), 4),
+            "ceilingApplied": bool(head_pose_breakdown.get("ceilingApplied", False)),
+        },
         "headPoseData": head_pose_data,
         "collusionBoost": round(collusion_boost, 4),
         "zeroDayBoost": round(zero_day_boost, 4),

@@ -6,7 +6,7 @@ const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_
 
 const SCHEMA_CONTEXT = `
 MongoDB collections available:
-- itsScores: { employeeId, employeeName, itsScoreFinal, itsScoreRaw, phoneBoost, headPoseBoost, dnaBoost, browserExfilBoost, collusionBoost, zeroDayBoost, timestamp, sessionId }
+- itsScores: { employeeId, employeeName, itsScoreFinal, itsScoreRaw, phoneBoost, headPoseBoost: { total, layer1, layer2, layer3, rawCombined, ceilingApplied }, dnaBoost, browserExfilBoost, collusionBoost, zeroDayBoost, timestamp, sessionId }
 - sessions: { employeeId, employeeName, startTime, endTime, keystrokesPerMinute, typingSpeedWpm, afterHoursFlag, usbInsertionEvents, clipboardCopyCount, terminalOpenFlag, applicationSwitchFreq }
 - collusionAlerts: { employeeIds, employeeNames, groupCollusionScore, dominantPattern, timestamp, resolvedByAdmin }
 - phoneDetectionLogs: { employeeId, riskLabel, confidenceScore, phoneBoost, headBoost, headPoseData, timestamp }

@@ -520,7 +520,7 @@ class SessionSummarizerService {
     };
   }
 
-  buildPrompt(employeeId, sessionId, workflowEvents, itsHistory, moodSignals) {
+  buildPrompt(employeeId, sessionId, workflowEvents, itsHistory, moodSignals, trackingData = []) {
     const timelineText = workflowEvents
       .slice(-200)
       .map((event) => {
@@ -540,6 +540,24 @@ class SessionSummarizerService {
       .join("\\n");
 
     const moodText = JSON.stringify(moodSignals.slice(-30));
+    const latestTracking = Array.isArray(trackingData) && trackingData.length
+      ? trackingData[trackingData.length - 1]
+      : null;
+    const latestScore = Array.isArray(itsHistory) && itsHistory.length
+      ? itsHistory[itsHistory.length - 1]
+      : null;
+    const headPoseBoost = latestTracking?.mlResults?.headPoseBoost || latestTracking?.headPoseBoost || latestScore?.headPoseBoost || null;
+    const headPoseData = latestTracking?.headPoseData || latestScore?.headPoseData || null;
+    const headPoseTotal = Number(headPoseBoost?.total || 0);
+    const keystrokesPerMinute = Number(
+      latestTracking?.metrics?.keystrokes_per_min ??
+      latestTracking?.keystrokeDynamics?.typingSpeed ??
+      0
+    );
+    const headPoseNarrative =
+      headPoseTotal > 0.1
+        ? `Head pose analysis detected sustained downward head posture for ${Number(headPoseData?.sustainedHeadDownSeconds || 0).toFixed(1)} seconds with typing speed of ${keystrokesPerMinute.toFixed(0)} keystrokes per minute. Head pose ITS boost applied: +${headPoseTotal.toFixed(2)} (base: ${Number(headPoseBoost?.layer1 || 0).toFixed(2)}, typing combo: ${Number(headPoseBoost?.layer2 || 0).toFixed(2)}, time escalation: ${Number(headPoseBoost?.layer3 || 0).toFixed(2)}).`
+        : "";
 
     return [
       "You are an insider-threat analyst writing a concise session replay briefing for security admins.",
@@ -554,11 +572,12 @@ class SessionSummarizerService {
       "itsScoreHistory:",
       scoreText || "No ITS score history available",
       `moodSignals=${moodText}`,
+      headPoseNarrative,
     ].join("\\n");
   }
 
   buildSummaryMessages(employeeId, sessionId, sessionData) {
-    const { workflowEvents, itsHistory, moodSignals } = sessionData;
+    const { workflowEvents, itsHistory, moodSignals, trackingData } = sessionData;
     const threshold = Number.parseFloat(process.env.ITS_THRESHOLD ?? "0.7");
     return [
       {
@@ -573,6 +592,7 @@ class SessionSummarizerService {
           workflowEvents,
           itsHistory,
           moodSignals,
+          trackingData,
         ),
       },
     ];

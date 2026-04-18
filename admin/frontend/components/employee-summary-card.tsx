@@ -40,9 +40,10 @@ function ITSBadge({ score }: { score: number }) {
 }
 
 
-function SignalBadge({ label, tone }: { label: string; tone: 'red' | 'yellow' | 'green' | 'slate' }) {
+function SignalBadge({ label, tone }: { label: string; tone: 'red' | 'orange' | 'yellow' | 'green' | 'slate' }) {
   const tones = {
     red: 'border-red-500/30 bg-red-500/20 text-red-300',
+    orange: 'border-orange-500/30 bg-orange-500/20 text-orange-300',
     yellow: 'border-amber-500/30 bg-amber-500/20 text-amber-300',
     green: 'border-emerald-500/30 bg-emerald-500/20 text-emerald-300',
     slate: 'border-white/10 bg-white/5 text-white/60',
@@ -57,6 +58,7 @@ function EmployeeSummaryCardBase({ employee }: EmployeeSummaryCardProps) {
   const dna = employee?.latestItsSignal?.dnaResult
   const browser = employee?.latestItsSignal?.browserExfilData
   const posture = employee?.latestItsSignal?.headPoseData
+  const postureBoost = employee?.latestItsSignal?.headPoseBoost || {}
 
   return (
     <Link to={`/admin/app/employees/${encodeURIComponent(employee.employeeId)}`}>
@@ -89,9 +91,13 @@ function EmployeeSummaryCardBase({ employee }: EmployeeSummaryCardProps) {
           {zeroDay?.isAnomaly && Number(zeroDay?.anomalyScore || 0) >= 0.7 ? <SignalBadge label="Novel Threat" tone="red" /> : Number(zeroDay?.anomalyScore || 0) >= 0.55 ? <SignalBadge label="Borderline" tone="yellow" /> : null}
           {dna?.profileReady ? (dna?.isMatch ? (Number(dna?.similarityScore || 0) < 0.8 ? <SignalBadge label="Weak DNA Match" tone="yellow" /> : <SignalBadge label="DNA Match" tone="green" />) : <SignalBadge label="DNA Mismatch" tone="red" />) : <SignalBadge label="Building DNA" tone="slate" />}
           {String(posture?.postureLabel || 'NEUTRAL') === 'HEAD_DOWN'
-            ? posture?.eyesLookingDown
-              ? <SignalBadge label="Head + Eyes Down" tone="yellow" />
-              : <SignalBadge label="Head Down" tone="slate" />
+            ? Number(postureBoost?.layer2 || 0) >= 0.22
+              ? <SignalBadge label="Head Down + Fast Typing" tone="red" />
+              : Number(postureBoost?.layer2 || 0) >= 0.13
+                ? <SignalBadge label="Head Down + Typing" tone="orange" />
+                : Number(postureBoost?.layer2 || 0) > 0
+                  ? <SignalBadge label="Head Down + Moderate Typing" tone="yellow" />
+                  : <SignalBadge label="Head Down" tone="slate" />
             : null}
           {String(browser?.exfilRisk || "CLEAR") === "HIGH" ? <SignalBadge label="Uploading" tone="red" /> : String(browser?.exfilRisk || "CLEAR") === "MEDIUM" ? <SignalBadge label="Cloud Access" tone="yellow" /> : String(browser?.exfilRisk || "CLEAR") === "LOW" ? <SignalBadge label="Suspicious Site" tone="yellow" /> : null}
         </div>
