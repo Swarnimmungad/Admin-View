@@ -263,6 +263,7 @@ export default function EmployeeDetailPage() {
     { kind: 'success' | 'warning' | 'error' | 'loading'; message: string } | null
   >(null)
   const [actionLoading, setActionLoading] = React.useState<'lock' | 'shutdown' | 'alert' | null>(null)
+  const [generatingReport, setGeneratingReport] = React.useState(false)
   const inFlightRef = React.useRef(false)
   const summaryInFlightRef = React.useRef(false)
   const feedbackTimeoutRef = React.useRef<number | null>(null)
@@ -491,6 +492,12 @@ export default function EmployeeDetailPage() {
     [trackingData]
   )
 
+  const latestItsSignal = employee?.latestItsSignal || null
+  const zeroDayResult = latestItsSignal?.zeroDayResult || null
+  const dnaResult = latestItsSignal?.dnaResult || null
+  const browserExfilData = latestItsSignal?.browserExfilData || null
+
+
   const incidentCount = alerts.length + cases.length
   const activeSession = React.useMemo(
     () =>
@@ -681,6 +688,44 @@ export default function EmployeeDetailPage() {
     }
   }
 
+  const handleGenerateReport = async () => {
+    const targetSessionId = activeSessionId || sessions?.[0]?.sessionId
+    if (!targetSessionId) {
+      setActionFeedback({ kind: 'warning', message: 'No session available for report generation yet.' })
+      return
+    }
+    setGeneratingReport(true)
+    try {
+      const response = await adminApi.generateForensicReport({
+        employeeId,
+        sessionId: targetSessionId,
+        options: {
+          includeITSChart: true,
+          includeCollusionData: true,
+          includeScreenLabels: true,
+          classification: 'CONFIDENTIAL',
+        },
+      })
+      if (!response.ok) {
+        throw new Error(`Report generation failed (${response.status})`)
+      }
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `AdminView_Report_${employeeId}_${new Date().toISOString().slice(0, 10)}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+      setActionFeedback({ kind: 'success', message: 'Forensic report generated and downloaded.' })
+    } catch (error) {
+      setActionFeedback({ kind: 'error', message: error instanceof Error ? error.message : 'Could not generate report' })
+    } finally {
+      setGeneratingReport(false)
+    }
+  }
+
   const handleAlert = () => {
     const preset = alertMessage.trim()
     const message = preset || window.prompt('Enter alert message to send to employee:')?.trim() || ''
@@ -728,8 +773,13 @@ export default function EmployeeDetailPage() {
                     </p>
                   </div>
                 </div>
-                <div className="rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-3">
-                  <SessionStatusBadge isActive={employee.isActive} lastSeen={employee.lastSeen || employee.lastActivity} />
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="rounded-lg border border-white/10 bg-[#1e1e32] px-4 py-3">
+                    <SessionStatusBadge isActive={employee.isActive} lastSeen={employee.lastSeen || employee.lastActivity} />
+                  </div>
+                  <Button onClick={handleGenerateReport} disabled={generatingReport} className="bg-[#1a9e6e] hover:bg-[#16855d]">
+                    {generatingReport ? 'Generating report...' : '?? Generate Forensic Report'}
+                  </Button>
                 </div>
               </div>
 
@@ -1145,6 +1195,24 @@ export default function EmployeeDetailPage() {
                   <p className="mt-1 text-[0.75rem] text-[#666]">keystrokes/min</p>
                 </div>
                 <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Zero-Day Signal</p>
+                  <p className={`mt-2 text-[1.6rem] font-bold ${Number(zeroDayResult?.anomalyScore || 0) >= 0.7 ? 'text-[#f87171]' : 'text-white'}`}>
+                    {Math.round(Number(zeroDayResult?.anomalyScore || 0) * 100)}%
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">
+                    {zeroDayResult?.modelReady ? (zeroDayResult?.isAnomaly ? `ANOMALY ? +${Number(latestItsSignal?.zeroDayBoost || 0).toFixed(2)}` : 'NORMAL') : 'Model training'}
+                  </p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">DNA Match</p>
+                  <p className={`mt-2 text-[1.6rem] font-bold ${dnaResult?.profileReady && !dnaResult?.isMatch ? 'text-[#f87171]' : 'text-white'}`}>
+                    {Math.round(Number(dnaResult?.similarityScore || 1) * 100)}%
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">
+                    {dnaResult?.profileReady ? (dnaResult?.isMatch ? `Match ? +${Number(latestItsSignal?.dnaBoost || 0).toFixed(2)}` : `Mismatch ? +${Number(latestItsSignal?.dnaBoost || 0).toFixed(2)}`) : 'Building profile'}
+                  </p>
+                </div>
+                <div className={metricCardClass}>
                   <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Mouse</p>
                   <p className="mt-2 text-[1.6rem] font-bold text-white">
                     {Math.round(Number(latestTracking?.mouseMovement?.speed || 0))}
@@ -1157,6 +1225,24 @@ export default function EmployeeDetailPage() {
                     {Math.round(Number(latestTracking?.systemUsage?.copyPasteActivity || 0))}
                   </p>
                   <p className="mt-1 text-[0.75rem] text-[#666]">events</p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Browser Exfiltration</p>
+                  <p className={`mt-2 text-[1.6rem] font-bold ${String(browserExfilData?.exfilRisk || 'CLEAR') === 'HIGH' ? 'text-[#f87171]' : String(browserExfilData?.exfilRisk || 'CLEAR') === 'MEDIUM' ? 'text-[#fb923c]' : 'text-white'}`}>
+                    {String(browserExfilData?.exfilRisk || 'CLEAR')}
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">
+                    {Number(browserExfilData?.uploadRateKbps || 0).toFixed(1)} KB/s ? +{Number(latestItsSignal?.browserExfilBoost || 0).toFixed(2)}
+                  </p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">Detected Domains</p>
+                  <p className="mt-2 text-sm font-medium text-white">
+                    {Array.isArray(browserExfilData?.detectedDomains) && browserExfilData.detectedDomains.length
+                      ? browserExfilData.detectedDomains.slice(0, 2).join(', ')
+                      : 'No suspicious cloud traffic'}
+                  </p>
+                  <p className="mt-1 text-[0.75rem] text-[#666]">Model ready: {zeroDayResult?.modelReady ? 'Yes' : 'No'}</p>
                 </div>
               </div>
 

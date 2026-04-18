@@ -319,6 +319,46 @@ export const adminApi = {
     )
   },
 
+
+  forecastDashboard() {
+    return adminRequest<{ success: boolean; forecasts: any[]; generatedAt?: string }>('/forecast/dashboard')
+  },
+
+  forecastEmployee(employeeId: string) {
+    return adminRequest<{ success: boolean; forecast: any }>(`/forecast/employee/${encodeURIComponent(employeeId)}`)
+  },
+
+  generateForensicReport(payload: {
+    employeeId: string
+    sessionId: string
+    options?: any
+  }) {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
+    return fetch(`${ADMIN_API_BASE}/reports/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    })
+  },
+
+  reportsList() {
+    return adminRequest<{ success: boolean; reports: any[] }>('/reports/list')
+  },
+
+  nlQuery(question: string) {
+    return adminRequest<{ success: boolean; question: string; answer: string; rawResults: any[]; queryExplanation: string; resultCount: number; executedAt: string }>('/nl-query', {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    })
+  },
+
+  nlQuerySuggestions() {
+    return adminRequest<{ success: boolean; suggestions: string[] }>('/nl-query/suggestions')
+  },
+
   employeeDetail(employeeId: string) {
     return adminRequest<{ success: boolean; employee: any }>(
       `/employees/${encodeURIComponent(employeeId)}`

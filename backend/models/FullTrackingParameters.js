@@ -64,6 +64,17 @@ const fullTrackingParametersSchema = new Schema(
       },
     },
 
+    keystrokeDNA: {
+      meanDigraphLatency: { type: Number, default: 0 },
+      stdDigraphLatency: { type: Number, default: 0 },
+      medianDigraphLatency: { type: Number, default: 0 },
+      meanBurstLength: { type: Number, default: 0 },
+      burstCount: { type: Number, default: 0 },
+      pauseFrequency: { type: Number, default: 0 },
+      meanPauseDuration: { type: Number, default: 0 },
+      meanBackspaceInterval: { type: Number, default: 0 },
+    },
+
     // 6-9: Mouse Movement
     mouseMovement: {
       speed: {
@@ -389,6 +400,17 @@ const fullTrackingParametersSchema = new Schema(
       },
     },
 
+    browserExfilData: {
+      suspiciousDomainDetected: { type: Boolean, default: false },
+      detectedDomains: [{ type: String }],
+      uploadRateKbps: { type: Number, default: 0 },
+      exfilRisk: {
+        type: String,
+        enum: ["HIGH", "MEDIUM", "LOW", "CLEAR"],
+        default: "CLEAR",
+      },
+    },
+
     // Environmental Context
     context: {
       timeOfDay: {
@@ -440,6 +462,12 @@ const fullTrackingParametersSchema = new Schema(
     mlResults: {
       predictedItsScore: Number,
       anomalyScore: Number,
+      zeroDayBoost: Number,
+      zeroDayResult: Schema.Types.Mixed,
+      dnaBoost: Number,
+      dnaResult: Schema.Types.Mixed,
+      browserExfilBoost: Number,
+      browserExfilData: Schema.Types.Mixed,
       riskFactors: [String],
       confidence: Number,
       recommendations: [String],

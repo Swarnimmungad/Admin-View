@@ -37,6 +37,9 @@ import { EmployeeSummaryCard } from '@/components/employee-summary-card'
 import GuardModePanel from '@/components/GuardModePanel'
 import CollusionGraphPanel from '@/components/CollusionGraphPanel'
 import CollusionAlertsFeed from '@/components/CollusionAlertsFeed'
+import ForecastDashboard from '@/components/ForecastDashboard'
+import ReportsPanel from '@/components/ReportsPanel'
+import NLQueryInterface from '@/components/NLQueryInterface'
 import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 type ServiceStatus = {
@@ -561,6 +564,10 @@ export default function DashboardPage() {
           </GlassCard>
         </div>
 
+        <section id="risk-forecast" className="space-y-6">
+          <ForecastDashboard />
+        </section>
+
         <section id="collusion-detection" className="space-y-6">
           <CollusionGraphPanel />
           <CollusionAlertsFeed
@@ -648,6 +655,8 @@ export default function DashboardPage() {
           </GlassCard>
         </div>
 
+        <ReportsPanel />
+
         <GlassCard className="p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-foreground">Employee Search</h2>
@@ -675,6 +684,7 @@ export default function DashboardPage() {
           )}
         </GlassCard>
       </div>
+      <NLQueryInterface />
     </AppShell>
   )
 }

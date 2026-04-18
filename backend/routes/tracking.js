@@ -357,6 +357,17 @@ router.post(
           accuracyRate: num(req.body.keystrokeDynamics?.accuracyRate),
         },
 
+        keystrokeDNA: {
+          meanDigraphLatency: num(req.body.keystrokeDNA?.meanDigraphLatency),
+          stdDigraphLatency: num(req.body.keystrokeDNA?.stdDigraphLatency),
+          medianDigraphLatency: num(req.body.keystrokeDNA?.medianDigraphLatency),
+          meanBurstLength: num(req.body.keystrokeDNA?.meanBurstLength),
+          burstCount: num(req.body.keystrokeDNA?.burstCount),
+          pauseFrequency: num(req.body.keystrokeDNA?.pauseFrequency),
+          meanPauseDuration: num(req.body.keystrokeDNA?.meanPauseDuration),
+          meanBackspaceInterval: num(req.body.keystrokeDNA?.meanBackspaceInterval),
+        },
+
         // 6-11: Mouse Movement
         mouseMovement: {
           speed: isVisible("mouseSpeed")
@@ -473,6 +484,13 @@ router.post(
             num(req.body.systemUsage?.multitaskingLevel),
         },
 
+        browserExfilData: {
+          suspiciousDomainDetected: bool(req.body.browserExfilData?.suspiciousDomainDetected),
+          detectedDomains: arr(req.body.browserExfilData?.detectedDomains),
+          uploadRateKbps: num(req.body.browserExfilData?.uploadRateKbps),
+          exfilRisk: req.body.browserExfilData?.exfilRisk || "CLEAR",
+        },
+
         // Environmental Context
         context: {
           timeOfDay: getTimeOfDay(),
@@ -577,10 +595,16 @@ router.post(
       const behavioralEvent = {
         eventId: event.event_id,
         employeeId: req.employee.employeeId,
+        employeeName: req.employee.name,
         sessionId: effectiveSessionId,
         timestamp: new Date().toISOString(),
         metrics,
-        source: "desktop_agent",
+        keystrokeDNA: trackingData.keystrokeDNA,
+        browserExfilData: trackingData.browserExfilData,
+        phoneBoost: Number(req.body.phoneBoost || 0),
+        headPoseBoost: Number(req.body.headPoseBoost || 0),
+        collusionBoost: Number(req.body.collusionBoost || 0),
+        source: req.body.agentIp ? "desktop_agent" : "employee_web",
       };
 
       await KafkaProducer.publish("behavioral.events", behavioralEvent);

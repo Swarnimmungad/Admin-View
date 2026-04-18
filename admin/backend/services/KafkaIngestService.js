@@ -260,8 +260,21 @@ class KafkaIngestService {
     const {
       eventId,
       employeeId,
+      employeeName,
       sessionId = "",
       its_score,
+      itsScoreRaw = null,
+      itsScoreFinal = null,
+      phoneBoost = 0,
+      headPoseBoost = 0,
+      collusionBoost = 0,
+      zeroDayBoost = 0,
+      zeroDayResult = {},
+      dnaBoost = 0,
+      dnaResult = {},
+      browserExfilBoost = 0,
+      browserExfilData = {},
+      keystrokeDNA = {},
       breach,
       timestamp,
       features = {},
@@ -276,6 +289,18 @@ class KafkaIngestService {
       employeeId,
       sessionId,
       its_score,
+      itsScoreRaw,
+      itsScoreFinal: itsScoreFinal ?? its_score,
+      phoneBoost,
+      headPoseBoost,
+      collusionBoost,
+      zeroDayBoost,
+      zeroDayResult,
+      dnaBoost,
+      dnaResult,
+      browserExfilBoost,
+      browserExfilData,
+      keystrokeDNA,
       breach: Boolean(breach),
       features,
       timestamp: timestamp ? new Date(timestamp) : new Date(),
@@ -298,7 +323,7 @@ class KafkaIngestService {
       { employeeId },
       {
         $set: {
-          "itsScore.current": its_score,
+          "itsScore.current": itsScoreFinal ?? its_score,
           riskLevel,
           lastActivity: new Date(),
         },
@@ -318,7 +343,7 @@ class KafkaIngestService {
     const average =
       history.length > 0
         ? history.reduce((sum, item) => sum + Number(item?.score || 0), 0) / history.length
-        : its_score;
+        : (itsScoreFinal ?? its_score);
     await EmployeeModel.updateOne(
       { employeeId },
       {
@@ -328,18 +353,32 @@ class KafkaIngestService {
       },
     );
 
-    if (Boolean(breach) || its_score >= BREACH_THRESHOLD) {
+    if (Boolean(breach) || (itsScoreFinal ?? its_score) >= BREACH_THRESHOLD) {
       await inngest.send({
         name: "admin/threat.detected",
         data: {
           employeeId: String(employeeId),
           sessionId,
-          itsScore: its_score,
+          itsScore: itsScoreFinal ?? its_score,
           triggeredBy: "system",
           workspaceId,
           timestamp: timestamp || new Date().toISOString(),
         },
       });
+    if (String(browserExfilData?.exfilRisk || "").toUpperCase() === "HIGH") {
+      await inngest.send({
+        name: "admin/browser-exfil.detected",
+        data: {
+          employeeId: String(employeeId),
+          employeeName: String(employeeName || employee?.name || employeeId),
+          detectedDomains: Array.isArray(browserExfilData?.detectedDomains) ? browserExfilData.detectedDomains : [],
+          uploadRateKbps: Number(browserExfilData?.uploadRateKbps || 0),
+          sessionId: String(sessionId || ""),
+          timestamp: timestamp || new Date().toISOString(),
+        },
+      });
+    }
+
     }
 
     try {
@@ -356,7 +395,7 @@ class KafkaIngestService {
               data: {
                 employeeId: String(employeeId),
                 sessionId: String(sessionId || ""),
-                itsScore: its_score,
+                itsScore: itsScoreFinal ?? its_score,
                 timestamp: timestamp || new Date().toISOString(),
               },
             });

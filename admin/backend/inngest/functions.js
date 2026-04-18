@@ -5,6 +5,7 @@ import { Inngest } from "inngest";
 import AuditService from "../services/AuditService.js";
 import createGuardModeWorkflows from "./guardModeWorkflows.js";
 import createCollusionWorkflows from "./collusionWorkflows.js";
+import createBrowserExfilWorkflows from "./browserExfilWorkflows.js";
 
 const auditService = new AuditService();
 const AGENT_SECRET =
@@ -278,6 +279,7 @@ export const allFunctions = [
   auditLogWorkflow,
   ...createGuardModeWorkflows(inngest),
   ...createCollusionWorkflows(inngest),
+  ...createBrowserExfilWorkflows(inngest),
 ];
 
 export const registerInngestFunctions = async () => ({

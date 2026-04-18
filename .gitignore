@@ -54,3 +54,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.local
+
+backend/ml_model_server/models/*.pkl
+backend/ml_model_server/dna_profiles/

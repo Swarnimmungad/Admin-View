@@ -218,6 +218,9 @@ async function cleanStaleSessions() {
   }
 }
 
+scheduleIsolationForestRetrainer();
+scheduleDnaProfileBuilder();
+
 setTimeout(() => {
   void cleanStaleSessions();
   setInterval(() => {

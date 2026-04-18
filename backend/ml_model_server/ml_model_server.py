@@ -16,7 +16,12 @@ from kafka import KafkaConsumer, KafkaProducer
 from kafka.errors import KafkaError, NoBrokersAvailable
 
 from collusion_detector import register_collusion_routes
+from dna_bp import dna_bp
 from feature_pipeline import load_feature_schema, vectorize_features
+from forecast_bp import forecast_bp
+from isolation_forest_bp import isolation_forest_bp
+from isolation_forest_model import score_session as score_zero_day_session
+from behavioral_dna import match_dna
 
 
 logging.basicConfig(level=logging.INFO)
@@ -41,6 +46,9 @@ ITS_SCORES_TOPIC = os.getenv("KAFKA_ITS_SCORES_TOPIC", "its.scores")
 
 app = Flask(__name__)
 register_collusion_routes(app)
+app.register_blueprint(isolation_forest_bp)
+app.register_blueprint(dna_bp)
+app.register_blueprint(forecast_bp)
 FEATURE_SCHEMA = load_feature_schema()
 FEATURES = FEATURE_SCHEMA["ordered_features"]
 
@@ -160,6 +168,47 @@ def predict_single(payload_or_features: Dict[str, Any]) -> Dict[str, Any]:
 
 def _single_payload_response(prediction: Dict[str, Any]) -> Dict[str, Any]:
     return prediction
+
+
+def compute_zero_day_boost(anomaly_score: float, is_anomaly: bool, model_ready: bool = True) -> float:
+    if not model_ready:
+        return 0.0
+    if is_anomaly and anomaly_score >= 0.85:
+        return 0.20
+    if is_anomaly and anomaly_score >= 0.70:
+        return 0.14
+    if is_anomaly and anomaly_score >= 0.55:
+        return 0.08
+    if (not is_anomaly) and anomaly_score >= 0.75:
+        return 0.04
+    return 0.0
+
+
+def compute_dna_boost(dna_result: Dict[str, Any]) -> float:
+    if not dna_result.get("profileReady"):
+        return 0.0
+    similarity = float(dna_result.get("similarityScore", 1.0) or 1.0)
+    is_match = bool(dna_result.get("isMatch", True))
+    if (not is_match) and similarity < 0.40:
+        return 0.45
+    if (not is_match) and similarity < 0.55:
+        return 0.32
+    if (not is_match) and similarity < 0.72:
+        return 0.18
+    if is_match and similarity < 0.80:
+        return 0.05
+    return 0.0
+
+
+def compute_browser_exfil_boost(browser_exfil_data: Dict[str, Any]) -> float:
+    risk = str((browser_exfil_data or {}).get("exfilRisk", "CLEAR") or "CLEAR").upper()
+    if risk == "HIGH":
+        return 0.40
+    if risk == "MEDIUM":
+        return 0.25
+    if risk == "LOW":
+        return 0.10
+    return 0.0
 
 
 # ============================================================
@@ -399,19 +448,56 @@ def _handle_behavioral_message(event: Dict[str, Any]) -> None:
     event = event or {}
     metrics = event.get("metrics") or {}
     prediction = predict_single(metrics)
+    zero_day_result = score_zero_day_session(prediction.get("feature_vector") or metrics.get("features") or [])
+    zero_day_boost = compute_zero_day_boost(
+        float(zero_day_result.get("anomalyScore", 0.0) or 0.0),
+        bool(zero_day_result.get("isAnomaly", False)),
+        bool(zero_day_result.get("modelReady", False)),
+    )
+    dna_payload = event.get("keystrokeDNA") or event.get("keystroke_dna") or {}
+    dna_result = match_dna(str(event.get("employeeId") or ""), dna_payload) if dna_payload else {
+        "similarityScore": 1.0,
+        "isMatch": True,
+        "meanZScore": 0.0,
+        "profileReady": False,
+        "sessionCount": 0,
+    }
+    dna_boost = compute_dna_boost(dna_result)
+    browser_exfil_data = event.get("browserExfilData") or event.get("browser_exfil_data") or {}
+    browser_exfil_boost = compute_browser_exfil_boost(browser_exfil_data)
+    phone_boost = float(event.get("phoneBoost", 0.0) or 0.0)
+    head_pose_boost = float(event.get("headPoseBoost", 0.0) or 0.0)
+    collusion_boost = float(event.get("collusionBoost", 0.0) or 0.0)
+    its_score_raw = float(prediction["its_score"])
+    its_score_final = min(1.0, its_score_raw + phone_boost + head_pose_boost + collusion_boost + zero_day_boost + dna_boost + browser_exfil_boost)
     result = {
         "eventId": event.get("eventId"),
         "employeeId": event.get("employeeId"),
+        "employeeName": event.get("employeeName"),
         "sessionId": event.get("sessionId"),
-        "its_score": prediction["its_score"],
-        "breach": bool(prediction["breach"]),
+        "its_score": round(its_score_final, 4),
+        "itsScoreRaw": round(its_score_raw, 4),
+        "itsScoreFinal": round(its_score_final, 4),
+        "phoneBoost": round(phone_boost, 4),
+        "headPoseBoost": round(head_pose_boost, 4),
+        "collusionBoost": round(collusion_boost, 4),
+        "zeroDayBoost": round(zero_day_boost, 4),
+        "zeroDayResult": zero_day_result,
+        "dnaBoost": round(dna_boost, 4),
+        "dnaResult": dna_result,
+        "browserExfilBoost": round(browser_exfil_boost, 4),
+        "browserExfilData": browser_exfil_data,
+        "breach": bool(its_score_final >= MODEL_THRESHOLD),
         "timestamp": event.get("timestamp") or datetime.utcnow().isoformat() + "Z",
         "features": metrics,
+        "featureVector": prediction.get("feature_vector") or [],
+        "keystrokeDNA": dna_payload,
     }
     safe_produce(ITS_SCORES_TOPIC, result)
     print(
         f"[ML] Scored {event.get('employeeId')}: "
-        f"ITS={prediction['its_score']:.4f} breach={bool(prediction['breach'])}"
+        f"ITS={its_score_final:.4f} breach={bool(result['breach'])} "
+        f"zd=+{zero_day_boost:.2f} dna=+{dna_boost:.2f} exfil=+{browser_exfil_boost:.2f}"
     )
 
 

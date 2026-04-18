@@ -118,6 +118,15 @@ TERMINAL_NAMES = {
 
 SCREEN_RECORDERS = {"obs64.exe", "obs.exe", "screenrec.exe", "camtasia.exe", "bandicam.exe"}
 COMPRESSION_TOOLS = {"7z.exe", "winrar.exe", "rar.exe", "zip.exe"}
+SUSPICIOUS_DOMAINS = [
+    "drive.google.com", "docs.google.com", "dropbox.com", "www.dropbox.com",
+    "wetransfer.com", "we.tl", "onedrive.live.com", "mail.google.com",
+    "mail.yahoo.com", "outlook.live.com", "mega.nz", "mediafire.com",
+    "sendspace.com", "gofile.io",
+]
+BROWSER_PROCESS_NAMES = {"chrome.exe", "firefox.exe", "msedge.exe", "brave.exe", "opera.exe"}
+_reverse_dns_cache: Dict[str, str] = {}
+_browser_bytes_sent_prev = 0
 
 
 PII_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
@@ -996,6 +1005,71 @@ class EncryptionEngine:
         return "100MB+"
 
 
+def monitor_browser_connections() -> Dict[str, Any]:
+    global _browser_bytes_sent_prev
+    if psutil is None:
+        return {
+            "suspiciousDomainDetected": False,
+            "detectedDomains": [],
+            "uploadRateKbps": 0.0,
+            "exfilRisk": "CLEAR",
+            "browserProcessActive": False,
+        }
+
+    detected_domains = set()
+    browser_process_active = False
+    for proc in psutil.process_iter(["pid", "name"]):
+        try:
+            name = str(proc.info.get("name") or "").lower()
+            if name not in BROWSER_PROCESS_NAMES:
+                continue
+            browser_process_active = True
+            for conn in proc.connections(kind="inet"):
+                if conn.status != psutil.CONN_ESTABLISHED or not getattr(conn, "raddr", None):
+                    continue
+                remote_ip = getattr(conn.raddr, "ip", None) or (conn.raddr[0] if isinstance(conn.raddr, tuple) and conn.raddr else None)
+                if not remote_ip:
+                    continue
+                domain = _reverse_dns_cache.get(remote_ip)
+                if domain is None:
+                    try:
+                        domain = socket.getfqdn(remote_ip).lower()
+                    except Exception:
+                        domain = ""
+                    _reverse_dns_cache[remote_ip] = domain
+                if any(suspect in domain for suspect in SUSPICIOUS_DOMAINS):
+                    detected_domains.add(domain)
+        except Exception:
+            continue
+
+    bytes_sent_current = 0
+    try:
+        io_counters = psutil.net_io_counters(pernic=False)
+        bytes_sent_current = int(io_counters.bytes_sent)
+    except Exception:
+        bytes_sent_current = _browser_bytes_sent_prev
+    upload_rate_kbps = max(0.0, (bytes_sent_current - _browser_bytes_sent_prev) / max(BATCH_SECONDS, 1) / 1024.0)
+    _browser_bytes_sent_prev = bytes_sent_current
+
+    suspicious_detected = bool(detected_domains)
+    if suspicious_detected and upload_rate_kbps > 500:
+        exfil_risk = "HIGH"
+    elif suspicious_detected and upload_rate_kbps > 100:
+        exfil_risk = "MEDIUM"
+    elif suspicious_detected:
+        exfil_risk = "LOW"
+    else:
+        exfil_risk = "CLEAR"
+
+    return {
+        "suspiciousDomainDetected": suspicious_detected,
+        "detectedDomains": sorted(detected_domains),
+        "uploadRateKbps": round(upload_rate_kbps, 2),
+        "exfilRisk": exfil_risk,
+        "browserProcessActive": browser_process_active,
+    }
+
+
 class TelemetryClient:
     def __init__(self, auth: AuthClient) -> None:
         self.auth = auth
@@ -1004,6 +1078,13 @@ class TelemetryClient:
         self.session_started_at = time.time()
         self.last_feature_vector: List[float] = []
         self._load_spool()
+        self.last_browser_exfil_data = {
+            "suspiciousDomainDetected": False,
+            "detectedDomains": [],
+            "uploadRateKbps": 0.0,
+            "exfilRisk": "CLEAR",
+            "browserProcessActive": False,
+        }
 
     def headers(self) -> Dict[str, str]:
         return {
@@ -1109,6 +1190,7 @@ class TelemetryClient:
             "window_focus_time": float(feature_vector[18] if len(feature_vector) > 18 else 0),
             "screenshot_event_count": float(feature_vector[19] if len(feature_vector) > 19 else 0),
         }
+        self.last_browser_exfil_data = monitor_browser_connections()
         payload = {
             "sessionId": session_id,
             "deviceId": self.auth.get_device_id(),
@@ -1144,6 +1226,7 @@ class TelemetryClient:
             "sessionStartedAt": datetime.fromtimestamp(self.session_started_at, tz=timezone.utc).isoformat(),
             "screen_risk_score": 0.0,
             "mood_stress_score": 0.2,
+            "browserExfilData": self.last_browser_exfil_data,
         }
 
         try:

@@ -6,6 +6,7 @@ import DataSyncService from "../services/DataSync.js";
 import SystemAlert from "../models/SystemAlerts.js";
 import EvidenceArtifact from "../models/EvidenceArtifact.js";
 import Event from "../models/Event.js";
+import ITSScore from "../models/ITSScore.js";
 import {
   buildWorkspaceFilter,
   buildWorkspaceMatch,
@@ -131,11 +132,12 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
     // Get active sessions for each employee
     const employeeData = await Promise.all(
       employees.map(async (emp) => {
-        const [activeSessions] = await Promise.all([
+        const [activeSessions, latestItsSignal] = await Promise.all([
           Session.countDocuments({
             employeeId: emp.employeeId,
             status: "active",
           }),
+          ITSScore.findOne({ employeeId: emp.employeeId }).sort({ timestamp: -1 }).lean(),
         ]);
         const presence = buildPresenceFromEmployee(emp);
 
@@ -155,6 +157,7 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
           activeSessions: activeSessions,
           workSchedule: emp.workSchedule,
           monitoringSettings: emp.monitoringSettings,
+          latestItsSignal: latestItsSignal || null,
         };
       })
     );
@@ -204,6 +207,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
       recentTracking,
       alertsCount,
       activeSession,
+      latestItsSignal,
     ] = await Promise.all([
       Session.countDocuments({ employeeId, status: "active" }),
       Session.countDocuments({ employeeId }),
@@ -214,6 +218,9 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
       SystemAlert.countDocuments({ employeeId, status: "new" }),
       Session.findOne({ employeeId, status: "active" })
         .sort({ startTime: -1 })
+        .lean(),
+      ITSScore.findOne({ employeeId })
+        .sort({ timestamp: -1 })
         .lean(),
     ]);
 
@@ -278,6 +285,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
               recordedAt: latestMoodEvent.createdAt || null,
             }
           : null,
+        latestItsSignal: latestItsSignal || null,
         recentWorkflowEvents: (recentWorkflowEvents || []).map((event) => ({
           id: String(event._id),
           timestamp: event.timestamp || event.createdAt,

@@ -4,6 +4,8 @@ import SystemAlert from "../models/SystemAlerts.js";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { workspaceScope } from "../middleware/workspaceScope.js";
 import { logger } from "../utils/logger.js";
+import GeneratedReport from "../models/GeneratedReport.js";
+import { generateForensicReport } from "../services/forensicReportService.js";
 import { toWorkspaceObjectIds } from "../services/workspaceQueries.js";
 
 const router = express.Router();
@@ -281,3 +283,32 @@ function analyzeRiskFactors(analytics) {
 }
 
 export default router;
+
+
+router.post("/generate", adminAuthMiddleware, async (req, res) => {
+  try {
+    const { employeeId, sessionId, options = {} } = req.body || {};
+    if (!employeeId || !sessionId) {
+      return res.status(400).json({ success: false, message: "employeeId and sessionId are required" });
+    }
+    const result = await generateForensicReport(employeeId, sessionId, {
+      ...options,
+      reportedBy: req.admin?.name || req.admin?.username || req.admin?.email || "Admin",
+    });
+    const dateLabel = new Date(result.generatedAt).toISOString().slice(0, 10);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="AdminView_Report_${String(result.employeeName).replace(/\s+/g, "_")}_${dateLabel}.pdf"`);
+    return res.send(result.buffer);
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Failed to generate forensic report", error: error.message });
+  }
+});
+
+router.get("/list", adminAuthMiddleware, async (_req, res) => {
+  try {
+    const reports = await GeneratedReport.find({}).sort({ generatedAt: -1 }).limit(100).lean();
+    return res.json({ success: true, reports });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Failed to fetch generated reports", error: error.message });
+  }
+});
