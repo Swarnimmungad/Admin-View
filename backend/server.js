@@ -15,6 +15,8 @@ import dotenv from "dotenv";
 import { Inngest } from "inngest";
 import { serve } from "inngest/express";
 import { logger } from "./utils/logger.js";
+import { scheduleIsolationForestRetrainer } from "./jobs/isolationForestRetrainer.js";
+import { scheduleDnaProfileBuilder } from "./jobs/dnaProfileBuilder.js";
 
 dotenv.config();
 

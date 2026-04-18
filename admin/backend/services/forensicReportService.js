@@ -1,5 +1,4 @@
 import crypto from "crypto";
-import PDFDocument from "pdfkit";
 import Groq from "groq-sdk";
 import mongoose from "mongoose";
 import GeneratedReport from "../models/GeneratedReport.js";
@@ -20,7 +19,7 @@ function collectPdfBuffer(doc) {
 
 function scoreBar(score) {
   const filled = Math.max(0, Math.min(10, Math.round(Number(score || 0) * 10)));
-  return `${"?".repeat(filled)}${"?".repeat(10 - filled)} ${Number(score || 0).toFixed(2)}`;
+  return `${"#".repeat(filled)}${"-".repeat(10 - filled)} ${Number(score || 0).toFixed(2)}`;
 }
 
 function splitRecommendations(text) {
@@ -133,6 +132,10 @@ export async function generateForensicReport(employeeId, sessionId, options = {}
 
   const generatedAt = new Date().toISOString();
   const totalPages = includeCollusionData && collusionAlerts.length ? 7 : 6;
+  const { default: PDFDocument } = await import("pdfkit").catch(() => ({ default: null }));
+  if (!PDFDocument) {
+    throw new Error("pdfkit is not installed in admin/backend. Run: npm --prefix admin/backend install");
+  }
   const doc = new PDFDocument({ margin: 40, size: "A4" });
   doc.font("Helvetica");
 

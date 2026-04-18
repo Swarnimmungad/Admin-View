@@ -39,7 +39,6 @@ import CollusionGraphPanel from '@/components/CollusionGraphPanel'
 import CollusionAlertsFeed from '@/components/CollusionAlertsFeed'
 import ForecastDashboard from '@/components/ForecastDashboard'
 import ReportsPanel from '@/components/ReportsPanel'
-import NLQueryInterface from '@/components/NLQueryInterface'
 import { filterEmployeesForCards } from '@/lib/employeeSearch'
 
 type ServiceStatus = {
@@ -684,7 +683,6 @@ export default function DashboardPage() {
           )}
         </GlassCard>
       </div>
-      <NLQueryInterface />
     </AppShell>
   )
 }

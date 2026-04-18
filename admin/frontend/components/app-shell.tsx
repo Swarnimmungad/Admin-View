@@ -25,6 +25,16 @@ interface AppShellProps {
   children: React.ReactNode
 }
 
+
+function prettifyAdminLabel(value: string) {
+  return String(value || '')
+    .replace(/[_.-]+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ') || 'Admin View'
+}
+
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/app/dashboard' },
   { icon: Building2, label: 'Departments', path: '/admin/app/departments' },
@@ -54,9 +64,9 @@ export function AppShell({ children }: AppShellProps) {
       try {
         const parsed = JSON.parse(rawAdmin)
         const username = parsed?.username || parsed?.email || 'Admin View'
-        setAdminLabel(String(username))
+        setAdminLabel(prettifyAdminLabel(String(username)))
       } catch {
-        setAdminLabel('Admin View')
+        setAdminLabel(prettifyAdminLabel('Admin View'))
       }
     }
   }, [router])
