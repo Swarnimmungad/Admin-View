@@ -4,15 +4,18 @@
 import React from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
+  AlertTriangle,
   Bot,
   Camera,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   FolderClosed,
   Lock,
   Power,
   Send,
   Shield,
+  TerminalSquare,
   User,
 } from 'lucide-react'
 import { AppShell } from '@/components/app-shell'
@@ -1020,25 +1023,34 @@ export default function EmployeeDetailPage() {
               )}
             </section>
 
-            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+            <section className="relative overflow-hidden rounded-[22px] border border-white/10 bg-[radial-gradient(circle_at_top_left,rgba(16,92,73,0.16),transparent_38%),linear-gradient(180deg,#131322_0%,#10101a_100%)] p-6 shadow-[0_18px_60px_rgba(0,0,0,0.28)]">
+              <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,rgba(255,255,255,0.02),transparent_32%,transparent_68%,rgba(255,255,255,0.01))]" />
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-white">File Monitoring</h2>
-                  <p className="mt-1 text-sm text-[#9ca3af]">
+                <div className="relative z-10">
+                  <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-200/85">
+                    <FolderClosed className="h-3.5 w-3.5" />
+                    File Intelligence
+                  </div>
+                  <h2 className="text-[1.65rem] font-semibold text-white">File Monitoring</h2>
+                  <p className="mt-2 max-w-3xl text-sm leading-6 text-[#9ca3af]">
                     Desktop agent metadata for current files, recent file actions, and suspicious movement signals.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-white/40">
-                  <span>{fileActivity?.current?.length || 0} open</span>
-                  <span>•</span>
-                  <span>{fileActivity?.timeline?.length || 0} events</span>
-                  <span>•</span>
-                  <span>{fileActivity?.alerts?.length || 0} flagged</span>
+                <div className="relative z-10 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-white/55">
+                    {fileActivity?.current?.length || 0} open
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-white/55">
+                    {fileActivity?.timeline?.length || 0} events
+                  </span>
+                  <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-200/80">
+                    {fileActivity?.alerts?.length || 0} flagged
+                  </span>
                 </div>
               </div>
 
-              <div className="grid gap-4 xl:grid-cols-3">
-                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+              <div className="relative z-10 grid gap-4 xl:grid-cols-3">
+                <div className="rounded-[18px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(255,255,255,0.02))] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
                       Current File Activity
@@ -1073,11 +1085,14 @@ export default function EmployeeDetailPage() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-sm text-white/35">No active file handles detected right now.</p>
+                    <div className="rounded-2xl border border-dashed border-white/10 bg-[#12121f]/80 px-4 py-8 text-center">
+                      <FolderClosed className="mx-auto h-8 w-8 text-white/20" />
+                      <p className="mt-3 text-sm text-white/45">No active file handles detected right now.</p>
+                    </div>
                   )}
                 </div>
 
-                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                <div className="rounded-[18px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(255,255,255,0.02))] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
                       Recent File Timeline
@@ -1102,11 +1117,14 @@ export default function EmployeeDetailPage() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-sm text-white/35">The desktop agent has not reported file activity yet.</p>
+                    <div className="rounded-2xl border border-dashed border-white/10 bg-[#12121f]/80 px-4 py-8 text-center">
+                      <Shield className="mx-auto h-8 w-8 text-white/20" />
+                      <p className="mt-3 text-sm text-white/45">The desktop agent has not reported file activity yet.</p>
+                    </div>
                   )}
                 </div>
 
-                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                <div className="rounded-[18px] border border-amber-500/10 bg-[linear-gradient(180deg,rgba(245,158,11,0.05),rgba(255,255,255,0.02))] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
                       Suspicious File Alerts
@@ -1130,33 +1148,50 @@ export default function EmployeeDetailPage() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-sm text-white/35">No suspicious file movement alerts for this employee yet.</p>
+                    <div className="rounded-2xl border border-dashed border-amber-500/10 bg-[#12121f]/80 px-4 py-8 text-center">
+                      <AlertTriangle className="mx-auto h-8 w-8 text-amber-200/20" />
+                      <p className="mt-3 text-sm text-white/45">No suspicious file movement alerts for this employee yet.</p>
+                    </div>
                   )}
                 </div>
               </div>
             </section>
 
-            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+            <section className="relative overflow-hidden rounded-[22px] border border-white/10 bg-[radial-gradient(circle_at_top_right,rgba(77,97,255,0.15),transparent_35%),linear-gradient(180deg,#131322_0%,#10101a_100%)] p-6 shadow-[0_18px_60px_rgba(0,0,0,0.28)]">
+              <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.02),transparent_34%,transparent_70%,rgba(255,255,255,0.01))]" />
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-white">Terminal & Clipboard Intelligence</h2>
-                  <p className="mt-1 text-sm text-[#9ca3af]">
+                <div className="relative z-10">
+                  <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-400/20 bg-blue-400/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-blue-200/85">
+                    <TerminalSquare className="h-3.5 w-3.5" />
+                    Command Intelligence
+                  </div>
+                  <h2 className="text-[1.65rem] font-semibold text-white">Terminal & Clipboard Intelligence</h2>
+                  <p className="mt-2 max-w-3xl text-sm leading-6 text-[#9ca3af]">
                     Sanitized command telemetry and clipboard metadata from the employee workstation.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-white/40">
-                  <span>{terminalActivity?.isCurrentlyOpen ? 'terminal open' : 'terminal idle'}</span>
-                  <span>•</span>
-                  <span>{terminalActivity?.commands?.length || 0} commands</span>
-                  <span>•</span>
-                  <span>{terminalActivity?.blocked?.length || 0} blocked</span>
-                  <span>•</span>
-                  <span>{clipboardActivity?.history?.length || 0} clipboard events</span>
+                <div className="relative z-10 flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-3 py-1 text-xs font-medium ${
+                    terminalActivity?.isCurrentlyOpen
+                      ? 'border border-red-500/20 bg-red-500/10 text-red-200/85'
+                      : 'border border-white/10 bg-white/[0.04] text-white/55'
+                  }`}>
+                    {terminalActivity?.isCurrentlyOpen ? 'terminal open' : 'terminal idle'}
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-white/55">
+                    {terminalActivity?.commands?.length || 0} commands
+                  </span>
+                  <span className="rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-200/80">
+                    {terminalActivity?.blocked?.length || 0} blocked
+                  </span>
+                  <span className="rounded-full border border-blue-400/20 bg-blue-400/10 px-3 py-1 text-xs font-medium text-blue-200/80">
+                    {clipboardActivity?.history?.length || 0} clipboard events
+                  </span>
                 </div>
               </div>
 
-              <div className="grid gap-4 xl:grid-cols-2">
-                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+              <div className="relative z-10 grid gap-4 xl:grid-cols-2">
+                <div className="rounded-[18px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(255,255,255,0.02))] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
@@ -1218,9 +1253,12 @@ export default function EmployeeDetailPage() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-sm text-white/35">
-                      No command-line executions have been reported for this employee yet.
-                    </p>
+                    <div className="rounded-2xl border border-dashed border-white/10 bg-[#12121f]/80 px-4 py-8 text-center">
+                      <TerminalSquare className="mx-auto h-8 w-8 text-white/20" />
+                      <p className="mt-3 text-sm text-white/45">
+                        No command-line executions have been reported for this employee yet.
+                      </p>
+                    </div>
                   )}
 
                   {terminalActivity?.blocked?.length ? (
@@ -1242,7 +1280,7 @@ export default function EmployeeDetailPage() {
                   ) : null}
                 </div>
 
-                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                <div className="rounded-[18px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(255,255,255,0.02))] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
@@ -1256,7 +1294,7 @@ export default function EmployeeDetailPage() {
                   </div>
 
                   {clipboardActivity?.latest ? (
-                    <div className="rounded-lg border border-white/8 bg-white/[0.03] p-4">
+                    <div className="rounded-[18px] border border-blue-400/10 bg-[linear-gradient(180deg,rgba(59,130,246,0.06),rgba(255,255,255,0.02))] p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
@@ -1289,7 +1327,10 @@ export default function EmployeeDetailPage() {
                       </div>
                     </div>
                   ) : (
-                    <p className="text-sm text-white/35">No clipboard metadata has been captured for this employee yet.</p>
+                    <div className="rounded-2xl border border-dashed border-white/10 bg-[#12121f]/80 px-4 py-8 text-center">
+                      <ClipboardList className="mx-auto h-8 w-8 text-white/20" />
+                      <p className="mt-3 text-sm text-white/45">No clipboard metadata has been captured for this employee yet.</p>
+                    </div>
                   )}
 
                   {clipboardActivity?.history?.length ? (
