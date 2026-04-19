@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Groq from "groq-sdk";
 import DataSyncService from "./DataSync.js";
+import { markGroqSuccess } from "./providerHealth.js";
 
 const getGroqClient = () =>
   new Groq({
@@ -617,6 +618,8 @@ class SessionSummarizerService {
         "Groq returned empty content in choices[0].message.content",
       );
     }
+
+    markGroqSuccess();
 
     return content;
   }

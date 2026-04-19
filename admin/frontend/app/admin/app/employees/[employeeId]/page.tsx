@@ -789,7 +789,7 @@ export default function EmployeeDetailPage() {
                     <SessionStatusBadge isActive={employee.isActive} lastSeen={employee.lastSeen || employee.lastActivity} />
                   </div>
                   <Button onClick={handleGenerateReport} disabled={generatingReport} className="bg-[#1a9e6e] hover:bg-[#16855d]">
-                    {generatingReport ? 'Generating report...' : '?? Generate Forensic Report'}
+                    {generatingReport ? 'Generating report...' : '🖨️ Generate Forensic Report'}
                   </Button>
                 </div>
               </div>
@@ -1001,105 +1001,124 @@ export default function EmployeeDetailPage() {
                     Risk indicators found:{' '}
                     {sessionSummary?.riskHighlights?.length ? sessionSummary.riskHighlights.join(', ') : 'None in last 30 minutes'}
                   </p>
-                  <div className="mt-5 grid gap-4 xl:grid-cols-3">
-                    <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
-                      <div className="mb-3 flex items-center justify-between gap-3">
-                        <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
-                          Current File Activity
-                        </h3>
-                        <span className="text-xs text-white/35">{fileActivity?.current?.length || 0} open</span>
-                      </div>
-                      {fileActivity?.current?.length ? (
-                        <div className="space-y-3">
-                          {fileActivity.current.map((item: any, index: number) => (
-                            <div
-                              key={`${item.fileName}-${String(item.lastSeenAt)}-${index}`}
-                              className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
-                            >
-                              <p className="text-sm font-medium text-white">{item.fileName}</p>
-                              <p className="mt-1 text-xs text-white/40">
-                                {item.processName} · {item.directoryClass}
-                              </p>
-                              <div className="mt-2 flex flex-wrap items-center gap-2">
-                                {item.sensitive ? (
-                                  <span className="rounded-full border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase text-red-300">
-                                    Sensitive
-                                  </span>
-                                ) : null}
-                                {item.suspicious ? (
-                                  <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase text-amber-300">
-                                    Watched
-                                  </span>
-                                ) : null}
-                                <span className="text-xs text-white/35">{formatTimeOnly(item.lastSeenAt)}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-white/35">No active file handles detected right now.</p>
-                      )}
-                    </div>
-
-                    <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
-                      <div className="mb-3 flex items-center justify-between gap-3">
-                        <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
-                          Recent File Timeline
-                        </h3>
-                        <span className="text-xs text-white/35">{fileActivity?.timeline?.length || 0} events</span>
-                      </div>
-                      {fileActivity?.timeline?.length ? (
-                        <div className="space-y-2">
-                          {fileActivity.timeline.map((item: any, index: number) => (
-                            <div
-                              key={`${item.fileName}-${item.operation}-${String(item.at)}-${index}`}
-                              className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
-                            >
-                              <p className="text-sm font-medium capitalize text-white">
-                                {String(item.operation || 'opened').replace(/_/g, ' ')} {item.fileName}
-                              </p>
-                              <p className="mt-1 text-xs text-white/40">
-                                {item.directoryClass} · {item.processName}
-                              </p>
-                              <p className="mt-2 text-xs text-white/35">{formatDateTime(item.at)}</p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-white/35">The desktop agent has not reported file activity yet.</p>
-                      )}
-                    </div>
-
-                    <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
-                      <div className="mb-3 flex items-center justify-between gap-3">
-                        <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
-                          Suspicious File Alerts
-                        </h3>
-                        <span className="text-xs text-white/35">{fileActivity?.alerts?.length || 0} flagged</span>
-                      </div>
-                      {fileActivity?.alerts?.length ? (
-                        <div className="space-y-2">
-                          {fileActivity.alerts.map((item: any, index: number) => (
-                            <div
-                              key={`${item.title}-${item.detail}-${String(item.at)}-${index}`}
-                              className="rounded-lg border border-red-500/15 bg-red-500/5 px-3 py-3"
-                            >
-                              <p className="text-sm font-medium text-white">{item.title}</p>
-                              <p className="mt-1 text-xs text-red-200/80">{item.detail}</p>
-                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-red-300/80">
-                                {item.matchedKeyword ? <span>Keyword: {item.matchedKeyword}</span> : null}
-                                <span>{formatTimeOnly(item.at)}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-white/35">No suspicious file movement alerts for this employee yet.</p>
-                      )}
-                    </div>
-                  </div>
                 </>
               )}
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-white">File Monitoring</h2>
+                  <p className="mt-1 text-sm text-[#9ca3af]">
+                    Desktop agent metadata for current files, recent file actions, and suspicious movement signals.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-white/40">
+                  <span>{fileActivity?.current?.length || 0} open</span>
+                  <span>•</span>
+                  <span>{fileActivity?.timeline?.length || 0} events</span>
+                  <span>•</span>
+                  <span>{fileActivity?.alerts?.length || 0} flagged</span>
+                </div>
+              </div>
+
+              <div className="grid gap-4 xl:grid-cols-3">
+                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                      Current File Activity
+                    </h3>
+                    <span className="text-xs text-white/35">{fileActivity?.current?.length || 0} open</span>
+                  </div>
+                  {fileActivity?.current?.length ? (
+                    <div className="space-y-3">
+                      {fileActivity.current.map((item: any, index: number) => (
+                        <div
+                          key={`${item.fileName}-${String(item.lastSeenAt)}-${index}`}
+                          className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
+                        >
+                          <p className="text-sm font-medium text-white">{item.fileName}</p>
+                          <p className="mt-1 text-xs text-white/40">
+                            {item.processName} · {item.directoryClass}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            {item.sensitive ? (
+                              <span className="rounded-full border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase text-red-300">
+                                Sensitive
+                              </span>
+                            ) : null}
+                            {item.suspicious ? (
+                              <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase text-amber-300">
+                                Watched
+                              </span>
+                            ) : null}
+                            <span className="text-xs text-white/35">{formatTimeOnly(item.lastSeenAt)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/35">No active file handles detected right now.</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                      Recent File Timeline
+                    </h3>
+                    <span className="text-xs text-white/35">{fileActivity?.timeline?.length || 0} events</span>
+                  </div>
+                  {fileActivity?.timeline?.length ? (
+                    <div className="space-y-2">
+                      {fileActivity.timeline.map((item: any, index: number) => (
+                        <div
+                          key={`${item.fileName}-${item.operation}-${String(item.at)}-${index}`}
+                          className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
+                        >
+                          <p className="text-sm font-medium capitalize text-white">
+                            {String(item.operation || 'opened').replace(/_/g, ' ')} {item.fileName}
+                          </p>
+                          <p className="mt-1 text-xs text-white/40">
+                            {item.directoryClass} · {item.processName}
+                          </p>
+                          <p className="mt-2 text-xs text-white/35">{formatDateTime(item.at)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/35">The desktop agent has not reported file activity yet.</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                      Suspicious File Alerts
+                    </h3>
+                    <span className="text-xs text-white/35">{fileActivity?.alerts?.length || 0} flagged</span>
+                  </div>
+                  {fileActivity?.alerts?.length ? (
+                    <div className="space-y-2">
+                      {fileActivity.alerts.map((item: any, index: number) => (
+                        <div
+                          key={`${item.title}-${item.detail}-${String(item.at)}-${index}`}
+                          className="rounded-lg border border-red-500/15 bg-red-500/5 px-3 py-3"
+                        >
+                          <p className="text-sm font-medium text-white">{item.title}</p>
+                          <p className="mt-1 text-xs text-red-200/80">{item.detail}</p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-red-300/80">
+                            {item.matchedKeyword ? <span>Keyword: {item.matchedKeyword}</span> : null}
+                            <span>{formatTimeOnly(item.at)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/35">No suspicious file movement alerts for this employee yet.</p>
+                  )}
+                </div>
+              </div>
             </section>
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

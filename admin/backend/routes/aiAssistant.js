@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import adminAuthMiddleware from "../middleware/adminAuth.js";
 import { logger } from "../utils/logger.js";
 import DataSyncService from "../services/DataSync.js";
+import { markGroqSuccess } from "../services/providerHealth.js";
 
 const router = express.Router();
 const dataSyncService = new DataSyncService();
@@ -156,6 +157,8 @@ Context Employee Workflow: ${JSON.stringify(workflowContext)}
         success: true,
       });
     }
+
+    markGroqSuccess();
 
     return res.json({
       success: true,

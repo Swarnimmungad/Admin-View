@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import GeneratedReport from "../models/GeneratedReport.js";
 import ITSScore from "../models/ITSScore.js";
 import CollusionAlert from "../models/CollusionAlert.js";
+import { markGroqSuccess } from "./providerHealth.js";
 
 const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
@@ -63,6 +64,7 @@ async function generateExecutiveSummary(context) {
       },
     ],
   });
+  markGroqSuccess();
 
   const content = completion.choices?.[0]?.message?.content || "";
   const [summaryPart, recommendationsPart] = content.split(/recommended investigation actions[:\n]/i);

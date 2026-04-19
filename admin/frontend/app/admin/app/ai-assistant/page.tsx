@@ -105,6 +105,8 @@ export default function AIAssistantPage() {
   const [expandedMessageIds, setExpandedMessageIds] = useState<Record<string, boolean>>({})
   const [history, setHistory] = useState<string[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
+  const isEmptyConversation = messages.length === 1 && messages[0]?.id === 'intro' && !loading
+  const panelHeightClass = isEmptyConversation ? 'min-h-[760px]' : 'h-[calc(100vh-8rem)]'
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -261,7 +263,7 @@ export default function AIAssistantPage() {
         </section>
 
         <div className="grid gap-6 xl:grid-cols-[1.45fr_0.75fr]">
-          <section className="flex h-[calc(100vh-13rem)] flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,_rgba(18,19,31,0.98)_0%,_rgba(14,15,25,0.98)_100%)] shadow-[0_30px_80px_rgba(0,0,0,0.35)]">
+          <section className={`flex ${panelHeightClass} flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,_rgba(18,19,31,0.98)_0%,_rgba(14,15,25,0.98)_100%)] shadow-[0_30px_80px_rgba(0,0,0,0.35)]`}>
             <div className="border-b border-white/8 px-6 py-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -284,7 +286,7 @@ export default function AIAssistantPage() {
               </div>
             </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6">
+            <div className={`${isEmptyConversation ? 'min-h-[320px]' : 'flex-1'} space-y-5 overflow-y-auto px-6 py-6`}>
               {messages.map((message) => {
                 const hasRawResults = Array.isArray(message.rawResults) && message.rawResults.length > 0
                 const expanded = !!expandedMessageIds[message.id]
@@ -300,7 +302,7 @@ export default function AIAssistantPage() {
                       className={`max-w-[82%] rounded-[24px] px-5 py-4 text-sm leading-7 ${
                         message.role === 'user'
                           ? 'rounded-br-md bg-[linear-gradient(135deg,_#2563eb_0%,_#4f46e5_100%)] text-white shadow-[0_18px_35px_rgba(37,99,235,0.28)]'
-                          : 'rounded-bl-md border border-white/10 bg-[linear-gradient(180deg,_rgba(26,28,42,0.96)_0%,_rgba(19,21,31,0.98)_100%)] text-slate-100'
+                          : 'flex min-h-[245px] flex-col justify-between rounded-bl-md border border-white/10 bg-[linear-gradient(180deg,_rgba(26,28,42,0.96)_0%,_rgba(19,21,31,0.98)_100%)] text-slate-100'
                       }`}
                     >
                       {message.role === 'assistant' ? (
@@ -381,6 +383,31 @@ export default function AIAssistantPage() {
                 )
               })}
 
+              {isEmptyConversation ? (
+                <div className="flex min-h-[280px] items-center justify-center">
+                  <div className="w-full max-w-2xl rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,_rgba(20,22,34,0.96)_0%,_rgba(15,16,26,0.98)_100%)] p-6 text-center shadow-[0_20px_45px_rgba(0,0,0,0.28)]">
+                    <div className="mx-auto mb-4 inline-flex h-14 w-14 items-center justify-center rounded-3xl bg-violet-500/12 text-violet-200 shadow-[0_0_30px_rgba(139,92,246,0.18)]">
+                      <Sparkles className="h-6 w-6" />
+                    </div>
+                    <h3 className="text-xl font-semibold text-white">Start with a real investigation question</h3>
+                    <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-slate-400">
+                      This area should help you move immediately, not sit empty. Pick one of these common prompts and we will route it through the right assistant path.
+                    </p>
+                    <div className="mt-6 flex flex-wrap justify-center gap-2">
+                      {[...GENERAL_PROMPTS.slice(0, 2), ...DATA_PROMPTS.slice(0, 3)].map((prompt) => (
+                        <button
+                          key={prompt}
+                          onClick={() => void sendMessage(prompt)}
+                          className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08]"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
               {loading ? (
                 <div className="flex justify-start">
                   <div className="mr-3 mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-violet-400/25 bg-violet-500/10 text-violet-100">
@@ -445,7 +472,7 @@ export default function AIAssistantPage() {
             </div>
           </section>
 
-          <aside className="flex h-[calc(100vh-13rem)] flex-col gap-6">
+          <aside className={`flex ${panelHeightClass} flex-col gap-6`}>
             <div className="rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,_rgba(18,19,31,0.96)_0%,_rgba(14,15,24,0.96)_100%)] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.28)]">
               <div className="mb-4 flex items-center gap-3">
                 <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-200">

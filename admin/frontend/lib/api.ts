@@ -328,6 +328,14 @@ export const adminApi = {
     return adminRequest<{ success: boolean; forecast: any }>(`/forecast/employee/${encodeURIComponent(employeeId)}`)
   },
 
+  warRoomSnapshot() {
+    return adminRequest<{ success: boolean; snapshot: any; employees: any[]; orgThreat: any; countermeasures: any; eventStream: any[]; forecast: any; systemHealth: any }>('/war-room/snapshot')
+  },
+
+  warRoomThreatLevel() {
+    return adminRequest<{ success: boolean; organisationThreatLevel: string; averageItsScore: number; criticalCount: number; highCount: number; elevatedCount: number; normalCount: number; timestamp: string }>('/war-room/org-threat-level')
+  },
+
   generateForensicReport(payload: {
     employeeId: string
     sessionId: string

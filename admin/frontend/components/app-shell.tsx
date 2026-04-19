@@ -14,6 +14,8 @@ import {
   User,
   Settings,
   BarChart3,
+  ClipboardList,
+  ShieldAlert,
   Bot,
 } from 'lucide-react'
 import { GlassCard } from './glass-card'
@@ -36,10 +38,12 @@ function prettifyAdminLabel(value: string) {
 }
 
 const navItems = [
-  { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/app/dashboard' },
+  { icon: ShieldAlert, label: '⚔️ War Room', path: '/war-room', featured: true },
+  { icon: LayoutDashboard, label: 'Overview', path: '/admin/app/overview' },
+  { icon: BarChart3, label: 'Dashboard', path: '/admin/app/dashboard' },
   { icon: Building2, label: 'Departments', path: '/admin/app/departments' },
   { icon: FileText, label: 'Cases', path: '/admin/app/cases' },
-  { icon: BarChart3, label: 'Audit', path: '/admin/app/audit' },
+  { icon: ClipboardList, label: 'Audit', path: '/admin/app/audit' },
   { icon: Settings, label: 'Settings', path: '/admin/app/settings' },
   { icon: User, label: 'Profile', path: '/admin/app/profile' },
 ]
@@ -89,7 +93,7 @@ export function AppShell({ children }: AppShellProps) {
 
         <nav className="flex-1 p-4 space-y-2">
           {navItems.map((item) => {
-            const isActive = pathname === item.path
+            const isActive = pathname === item.path || (item.path === '/war-room' && (pathname === '/admin/app/dashboard' || pathname === '/admin/app/war-room'))
             return (
               <Link
                 key={item.path}
@@ -97,8 +101,12 @@ export function AppShell({ children }: AppShellProps) {
                 className={cn(
                   'nav-item flex items-center gap-3 w-full min-h-12 rounded-xl transition-all duration-200 border-l-2',
                   isActive
-                    ? 'active border-blue-500 bg-blue-500/10 text-blue-400'
-                    : 'border-transparent text-white/55 hover:text-white hover:bg-white/5'
+                    ? item.featured
+                      ? 'active border-red-400 bg-[linear-gradient(135deg,rgba(239,68,68,0.18),rgba(124,45,18,0.12))] text-red-50 shadow-[0_12px_35px_rgba(127,29,29,0.24)]'
+                      : 'active border-blue-500 bg-blue-500/10 text-blue-400'
+                    : item.featured
+                      ? 'border-red-500/20 bg-[linear-gradient(135deg,rgba(239,68,68,0.12),rgba(124,45,18,0.08))] text-red-100 shadow-[0_10px_30px_rgba(127,29,29,0.18)] hover:text-white hover:border-red-400/35'
+                      : 'border-transparent text-white/55 hover:text-white hover:bg-white/5'
                 )}
                 title={item.label}
               >

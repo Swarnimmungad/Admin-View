@@ -50,7 +50,7 @@ export default function AdminRegisterPage() {
     const token =
       typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
     if (token) {
-      router('/admin/app/dashboard', { replace: true })
+      router('/admin/app/overview', { replace: true })
     }
   }, [router])
 

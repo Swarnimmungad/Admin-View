@@ -1,6 +1,7 @@
 import Groq from "groq-sdk";
 import mongoose from "mongoose";
 import NLQueryLog from "../models/NLQueryLog.js";
+import { markGroqSuccess } from "./providerHealth.js";
 
 const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
@@ -42,6 +43,7 @@ async function generateQuery(question) {
       { role: "user", content: `${question}\n\n${SCHEMA_CONTEXT}` },
     ],
   });
+  markGroqSuccess();
   return JSON.parse(stripCodeFences(completion.choices?.[0]?.message?.content || "{}"));
 }
 
@@ -58,6 +60,7 @@ async function answerQuestion(question, rawResults) {
       { role: "user", content: `Question: ${question}\nQuery results: ${JSON.stringify(rawResults, null, 2)}\nAnswer in 3-5 sentences maximum.` },
     ],
   });
+  markGroqSuccess();
   return completion.choices?.[0]?.message?.content || "No answer available.";
 }
 

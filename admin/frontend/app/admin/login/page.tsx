@@ -40,7 +40,7 @@ export default function LoginPage() {
     const token =
       typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null
     if (token) {
-      router('/admin/app/dashboard', { replace: true })
+      router('/admin/app/overview', { replace: true })
     }
   }, [router])
 
@@ -56,7 +56,7 @@ export default function LoginPage() {
       }
       localStorage.setItem('adminToken', result.token)
       localStorage.setItem('adminUser', JSON.stringify(result.admin || {}))
-      router('/admin/app/dashboard')
+      router('/admin/app/overview')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {

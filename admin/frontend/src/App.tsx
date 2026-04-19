@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import LoginPage from '../app/admin/login/page'
 import RegisterPage from '../app/admin/register/page'
 import DashboardPage from '../app/admin/app/dashboard/page'
+import WarRoomPage from '../app/admin/app/war-room/page'
 import DepartmentsPage from '../app/admin/app/departments/page'
 import DepartmentDetailPage from '../app/admin/app/departments/[id]/page'
 import CasesPage from '../app/admin/app/cases/page'
@@ -21,7 +22,10 @@ export default function App() {
         <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
         <Route path="/admin/login" element={<LoginPage />} />
         <Route path="/admin/register" element={<RegisterPage />} />
-        <Route path="/admin/app/dashboard" element={<DashboardPage />} />
+        <Route path="/war-room" element={<WarRoomPage />} />
+        <Route path="/admin/app/overview" element={<DashboardPage />} />
+        <Route path="/admin/app/dashboard" element={<WarRoomPage />} />
+        <Route path="/admin/app/war-room" element={<WarRoomPage />} />
         <Route path="/admin/app/departments" element={<DepartmentsPage />} />
         <Route path="/admin/app/departments/:id" element={<DepartmentDetailPage />} />
         <Route path="/admin/app/cases" element={<CasesPage />} />
