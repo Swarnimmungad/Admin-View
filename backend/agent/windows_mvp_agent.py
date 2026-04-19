@@ -1381,6 +1381,11 @@ class TelemetryClient:
             "window_focus_time": float(feature_vector[18] if len(feature_vector) > 18 else 0),
             "screenshot_event_count": float(feature_vector[19] if len(feature_vector) > 19 else 0),
         }
+        latest_camera = next(
+            (event.get("payload", {}) for event in reversed(events) if event.get("eventType") == "camera_risk"),
+            {},
+        )
+        latest_head_pose = latest_camera.get("headPoseData") or {}
         self.last_browser_exfil_data = monitor_browser_connections()
         self.last_head_pose_data = _safe_head_pose_payload(
             **(latest_head_pose if isinstance(latest_head_pose, dict) else {})
