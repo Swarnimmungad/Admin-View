@@ -436,11 +436,23 @@ export const adminApi = {
         timeline?: Array<any>
         alerts?: Array<any>
       }
+      terminalActivity?: {
+        isCurrentlyOpen?: boolean
+        lastSeenAt?: string | null
+        commands?: Array<any>
+        blocked?: Array<any>
+      }
+      clipboardActivity?: {
+        latest?: any
+        history?: Array<any>
+      }
       summary: {
         total: number
         encryptedFiles: number
         blockedAttempts: number
         terminalEvents: number
+        blockedTerminalCommands?: number
+        clipboardEvents?: number
         usbEvents: number
         fileEvents?: number
         sensitiveFileEvents?: number

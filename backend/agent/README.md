@@ -12,6 +12,7 @@ Privacy-first desktop telemetry agent for Admin View.
   - process start/stop
   - app switching
   - terminal detections
+  - sanitized terminal command previews for command-line launches
   - protected file encryption events
   - consent-based camera risk metadata (face count, phone heuristic, head pose, gaze direction)
 - Sends batches to `POST /api/agent/telemetry`.
@@ -95,7 +96,7 @@ bash backend/agent/uninstall_autostart_linux.sh
 
 ## Privacy guarantees
 - No keystroke content
-- No terminal command capture
+- No raw terminal transcripts
 - No biometric identity recognition
 - No raw clipboard/file content upload by default
 - File paths sanitized/hashed before telemetry

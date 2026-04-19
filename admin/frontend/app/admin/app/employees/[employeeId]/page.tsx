@@ -103,6 +103,17 @@ const formatTimeOnly = (value?: string | number | Date | null) => {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+const formatDurationSeconds = (value?: number | null) => {
+  const total = Number(value || 0)
+  if (!Number.isFinite(total) || total <= 0) return '0s'
+  if (total >= 60) {
+    const mins = Math.floor(total / 60)
+    const secs = Math.round(total % 60)
+    return `${mins}m ${secs}s`
+  }
+  return `${Math.round(total)}s`
+}
+
 const tryParseJson = (value: unknown) => {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
@@ -240,6 +251,8 @@ export default function EmployeeDetailPage() {
   const [securityEvents, setSecurityEvents] = React.useState<any[]>([])
   const [securitySummary, setSecuritySummary] = React.useState<any | null>(null)
   const [fileActivity, setFileActivity] = React.useState<any>({ current: [], timeline: [], alerts: [] })
+  const [terminalActivity, setTerminalActivity] = React.useState<any>({ isCurrentlyOpen: false, commands: [], blocked: [] })
+  const [clipboardActivity, setClipboardActivity] = React.useState<any>({ latest: null, history: [] })
   const [reportData, setReportData] = React.useState<any | null>(null)
   const [sessionSummary, setSessionSummary] = React.useState<any | null>(null)
   const [summaryLoading, setSummaryLoading] = React.useState(true)
@@ -323,6 +336,8 @@ export default function EmployeeDetailPage() {
           setSecurityEvents(securityRes.value.events || [])
           setSecuritySummary(securityRes.value.summary || null)
           setFileActivity(securityRes.value.fileActivity || { current: [], timeline: [], alerts: [] })
+          setTerminalActivity(securityRes.value.terminalActivity || { isCurrentlyOpen: false, commands: [], blocked: [] })
+          setClipboardActivity(securityRes.value.clipboardActivity || { latest: null, history: [] })
         }
         if (reportRes.status === 'fulfilled') setReportData(reportRes.value)
         const failedRequired = [
@@ -1117,6 +1132,184 @@ export default function EmployeeDetailPage() {
                   ) : (
                     <p className="text-sm text-white/35">No suspicious file movement alerts for this employee yet.</p>
                   )}
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-[#12121f] p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-white">Terminal & Clipboard Intelligence</h2>
+                  <p className="mt-1 text-sm text-[#9ca3af]">
+                    Sanitized command telemetry and clipboard metadata from the employee workstation.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-white/40">
+                  <span>{terminalActivity?.isCurrentlyOpen ? 'terminal open' : 'terminal idle'}</span>
+                  <span>•</span>
+                  <span>{terminalActivity?.commands?.length || 0} commands</span>
+                  <span>•</span>
+                  <span>{terminalActivity?.blocked?.length || 0} blocked</span>
+                  <span>•</span>
+                  <span>{clipboardActivity?.history?.length || 0} clipboard events</span>
+                </div>
+              </div>
+
+              <div className="grid gap-4 xl:grid-cols-2">
+                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                        Terminal Activity
+                      </h3>
+                      <p className="mt-1 text-xs text-white/35">
+                        {terminalActivity?.isCurrentlyOpen
+                          ? `Terminal activity seen ${formatTimeOnly(terminalActivity?.lastSeenAt)}`
+                          : 'No active terminal foreground detected right now'}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] ${
+                        terminalActivity?.isCurrentlyOpen
+                          ? 'border border-red-500/20 bg-red-500/10 text-red-300'
+                          : 'border border-white/10 bg-white/[0.03] text-white/45'
+                      }`}
+                    >
+                      {terminalActivity?.isCurrentlyOpen ? 'Open' : 'Idle'}
+                    </span>
+                  </div>
+
+                  {terminalActivity?.commands?.length ? (
+                    <div className="space-y-3">
+                      {terminalActivity.commands.map((item: any, index: number) => (
+                        <div
+                          key={`${item.commandPreview}-${String(item.at)}-${index}`}
+                          className={`rounded-lg border px-3 py-3 ${
+                            item.blocked
+                              ? 'border-red-500/20 bg-red-500/5'
+                              : item.commandRisk === 'critical' || item.commandRisk === 'high'
+                                ? 'border-amber-500/20 bg-amber-500/5'
+                                : 'border-white/8 bg-white/[0.03]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
+                                {item.processName || 'terminal'}
+                              </span>
+                              {item.blocked ? (
+                                <span className="rounded-full border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-red-300">
+                                  Blocked
+                                </span>
+                              ) : null}
+                            </div>
+                            <span className="text-xs text-white/35">{formatDateTime(item.at)}</span>
+                          </div>
+                          <p className="mt-3 font-mono text-sm leading-6 text-white/90">{item.commandPreview}</p>
+                          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-white/45">
+                            <span>{item.commandRisk || 'medium'} risk</span>
+                            {item.matchedRules?.map((rule: string) => (
+                              <span key={`${item.commandPreview}-${rule}`} className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-white/50">
+                                {rule.replace(/_/g, ' ')}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/35">
+                      No command-line executions have been reported for this employee yet.
+                    </p>
+                  )}
+
+                  {terminalActivity?.blocked?.length ? (
+                    <div className="mt-4 rounded-lg border border-red-500/15 bg-red-500/5 px-3 py-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-red-300">
+                        Recent blocked commands
+                      </p>
+                      <div className="mt-3 space-y-2">
+                        {terminalActivity.blocked.map((item: any, index: number) => (
+                          <div key={`${item.commandPreview}-${index}`} className="text-sm text-red-100/85">
+                            <p className="font-mono text-xs">{item.commandPreview}</p>
+                            <p className="mt-1 text-[11px] uppercase tracking-[0.12em] text-red-300/70">
+                              {item.matchedRules?.join(' • ') || 'policy rule'}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="rounded-lg border border-white/10 bg-[#181826] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold uppercase tracking-[0.08em] text-white/70">
+                        Clipboard Intelligence
+                      </h3>
+                      <p className="mt-1 text-xs text-white/35">
+                        Privacy-safe clipboard metadata only. Raw copied text is never stored.
+                      </p>
+                    </div>
+                    <span className="text-xs text-white/35">{clipboardActivity?.history?.length || 0} captured</span>
+                  </div>
+
+                  {clipboardActivity?.latest ? (
+                    <div className="rounded-lg border border-white/8 bg-white/[0.03] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
+                            {clipboardActivity.latest.classification || 'normal'}
+                          </span>
+                          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
+                            {clipboardActivity.latest.eventType || 'paste'}
+                          </span>
+                        </div>
+                        <span className="text-xs text-white/35">{formatDateTime(clipboardActivity.latest.at)}</span>
+                      </div>
+                      <p className="mt-3 text-sm text-white/85">
+                        {clipboardActivity.latest.redacted_preview || 'Clipboard metadata captured without preview.'}
+                      </p>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                        <div className="rounded-lg border border-white/8 bg-[#141421] px-3 py-3">
+                          <p className="text-[11px] uppercase tracking-[0.12em] text-white/35">Length</p>
+                          <p className="mt-2 font-mono text-sm text-white">{clipboardActivity.latest.length ?? 0} chars</p>
+                        </div>
+                        <div className="rounded-lg border border-white/8 bg-[#141421] px-3 py-3">
+                          <p className="text-[11px] uppercase tracking-[0.12em] text-white/35">Entropy</p>
+                          <p className="mt-2 font-mono text-sm text-white">
+                            {Number(clipboardActivity.latest.entropy || 0).toFixed(2)}
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-white/8 bg-[#141421] px-3 py-3">
+                          <p className="text-[11px] uppercase tracking-[0.12em] text-white/35">Copy / Paste Count</p>
+                          <p className="mt-2 font-mono text-sm text-white">{clipboardActivity.latest.copyPasteCount ?? 0}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/35">No clipboard metadata has been captured for this employee yet.</p>
+                  )}
+
+                  {clipboardActivity?.history?.length ? (
+                    <div className="mt-4 space-y-2">
+                      {clipboardActivity.history.map((item: any, index: number) => (
+                        <div
+                          key={`${item.hash || item.redacted_preview}-${String(item.at)}-${index}`}
+                          className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm text-white/85">{item.redacted_preview || 'Clipboard event'}</p>
+                            <span className="text-xs text-white/35">{formatTimeOnly(item.at)}</span>
+                          </div>
+                          <p className="mt-1 text-xs uppercase tracking-[0.12em] text-white/35">
+                            {item.classification || 'normal'} • {item.eventType || 'paste'} • {item.length ?? 0} chars
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </section>

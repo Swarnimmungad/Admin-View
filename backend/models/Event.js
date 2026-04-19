@@ -37,6 +37,13 @@ const eventSchema = new Schema(
     process: {
       name: String,
       cmdline_hash: String,
+      command_preview: String,
+      command_risk: String,
+      command_blocked: Boolean,
+      matched_rules: [String],
+      pid: Number,
+      parent_process: String,
+      lifecycle_event: String,
     },
     snapshot: {
       present: Boolean,

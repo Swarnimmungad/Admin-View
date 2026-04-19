@@ -530,6 +530,11 @@ class KafkaIngestService {
           eventItem?.payload?.process_name ||
           eventItem?.payload?.process ||
           "";
+        const commandPreview = eventItem?.payload?.command_preview || "";
+        const matchedRules = Array.isArray(eventItem?.payload?.matched_rules)
+          ? eventItem.payload.matched_rules.filter(Boolean)
+          : [];
+        const commandBlocked = Boolean(eventItem?.payload?.blocked);
         const isTerminal = /cmd\.exe|powershell\.exe|wsl\.exe|bash|zsh|gnome-terminal|konsole|iterm|terminal/i.test(
           processName,
         );
@@ -544,7 +549,11 @@ class KafkaIngestService {
           device_id: payload.deviceId || "unknown",
           ts: eventItem?.timestamp ? new Date(eventItem.timestamp) : new Date(),
           event_type: eventItem?.eventType || "agent_telemetry",
-          severity: isTerminal ? "high" : eventItem?.payload?.risk_level || "medium",
+          severity: commandPreview
+            ? eventItem?.payload?.command_risk || eventItem?.payload?.risk_level || "high"
+            : isTerminal
+              ? "high"
+              : eventItem?.payload?.risk_level || "medium",
           app_name:
             eventItem?.payload?.app_name ||
             eventItem?.payload?.windowTitle ||
@@ -552,6 +561,14 @@ class KafkaIngestService {
           window_title: eventItem?.payload?.windowTitle || "",
           process: {
             name: processName,
+            cmdline_hash: eventItem?.payload?.command_hash || "",
+            command_preview: commandPreview,
+            command_risk: eventItem?.payload?.command_risk || "",
+            command_blocked: commandBlocked,
+            matched_rules: matchedRules,
+            pid: Number(eventItem?.payload?.pid) || undefined,
+            parent_process: eventItem?.payload?.parent_process || "",
+            lifecycle_event: eventItem?.payload?.event || "",
           },
           file_action: {
             op: eventItem?.payload?.operation || eventItem?.payload?.file?.action || eventItem?.payload?.action || "",
@@ -582,6 +599,22 @@ class KafkaIngestService {
                     code: "TERMINAL_DETECTED",
                     severity: "high",
                     details: { source: "agent", processName },
+                  },
+                ]
+              : []),
+            ...(commandPreview
+              ? [
+                  {
+                    code: commandBlocked ? "TERMINAL_COMMAND_BLOCKED" : "TERMINAL_COMMAND_OBSERVED",
+                    severity:
+                      eventItem?.payload?.command_risk === "critical"
+                        ? "critical"
+                        : eventItem?.payload?.command_risk || "medium",
+                    details: {
+                      preview: commandPreview,
+                      matchedRules,
+                      blocked: commandBlocked,
+                    },
                   },
                 ]
               : []),

@@ -3,7 +3,7 @@
 Capabilities:
 - AES-256-GCM encryption for files inside protected directories.
 - Decryption key lock/unlock based on monitoring status + consent.
-- Terminal/process/critical activity metadata telemetry (no command capture).
+- Terminal/process/critical activity telemetry with sanitized command previews.
 - Graceful degrade when backend/Kafka unavailable (local spool queue).
 
 This module is additive and does not modify existing web/backend structure.
@@ -133,7 +133,10 @@ def _safe_head_pose_payload(**overrides: Any) -> Dict[str, Any]:
 TERMINAL_NAMES = {
     "cmd.exe",
     "powershell.exe",
+    "pwsh.exe",
     "wsl.exe",
+    "windowsterminal.exe",
+    "wt.exe",
     "terminal.app",
     "iterm",
     "bash",
@@ -151,6 +154,21 @@ SUSPICIOUS_DOMAINS = [
     "sendspace.com", "gofile.io",
 ]
 BROWSER_PROCESS_NAMES = {"chrome.exe", "firefox.exe", "msedge.exe", "brave.exe", "opera.exe"}
+COMMAND_PROCESS_NAMES = TERMINAL_NAMES | {
+    "curl.exe",
+    "certutil.exe",
+    "bitsadmin.exe",
+    "reg.exe",
+    "schtasks.exe",
+    "wevtutil.exe",
+    "vssadmin.exe",
+    "bcdedit.exe",
+    "wmic.exe",
+    "net.exe",
+    "net1.exe",
+    "robocopy.exe",
+    "xcopy.exe",
+}
 _reverse_dns_cache: Dict[str, str] = {}
 _browser_bytes_sent_prev = 0
 
@@ -162,6 +180,8 @@ NUMBER_RE = re.compile(r"\b\d{6,}\b")
 # Terminal violation cooldown
 _terminal_last_reported: Dict[str, float] = {}
 TERMINAL_REPORT_INTERVAL = 30  # seconds
+_terminal_command_last_reported: Dict[str, float] = {}
+TERMINAL_COMMAND_REPORT_INTERVAL = 15  # seconds
 agent_state: Dict[str, Any] = {
     "is_locked": False,
     "unlock_code": None,
@@ -172,6 +192,58 @@ agent_state: Dict[str, Any] = {
     "watchdog_process": None,
 }
 
+DANGEROUS_TERMINAL_RULES = [
+    {
+        "code": "ENCODED_POWERSHELL",
+        "pattern": re.compile(r"(powershell|pwsh)(?:\.exe)?\s+.*-(?:enc|encodedcommand)\b", re.IGNORECASE),
+        "severity": "critical",
+        "block": True,
+        "description": "Encoded PowerShell execution",
+    },
+    {
+        "code": "REMOTE_DOWNLOAD",
+        "pattern": re.compile(
+            r"(invoke-webrequest|iwr|curl(?:\.exe)?|wget|certutil(?:\.exe)?\s+-urlcache|bitsadmin(?:\.exe)?)"
+            r".*(https?://|ftp://)",
+            re.IGNORECASE,
+        ),
+        "severity": "high",
+        "block": True,
+        "description": "Remote download or fetch command",
+    },
+    {
+        "code": "SHADOW_DELETE",
+        "pattern": re.compile(r"(vssadmin|wmic)\b.*\b(delete|shadowcopy)\b", re.IGNORECASE),
+        "severity": "critical",
+        "block": True,
+        "description": "Shadow copy deletion",
+    },
+    {
+        "code": "EVENT_LOG_CLEAR",
+        "pattern": re.compile(r"wevtutil(?:\.exe)?\s+cl\b", re.IGNORECASE),
+        "severity": "critical",
+        "block": True,
+        "description": "Event log clearing attempt",
+    },
+    {
+        "code": "RECURSIVE_DELETE",
+        "pattern": re.compile(
+            r"(remove-item|rm|rmdir|del)(?:\.exe)?\b.*(?:-recurse|/s)\b.*(?:-force|/q|/f)\b",
+            re.IGNORECASE,
+        ),
+        "severity": "critical",
+        "block": True,
+        "description": "Recursive forced deletion",
+    },
+    {
+        "code": "PERSISTENCE_MODIFICATION",
+        "pattern": re.compile(r"(schtasks|reg)\b.*\b(create|add)\b.*\b(run|runonce)\b", re.IGNORECASE),
+        "severity": "high",
+        "block": True,
+        "description": "Persistence-oriented scheduled task or autorun change",
+    },
+]
+
 
 def should_report_terminal(employee_id: str) -> bool:
     now = time.time()
@@ -180,6 +252,97 @@ def should_report_terminal(employee_id: str) -> bool:
         return False
     _terminal_last_reported[employee_id] = now
     return True
+
+
+def should_report_terminal_command(employee_id: str, fingerprint: str) -> bool:
+    now = time.time()
+    key = f"{employee_id}:{fingerprint}"
+    last = _terminal_command_last_reported.get(key, 0)
+    if now - last < TERMINAL_COMMAND_REPORT_INTERVAL:
+        return False
+    _terminal_command_last_reported[key] = now
+    return True
+
+
+def sanitize_command_preview(command_text: str) -> str:
+    value = " ".join(str(command_text or "").split())
+    if not value:
+        return ""
+    value = PII_RE.sub("[email]", value)
+    value = TOKEN_RE.sub("[token]", value)
+    value = NUMBER_RE.sub("[number]", value)
+    return value[:240]
+
+
+def normalize_cmdline(cmdline: Any) -> List[str]:
+    if isinstance(cmdline, (list, tuple)):
+        return [str(part).strip() for part in cmdline if str(part).strip()]
+    if cmdline is None:
+        return []
+    text = str(cmdline).strip()
+    return [text] if text else []
+
+
+def extract_command_preview(process_name: str, cmdline: Any) -> str:
+    parts = normalize_cmdline(cmdline)
+    if not parts:
+        return ""
+    joined = " ".join(parts)
+    executable = (process_name or "").lower()
+    basename = Path(parts[0]).name.lower() if parts else ""
+    if len(parts) == 1 and basename == executable:
+        return ""
+    return sanitize_command_preview(joined)
+
+
+def classify_terminal_command(command_text: str) -> Dict[str, Any]:
+    normalized = str(command_text or "").strip()
+    if not normalized:
+        return {
+            "risk_level": "low",
+            "should_block": False,
+            "matches": [],
+        }
+
+    matches: List[Dict[str, str]] = []
+    highest_rank = 1
+    should_block = False
+    severity_rank = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+
+    for rule in DANGEROUS_TERMINAL_RULES:
+        if rule["pattern"].search(normalized):
+            severity = str(rule["severity"])
+            matches.append(
+                {
+                    "code": str(rule["code"]),
+                    "severity": severity,
+                    "description": str(rule["description"]),
+                }
+            )
+            highest_rank = max(highest_rank, severity_rank.get(severity, 1))
+            should_block = should_block or bool(rule.get("block"))
+
+    severity_by_rank = {1: "low", 2: "medium", 3: "high", 4: "critical"}
+    return {
+        "risk_level": severity_by_rank.get(highest_rank, "low"),
+        "should_block": should_block,
+        "matches": matches,
+    }
+
+
+def terminate_process_by_pid(pid: Optional[int]) -> bool:
+    if psutil is None or not pid:
+        return False
+    try:
+        process = psutil.Process(int(pid))
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except Exception:
+            process.kill()
+        return True
+    except Exception:
+        return False
 
 
 def get_local_ip() -> str:
@@ -1466,18 +1629,41 @@ class ProcessMonitor:
     def __init__(self, telemetry: TelemetryClient) -> None:
         self.telemetry = telemetry
         self.previous_processes: set[str] = set()
+        self.previous_pids: set[int] = set()
         self.last_foreground = ""
         self.app_switch_count = 0
         self._terminalReportedThisSession = False
 
-    def emit_process_event(self, process_name: str, event_type: str = "process_start") -> None:
+    def emit_process_event(
+        self,
+        process_name: str,
+        event_type: str = "process_start",
+        pid: Optional[int] = None,
+        cmdline: Any = None,
+        parent_name: str = "",
+    ) -> None:
         name = (process_name or "").lower()
         employee_key = self.telemetry.auth.get_device_id() or DEVICE_ID
+        command_preview = extract_command_preview(process_name, cmdline)
+        command_fingerprint = sha256(command_preview)[:24] if command_preview else ""
+        command_info = classify_terminal_command(command_preview)
         payload = {
             "process_name": process_name,
             "risk_level": "low",
             "event": event_type,
+            "pid": int(pid or 0),
+            "parent_process": parent_name,
         }
+        if command_preview:
+            payload.update(
+                {
+                    "command_preview": command_preview,
+                    "command_hash": command_fingerprint,
+                    "command_risk": command_info["risk_level"],
+                    "matched_rules": [match["code"] for match in command_info["matches"]],
+                }
+            )
+
         if name in TERMINAL_NAMES:
             payload["risk_level"] = "high"
             if not self._terminalReportedThisSession:
@@ -1485,6 +1671,24 @@ class ProcessMonitor:
                     return
                 self._terminalReportedThisSession = True
                 self.telemetry.enqueue(TelemetryEvent("terminal_detected", payload))
+
+        is_command_process = (
+            name in COMMAND_PROCESS_NAMES
+            or (parent_name or "").lower() in TERMINAL_NAMES
+            or bool(command_preview)
+        )
+        if is_command_process and command_preview and should_report_terminal_command(employee_key, command_fingerprint):
+            blocked = False
+            if command_info["should_block"] and event_type == "process_start":
+                blocked = terminate_process_by_pid(pid)
+            payload["blocked"] = blocked
+            payload["risk_level"] = command_info["risk_level"]
+            event_name = "terminal_command_blocked" if blocked else "terminal_command_detected"
+            self.telemetry.enqueue(TelemetryEvent(event_name, payload))
+            if blocked:
+                return
+
+        if name in TERMINAL_NAMES:
             return
         if name in SCREEN_RECORDERS:
             payload["risk_level"] = "high"
@@ -1513,18 +1717,38 @@ class ProcessMonitor:
             return
 
         current = set()
+        current_pids: set[int] = set()
         try:
-            for proc in psutil.process_iter(["name"]):
+            for proc in psutil.process_iter(["pid", "name", "cmdline", "ppid"]):
                 name = (proc.info.get("name") or "").strip()
                 if not name:
                     continue
+                pid = int(proc.info.get("pid") or 0)
+                if pid:
+                    current_pids.add(pid)
                 lower = name.lower()
                 current.add(lower)
-                if lower not in self.previous_processes:
-                    self.emit_process_event(name, event_type="process_start")
+                parent_name = ""
+                ppid = int(proc.info.get("ppid") or 0)
+                if ppid:
+                    try:
+                        parent_name = str(psutil.Process(ppid).name() or "").lower()
+                    except Exception:
+                        parent_name = ""
+                if pid and pid not in self.previous_pids:
+                    self.emit_process_event(
+                        name,
+                        event_type="process_start",
+                        pid=pid,
+                        cmdline=proc.info.get("cmdline") or [],
+                        parent_name=parent_name,
+                    )
+                elif lower not in self.previous_processes:
+                    self.emit_process_event(name, event_type="process_start", parent_name=parent_name)
             for proc_name in sorted(self.previous_processes - current):
                 self.emit_process_event(proc_name, event_type="process_stop")
             self.previous_processes = current
+            self.previous_pids = current_pids
         except Exception:
             return
 

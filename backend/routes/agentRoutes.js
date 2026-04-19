@@ -69,11 +69,22 @@ const sanitizeWindowTitle = (title = "") =>
     .replace(/\b\d{6,}\b/g, "[number]")
     .replace(/[A-Za-z0-9-_]{20,}/g, "[token]");
 
+const sanitizeCommandPreview = (value = "") =>
+  String(value)
+    .replace(piiRegex, "[email]")
+    .replace(/\b\d{6,}\b/g, "[number]")
+    .replace(/[A-Za-z0-9-_]{20,}/g, "[token]")
+    .slice(0, 240);
+
 const sanitizePayload = (payload = {}) => {
   const next = { ...payload };
 
   if (next.windowTitle) {
     next.windowTitle = sanitizeWindowTitle(next.windowTitle);
+  }
+
+  if (next.command_preview) {
+    next.command_preview = sanitizeCommandPreview(next.command_preview);
   }
 
   if (next.filePath) {
@@ -631,7 +642,12 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
     }
 
     const terminalEvents = docs.filter((doc) =>
-      ["terminal_detected", "process_activity"].includes(doc.eventType)
+      [
+        "terminal_detected",
+        "process_activity",
+        "terminal_command_detected",
+        "terminal_command_blocked",
+      ].includes(doc.eventType)
     );
     const criticalEvents = docs.filter((doc) =>
       ["usb_activity", "screen_recording_detected", "compression_tool_detected"].includes(
@@ -646,8 +662,12 @@ router.post("/telemetry", resolveAgentIdentity, verifyAgentSignature, async (req
           employeeId: req.employee.employeeId,
           sessionId: req.body?.sessionId || "",
           source: "desktop-agent",
-          violationType: "terminal_detected",
+          violationType: terminalEvents.some((event) => event?.eventType === "terminal_command_blocked")
+            ? "terminal_command_blocked"
+            : "terminal_detected",
           count: terminalEvents.length,
+          commandPreview:
+            terminalEvents.find((event) => event?.payload?.command_preview)?.payload?.command_preview || "",
           timestamp: new Date().toISOString(),
         });
       }

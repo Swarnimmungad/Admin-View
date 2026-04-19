@@ -22,6 +22,12 @@ const FILE_EVENT_TYPES = [
   "file_closed",
   "file_modified",
 ];
+const TERMINAL_EVENT_TYPES = [
+  "terminal_detected",
+  "terminal_command_detected",
+  "terminal_command_blocked",
+  "process_activity",
+];
 
 // Wait for DataSync to be ready
 const waitForDataSync = () => {
@@ -621,12 +627,16 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
       });
     }
 
+    const FullTrackingParameters = dataSyncService.employeeModels.FullTrackingParameters;
+
     const events = await Event.find({
       user_id: employeeId,
       event_type: {
         $in: [
           "agent_telemetry",
           "terminal_detected",
+          "terminal_command_detected",
+          "terminal_command_blocked",
           "usb_activity",
           "screen_recording_detected",
           "compression_tool_detected",
@@ -638,6 +648,14 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
     })
       .sort({ ts: -1 })
       .limit(limitNum)
+      .lean();
+
+    const clipboardDocs = await FullTrackingParameters.find({
+      employeeId,
+    })
+      .sort({ timestamp: -1 })
+      .limit(20)
+      .select("timestamp sessionId behavior.clipboardMetadata behavior.copyPasteActivity")
       .lean();
 
     const chronologicalFileEvents = events
@@ -707,6 +725,56 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
         })),
     };
 
+    const terminalEvents = events
+      .filter((event) => TERMINAL_EVENT_TYPES.includes(String(event?.event_type || "")))
+      .slice()
+      .sort((a, b) => new Date(b?.ts || 0).getTime() - new Date(a?.ts || 0).getTime());
+
+    const latestTerminalEvent = terminalEvents[0] || null;
+    const terminalActivity = {
+      isCurrentlyOpen:
+        Boolean(latestTerminalEvent) &&
+        latestTerminalEvent?.process?.lifecycle_event !== "process_stop" &&
+        Date.now() - new Date(latestTerminalEvent?.ts || 0).getTime() < 2 * 60 * 1000,
+      lastSeenAt: latestTerminalEvent?.ts || null,
+      commands: terminalEvents
+        .filter((event) => event?.process?.command_preview)
+        .slice(0, 10)
+        .map((event) => ({
+          at: event?.ts || null,
+          processName: event?.process?.name || "terminal",
+          commandPreview: event?.process?.command_preview || "",
+          commandRisk: event?.process?.command_risk || event?.severity || "medium",
+          blocked: Boolean(event?.process?.command_blocked),
+          matchedRules: Array.isArray(event?.process?.matched_rules) ? event.process.matched_rules : [],
+          lifecycleEvent: event?.process?.lifecycle_event || event?.event_type || "",
+        })),
+      blocked: terminalEvents
+        .filter((event) => Boolean(event?.process?.command_blocked))
+        .slice(0, 6)
+        .map((event) => ({
+          at: event?.ts || null,
+          processName: event?.process?.name || "terminal",
+          commandPreview: event?.process?.command_preview || "",
+          matchedRules: Array.isArray(event?.process?.matched_rules) ? event.process.matched_rules : [],
+        })),
+    };
+
+    const clipboardHistory = clipboardDocs
+      .map((doc) => ({
+        at: doc?.timestamp || null,
+        sessionId: doc?.sessionId || "",
+        copyPasteCount: Number(doc?.behavior?.copyPasteActivity || 0),
+        ...(doc?.behavior?.clipboardMetadata || {}),
+      }))
+      .filter((item) => item?.hash || item?.redacted_preview || item?.classification)
+      .slice(0, 12);
+
+    const clipboardActivity = {
+      latest: clipboardHistory[0] || null,
+      history: clipboardHistory.slice(0, 6),
+    };
+
     const summary = {
       total: events.length,
       encryptedFiles:
@@ -719,10 +787,12 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
               "LOCKED"
             )
         ).length,
-      terminalEvents: events.filter((e) => e.event_type === "terminal_detected").length,
+      terminalEvents: terminalEvents.length,
       usbEvents: events.filter((e) => e.event_type === "usb_activity").length,
       fileEvents: chronologicalFileEvents.length,
       sensitiveFileEvents: chronologicalFileEvents.filter((e) => e?.file_action?.sensitive_match).length,
+      blockedTerminalCommands: terminalActivity.blocked.length,
+      clipboardEvents: clipboardHistory.length,
       policyState:
         events.find((e) => e.event_type === "security_lock_state_changed")
           ?.rule_signals?.[0]?.details?.state || "UNKNOWN",
@@ -738,6 +808,8 @@ router.get("/:employeeId/security-events", adminAuthMiddleware, async (req, res)
       success: true,
       events,
       fileActivity,
+      terminalActivity,
+      clipboardActivity,
       summary,
     });
   } catch (error) {
