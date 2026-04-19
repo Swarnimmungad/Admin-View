@@ -9,17 +9,32 @@ $python = $pythonCommand.Source
 $projectRoot = Resolve-Path "$PSScriptRoot\..\.."
 $agentDir    = Join-Path $projectRoot "backend\agent"
 $scriptPath  = Join-Path $agentDir "windows_mvp_agent.py"
+$launcherPath = Join-Path $agentDir "agent_autostart_launcher.vbs"
+$logPath = Join-Path $agentDir "agent_autostart.log"
 $taskName    = "AdminViewDesktopAgent"
 
 if (-not (Test-Path $scriptPath)) {
   throw "Agent script not found: $scriptPath"
 }
 
-# Action: run the agent with the agent directory as the working directory so
-# that relative paths (telemetry_spool.jsonl, .env, etc.) resolve correctly.
+# Write a hidden launcher so logon does not open a visible terminal window.
+# The launcher still uses python.exe (not pythonw.exe) through a hidden cmd
+# process so stdout/stderr are captured in agent_autostart.log for debugging.
+$escapedPython = $python.Replace("""", """""")
+$escapedScript = $scriptPath.Replace("""", """""")
+$escapedLog = $logPath.Replace("""", """""")
+$launcherContent = @"
+Set shell = CreateObject("WScript.Shell")
+shell.CurrentDirectory = "$agentDir"
+shell.Run "cmd.exe /c """"$escapedPython"" ""$escapedScript"" >> ""$escapedLog"" 2>&1""", 0, False
+"@
+Set-Content -Path $launcherPath -Value $launcherContent -Encoding ASCII
+
+# Action: run the hidden launcher with the agent directory as the working directory so
+# that relative paths (.env, telemetry spool, logs) resolve correctly.
 $action = New-ScheduledTaskAction `
-  -Execute        $python `
-  -Argument       "`"$scriptPath`"" `
+  -Execute        "wscript.exe" `
+  -Argument       "`"$launcherPath`"" `
   -WorkingDirectory $agentDir
 
 # Trigger at every user logon.  The agent's restore_lock_if_needed() call at
@@ -58,6 +73,8 @@ Register-ScheduledTask `
 Write-Host ""
 Write-Host "AdminView autostart task installed: $taskName"
 Write-Host "  Agent script : $scriptPath"
+Write-Host "  Launcher     : $launcherPath"
+Write-Host "  Startup log  : $logPath"
 Write-Host "  Working dir  : $agentDir"
 Write-Host "  Trigger      : At logon (current user, RunLevel Highest)"
 Write-Host "  Restart      : up to 3 x after 1-minute delay on unexpected exit"
