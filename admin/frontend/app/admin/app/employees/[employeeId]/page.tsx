@@ -549,9 +549,12 @@ export default function EmployeeDetailPage() {
   )
 
   const moodSignal = React.useMemo(() => {
-    if (!analysisSessionActive || !cameraAvailable) return null
-    return employee?.latestMoodSignal || null
-  }, [analysisSessionActive, cameraAvailable, employee?.latestMoodSignal])
+    return (
+      employee?.latestMoodSignal ||
+      employee?.recentWorkflowEvents?.find((event: any) => event?.moodSignal)?.moodSignal ||
+      null
+    )
+  }, [employee?.latestMoodSignal, employee?.recentWorkflowEvents])
 
   const workflowCards = React.useMemo(() => {
     if (!analysisSessionActive) return []
@@ -863,11 +866,81 @@ export default function EmployeeDetailPage() {
               <div className="mb-4 flex items-center gap-2 text-lg font-semibold text-white">
                 <span className="relative inline-flex h-7 w-7 items-center justify-center text-xl text-[#9ca3af]">
                   <Camera className="h-5 w-5" />
-                  {!cameraAvailable ? <span className="absolute text-[#ff4d4d]">/</span> : null}
+                  {!cameraAvailable && !moodSignal ? <span className="absolute text-[#ff4d4d]">/</span> : null}
                 </span>
                 Mood Analysis
               </div>
-              {!analysisSessionActive ? (
+              {moodSignal ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#1e1e32] p-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.08em] text-[#888]">Latest Mood Signal</p>
+                      <p className="mt-2 text-sm text-[#9ca3af]">
+                        Captured {formatDateTime(moodSignal?.timestamp || moodSignal?.recordedAt || null)}
+                      </p>
+                    </div>
+                    {!analysisSessionActive ? (
+                      <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-white/55">
+                        Session inactive — showing latest captured signal
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                      <p className="text-xs uppercase tracking-[0.08em] text-[#888]">Dominant Emotion</p>
+                      <p className="mt-3 text-2xl font-semibold text-white">
+                        {String(moodSignal?.dominantEmotion || 'neutral').replace(/^\w/, (s) => s.toUpperCase())}
+                      </p>
+                      <p className="mt-2 text-sm text-[#9ca3af]">
+                        Confidence {Number(moodSignal?.confidence || 0).toFixed(2)}
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                      <p className="text-xs uppercase tracking-[0.08em] text-[#888]">Signal Status</p>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${
+                            moodSignal?.anomalyFlag
+                              ? 'border border-red-500/20 bg-red-500/10 text-red-300'
+                              : 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+                          }`}
+                        >
+                          {moodSignal?.anomalyFlag ? 'Anomaly detected' : 'Normal'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                      <div className="mb-2 flex items-center justify-between text-sm text-[#9ca3af]">
+                        <span>Stress</span>
+                        <span>{Number(moodSignal?.stressIndicator || 0).toFixed(2)} / 1.0</span>
+                      </div>
+                      <div className="h-2 rounded bg-[#12121f]">
+                        <div
+                          className="h-2 rounded bg-[#ff4d4d]"
+                          style={{ width: `${Math.min(100, Math.max(0, Number(moodSignal?.stressIndicator || 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
+                      <div className="mb-2 flex items-center justify-between text-sm text-[#9ca3af]">
+                        <span>Engagement</span>
+                        <span>{Number(moodSignal?.engagementLevel || 0).toFixed(2)} / 1.0</span>
+                      </div>
+                      <div className="h-2 rounded bg-[#12121f]">
+                        <div
+                          className="h-2 rounded bg-[#1a9e6e]"
+                          style={{ width: `${Math.min(100, Math.max(0, Number(moodSignal?.engagementLevel || 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : !analysisSessionActive ? (
                 <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
                   Employee is not in an active session. Mood analysis will appear when they log in and enable the camera.
                 </div>

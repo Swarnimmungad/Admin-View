@@ -240,13 +240,20 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
             .lean(),
           WorkflowEvent.findOne({
             employeeId,
-            sessionId: activeSessionId,
             moodSignal: { $exists: true, $ne: null },
           })
             .sort({ timestamp: -1 })
             .lean(),
         ])
-      : [[], null];
+      : await Promise.all([
+          [],
+          WorkflowEvent.findOne({
+            employeeId,
+            moodSignal: { $exists: true, $ne: null },
+          })
+            .sort({ timestamp: -1 })
+            .lean(),
+        ]);
     const presence = buildPresenceFromEmployee(employee);
 
     const cameraAvailable = Boolean(
