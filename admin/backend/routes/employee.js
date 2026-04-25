@@ -281,7 +281,8 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     const presence = buildPresenceFromEmployee(employee, activeSession);
 
     const cameraAvailable = Boolean(
-      presence.isActive && activeSession?.cameraAvailability?.camera_available
+      activeSession?.cameraAvailability?.camera_available ||
+      latestMoodEvent?.moodSignal
     );
     const cameraDisabledReason =
       activeSession?.cameraAvailability?.camera_disabled_reason ||
