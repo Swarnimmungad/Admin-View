@@ -47,15 +47,32 @@ const waitForDataSync = () => {
   });
 };
 
-const buildPresenceFromEmployee = (employee) => {
-  const lastSeenAt = employee?.lastSeen || null;
-  const lastSeenAge = lastSeenAt
-    ? Date.now() - new Date(lastSeenAt).getTime()
-    : Number.POSITIVE_INFINITY;
-  const isActive =
-    employee?.isOnline === true && lastSeenAge < ACTIVE_THRESHOLD_MS;
+const buildPresenceFromEmployee = (employee, session = null) => {
+  const candidateTimestamps = [
+    employee?.lastSeen,
+    employee?.lastActivity,
+    session?.lastHeartbeat,
+    session?.updatedAt,
+    session?.startTime,
+  ]
+    .filter(Boolean)
+    .map((value) => new Date(value))
+    .filter((value) => !Number.isNaN(value.getTime()));
 
-  if (employee?.isOnline === true && lastSeenAge >= ACTIVE_THRESHOLD_MS) {
+  const lastSeenDate = candidateTimestamps.length
+    ? new Date(Math.max(...candidateTimestamps.map((value) => value.getTime())))
+    : null;
+  const lastSeenAt = lastSeenDate ? lastSeenDate.toISOString() : null;
+  const lastSeenAge = lastSeenDate
+    ? Date.now() - lastSeenDate.getTime()
+    : Number.POSITIVE_INFINITY;
+  const sessionLooksActive =
+    session?.status === "active" && lastSeenAge < ACTIVE_THRESHOLD_MS;
+  const isActive =
+    sessionLooksActive ||
+    (employee?.isOnline === true && lastSeenAge < ACTIVE_THRESHOLD_MS);
+
+  if (employee?.isOnline === true && !sessionLooksActive && lastSeenAge >= ACTIVE_THRESHOLD_MS) {
     Promise.resolve(
       employee.updateOne({ $set: { isOnline: false } })
     ).catch((err) => console.error("[isOnline fix]", err));
@@ -145,7 +162,14 @@ router.get("/", adminAuthMiddleware, async (req, res) => {
           }),
           ITSScore.findOne({ employeeId: emp.employeeId }).sort({ timestamp: -1 }).lean(),
         ]);
-        const presence = buildPresenceFromEmployee(emp);
+        const latestActiveSession = await Session.findOne({
+          employeeId: emp.employeeId,
+          status: "active",
+        })
+          .sort({ lastHeartbeat: -1, updatedAt: -1, startTime: -1 })
+          .select("sessionId status lastHeartbeat updatedAt startTime")
+          .lean();
+        const presence = buildPresenceFromEmployee(emp, latestActiveSession);
 
         return {
           employeeId: emp.employeeId,
@@ -254,7 +278,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
             .sort({ timestamp: -1 })
             .lean(),
         ]);
-    const presence = buildPresenceFromEmployee(employee);
+    const presence = buildPresenceFromEmployee(employee, activeSession);
 
     const cameraAvailable = Boolean(
       presence.isActive && activeSession?.cameraAvailability?.camera_available
