@@ -334,7 +334,36 @@ app.use("/api/employee-actions", employeeActionsRoutes);
 app.use("/api/admin/actions", employeeActionsRoutes);
 app.use("/api/admin/test", testRoutes);
 app.use("/api/admin", employeeActionsRoutes);
-app.use("/api/inngest", serve({ client: inngest, functions: allFunctions }));
+const inngestHandler = serve({ client: inngest, functions: allFunctions });
+app.use("/api/inngest", async (req, res, next) => {
+  try {
+    return await inngestHandler(req, res, next);
+  } catch (error) {
+    const message = String(error?.message || "");
+    const code = String(error?.cause?.code || error?.code || "");
+    const isNetworkIssue =
+      /fetch failed|connect timeout|timeout/i.test(message) ||
+      code === "UND_ERR_CONNECT_TIMEOUT";
+
+    if (isNetworkIssue) {
+      logger.warn("inngest_registration_deferred", {
+        message,
+        code: code || null,
+      });
+      if (!res.headersSent) {
+        return res.status(202).json({
+          success: false,
+          deferred: true,
+          message:
+            "Inngest cloud registration is temporarily unavailable. Local admin APIs remain online.",
+        });
+      }
+      return;
+    }
+
+    return next(error);
+  }
+});
 app.use(workspaceAccessRoutes);
 app.use(workspaceRoutes);
 
