@@ -40,9 +40,12 @@ function splitRecommendations(text) {
 }
 
 async function generateExecutiveSummary(context) {
+  const peakScoreValue = Number(context?.peakScore || 0);
+  const signalList = Array.isArray(context?.signals) ? context.signals : [];
+
   if (!groq) {
     return {
-      summary: `Employee ${context.employee?.name || context.employeeId} reached a peak ITS score of ${context.peakScore.toFixed(2)} during session ${context.sessionId}. Signals recorded included ${context.signals.join(", ") || "no additive boosts"}. Review the timeline, evidence, and audit actions before escalating.`,
+      summary: `Employee ${context.employee?.name || context.employeeId} reached a peak ITS score of ${peakScoreValue.toFixed(2)} during session ${context.sessionId}. Signals recorded included ${signalList.join(", ") || "no additive boosts"}. Review the timeline, evidence, and audit actions before escalating.`,
       recommendations: [
         "Review the peak-score timeline and confirm whether the pattern is sustained.",
         "Validate the employee session context with manager and HR.",
@@ -60,7 +63,7 @@ async function generateExecutiveSummary(context) {
     messages: [
       {
         role: "user",
-        content: `You are a forensic cybersecurity analyst writing an official incident report. Employee: ${context.employee?.name}, Role: ${context.employee?.position || "unknown"}. Session: ${context.sessionId}, Date: ${context.date}. ITS Score trajectory: started at ${context.firstScore}, peaked at ${context.peakScore} at ${context.peakTime}, ended at ${context.finalScore}. Significant signals detected: ${context.signals.join(", ") || "none"}. Collusion with other employees: ${context.collusionText}. Behavioral DNA match: ${context.dnaSimilarity}. Browser exfiltration risk: ${context.browserExfilRisk}. Write a 6-sentence executive summary suitable for an HR director and legal team. Be factual and precise. Then list 5 specific recommended investigation actions.`,
+        content: `You are a forensic cybersecurity analyst writing an official incident report. Employee: ${context.employee?.name}, Role: ${context.employee?.position || "unknown"}. Session: ${context.sessionId}, Date: ${context.date}. ITS Score trajectory: started at ${context.firstScore}, peaked at ${context.peakScore} at ${context.peakTime}, ended at ${context.finalScore}. Significant signals detected: ${signalList.join(", ") || "none"}. Collusion with other employees: ${context.collusionText}. Behavioral DNA match: ${context.dnaSimilarity}. Browser exfiltration risk: ${context.browserExfilRisk}. Write a 6-sentence executive summary suitable for an HR director and legal team. Be factual and precise. Then list 5 specific recommended investigation actions.`,
       },
     ],
   });
