@@ -108,6 +108,26 @@ const isSessionFresh = (session) => {
   return Number.isFinite(ageMs) && ageMs < ACTIVE_SESSION_STALE_MS;
 };
 
+const hasRenderableSummary = (summary) => {
+  if (!summary || typeof summary !== "object") return false;
+  const summaryText = String(summary.summaryText || "").trim().toLowerCase();
+  const sourceCounts = summary.sourceDataCounts || {};
+  const hasSourceData =
+    Number(sourceCounts.workflowEvents || 0) > 0 ||
+    Number(sourceCounts.itsHistory || 0) > 0 ||
+    Number(sourceCounts.moodSignals || 0) > 0 ||
+    Number(sourceCounts.trackingData || 0) > 0;
+
+  return (
+    hasSourceData ||
+    (Array.isArray(summary.timelineEvents) && summary.timelineEvents.length > 0) ||
+    (Array.isArray(summary.riskHighlights) && summary.riskHighlights.length > 0) ||
+    (summaryText.length > 0 &&
+      !summaryText.includes("session is just starting") &&
+      !summaryText.includes("no summary available"))
+  );
+};
+
 const handleSessionSummary = async (req, res) => {
   try {
     const { employeeId } = req.params;
@@ -153,11 +173,25 @@ const handleSessionSummary = async (req, res) => {
       sessionDoc: currentSession,
       persist: false,
     });
-    const normalized = normalizeSummaryShape(summary);
+    let normalized = normalizeSummaryShape(summary);
+
+    if (!hasRenderableSummary(summary)) {
+      const historicalSummaries = await sessionSummarizerService.listHistoricalSummaries(
+        employeeId,
+        25
+      );
+      const fallbackSummary = historicalSummaries.find(hasRenderableSummary);
+      if (fallbackSummary) {
+        normalized = {
+          ...normalizeSummaryShape(fallbackSummary),
+          message: "Showing latest replay with captured session data.",
+        };
+      }
+    }
 
     return res.json({
       success: true,
-      sessionId: activeSessionId,
+      sessionId: normalized.sessionId || activeSessionId,
       ...normalized,
       data: normalized,
     });
