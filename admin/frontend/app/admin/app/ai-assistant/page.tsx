@@ -166,14 +166,31 @@ export default function AIAssistantPage() {
       const useDataQuery = shouldUseDataQuery(content)
 
       if (useDataQuery) {
-        const response = await adminApi.nlQuery(content)
-        appendAssistantMessage({
-          mode: 'data',
-          answer: response.answer,
-          queryExplanation: response.queryExplanation,
-          rawResults: response.rawResults,
-          resultCount: response.resultCount,
-        })
+        try {
+          const response = await adminApi.nlQuery(content)
+          appendAssistantMessage({
+            mode: 'data',
+            answer: response.answer,
+            queryExplanation: response.queryExplanation,
+            rawResults: response.rawResults,
+            resultCount: response.resultCount,
+          })
+        } catch {
+          const response = await adminApi.aiAssistantChat({
+            message: content,
+            context: 'admin_dashboard',
+          })
+          if (response.rateLimited || response.cooldownActive) {
+            setTemporarilyUnavailable(true)
+          }
+          appendAssistantMessage({
+            mode: 'assistant',
+            answer: response.reply || response.message || response.content || 'No response received.',
+            queryExplanation: 'Assistant fallback from the live guidance path',
+            rawResults: [],
+            resultCount: 0,
+          })
+        }
       } else {
         const response = await adminApi.aiAssistantChat({
           message: content,

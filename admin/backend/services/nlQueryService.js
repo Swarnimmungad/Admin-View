@@ -29,6 +29,58 @@ function containsBlockedOperator(value) {
   return Object.entries(value).some(([key, nested]) => BLOCKED_OPERATORS.has(key) || containsBlockedOperator(nested));
 }
 
+async function processHeuristicQuery(question) {
+  const db = mongoose.connection.db;
+  if (!db) {
+    throw new Error("Database unavailable");
+  }
+
+  const q = String(question || "").trim();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+
+  if (/highest\s+its\s+score\s+today/i.test(q)) {
+    const rawResults = await db
+      .collection("itsScores")
+      .find({ timestamp: { $gte: startOfToday } })
+      .sort({ itsScoreFinal: -1, timestamp: -1 })
+      .limit(1)
+      .toArray();
+
+    const top = rawResults[0];
+    const answer = top
+      ? `${top.employeeName || top.employeeId || "Unknown employee"} has the highest ITS Score today at ${Number(top.itsScoreFinal || 0).toFixed(3)}.`
+      : "No ITS score records were found for today, so there is no highest score to report yet.";
+
+    return {
+      answer,
+      rawResults,
+      queryExplanation: "Heuristic fallback: highest ITS score for today",
+      resultCount: rawResults.length,
+    };
+  }
+
+  if (/browser\s+exfiltration\s+risk/i.test(q)) {
+    const rawResults = await db
+      .collection("itsScores")
+      .find({ "browserExfilData.exfilRisk": { $in: ["HIGH", "MEDIUM", "LOW"] } })
+      .sort({ timestamp: -1 })
+      .limit(20)
+      .toArray();
+
+    return {
+      answer: rawResults.length
+        ? `Found ${rawResults.length} browser-exfiltration-related record(s). Review the raw results for the latest affected employees.`
+        : "No browser exfiltration risk records were found.",
+      rawResults,
+      queryExplanation: "Heuristic fallback: browser exfiltration risk records",
+      resultCount: rawResults.length,
+    };
+  }
+
+  throw new Error("Heuristic fallback unavailable for this question");
+}
+
 async function generateQuery(question) {
   if (!groq) throw new Error("Groq unavailable");
   const completion = await groq.chat.completions.create({
@@ -68,7 +120,17 @@ export async function processNLQuery(question, adminId) {
   const executedAt = new Date();
   let queryExplanation = "";
   try {
-    const generated = await generateQuery(question);
+    let generated;
+    try {
+      generated = await generateQuery(question);
+    } catch (error) {
+      if (/Groq unavailable/i.test(String(error?.message || ""))) {
+        const fallback = await processHeuristicQuery(question);
+        await NLQueryLog.create({ adminId: String(adminId || "unknown"), question, queryExplanation: fallback.queryExplanation, resultCount: fallback.resultCount, executedAt, answeredSuccessfully: true });
+        return { question, ...fallback, executedAt };
+      }
+      throw error;
+    }
     queryExplanation = String(generated?.explanation || "Generated security data query");
     const collectionName = String(generated?.collection || "");
     const operation = String(generated?.operation || "");
