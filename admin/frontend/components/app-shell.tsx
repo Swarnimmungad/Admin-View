@@ -40,7 +40,6 @@ function prettifyAdminLabel(value: string) {
 const navItems = [
   { icon: ShieldAlert, label: '⚔️ War Room', path: '/war-room', featured: true },
   { icon: LayoutDashboard, label: 'Overview', path: '/admin/app/overview' },
-  { icon: BarChart3, label: 'Dashboard', path: '/admin/app/dashboard' },
   { icon: Building2, label: 'Departments', path: '/admin/app/departments' },
   { icon: FileText, label: 'Cases', path: '/admin/app/cases' },
   { icon: ClipboardList, label: 'Audit', path: '/admin/app/audit' },

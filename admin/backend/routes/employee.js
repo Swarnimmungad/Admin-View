@@ -16,7 +16,7 @@ import {
 const router = express.Router();
 const dataSyncService = new DataSyncService();
 router.use(adminAuthMiddleware, workspaceScope);
-const ACTIVE_THRESHOLD_MS = 5 * 60 * 1000;
+const ACTIVE_THRESHOLD_MS = 10 * 1000;
 const FILE_EVENT_TYPES = [
   "file_opened",
   "file_closed",
@@ -114,6 +114,33 @@ const getEmployeeWorkflowEventModel = () => {
   );
 
   return connection.model("WorkflowEventAdminView", schema);
+};
+
+const getEmployeeConsentModel = () => {
+  const connection = dataSyncService.employeeDB;
+  if (!connection) {
+    throw new Error("Employee DB connection unavailable");
+  }
+
+  if (connection.models.ConsentAdminView) {
+    return connection.models.ConsentAdminView;
+  }
+
+  const schema = new mongoose.Schema(
+    {
+      orgId: String,
+      userId: String,
+      deviceId: String,
+      consentEnabled: Boolean,
+      scopes: mongoose.Schema.Types.Mixed,
+      lastUpdatedAt: Date,
+      enabledAt: Date,
+      disabledAt: Date,
+    },
+    { collection: "consents", strict: false }
+  );
+
+  return connection.model("ConsentAdminView", schema);
 };
 
 // Get all employees with dashboard data
@@ -216,6 +243,7 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
     const FullTrackingParameters =
       dataSyncService.employeeModels.FullTrackingParameters;
     const WorkflowEvent = getEmployeeWorkflowEventModel();
+    const Consent = getEmployeeConsentModel();
 
     const employee = await ensureEmployeeWorkspaceAccess(
       Employee,
@@ -238,6 +266,8 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
       alertsCount,
       activeSession,
       latestItsSignal,
+      latestConsent,
+      recentItsHistory,
     ] = await Promise.all([
       Session.countDocuments({ employeeId, status: "active" }),
       Session.countDocuments({ employeeId }),
@@ -251,6 +281,13 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         .lean(),
       ITSScore.findOne({ employeeId })
         .sort({ timestamp: -1 })
+        .lean(),
+      Consent.findOne({ userId: employeeId })
+        .sort({ lastUpdatedAt: -1, updatedAt: -1, createdAt: -1 })
+        .lean(),
+      ITSScore.find({ employeeId })
+        .sort({ timestamp: -1 })
+        .limit(80)
         .lean(),
     ]);
 
@@ -280,13 +317,26 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
         ]);
     const presence = buildPresenceFromEmployee(employee, activeSession);
 
+    const webcamConsentEnabled = Boolean(
+      latestConsent?.consentEnabled && latestConsent?.scopes?.webcam === true
+    );
+    const screenshotConsentEnabled = Boolean(
+      latestConsent?.consentEnabled &&
+        latestConsent?.scopes?.screenshots === true
+    );
+
     const cameraAvailable = Boolean(
       activeSession?.cameraAvailability?.camera_available ||
-      latestMoodEvent?.moodSignal
+      latestMoodEvent?.moodSignal ||
+      (presence.isActive && webcamConsentEnabled)
     );
     const cameraDisabledReason =
       activeSession?.cameraAvailability?.camera_disabled_reason ||
       "no_camera_detected";
+    const screenShareAvailable = Boolean(
+      screenshotConsentEnabled ||
+        (Array.isArray(recentWorkflowEvents) && recentWorkflowEvents.length > 0)
+    );
 
     res.json({
       success: true,
@@ -311,8 +361,23 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
           disabledReason: cameraDisabledReason,
           lastUpdatedAt:
             activeSession?.cameraAvailability?.lastUpdatedAt ||
+            latestConsent?.lastUpdatedAt ||
             activeSession?.updatedAt ||
             null,
+        },
+        screenStatus: {
+          isAvailable: screenShareAvailable,
+          lastUpdatedAt:
+            latestConsent?.lastUpdatedAt ||
+            activeSession?.updatedAt ||
+            activeSession?.startTime ||
+            null,
+        },
+        monitoringScopes: {
+          webcamEnabled: webcamConsentEnabled,
+          screenshotsEnabled: screenshotConsentEnabled,
+          consentEnabled: Boolean(latestConsent?.consentEnabled),
+          lastUpdatedAt: latestConsent?.lastUpdatedAt || null,
         },
         activeSessionId,
         latestMoodSignal: latestMoodEvent?.moodSignal
@@ -324,6 +389,20 @@ router.get("/:employeeId", adminAuthMiddleware, async (req, res) => {
             }
           : null,
         latestItsSignal: latestItsSignal || null,
+        recentItsHistory: (recentItsHistory || [])
+          .slice()
+          .reverse()
+          .map((item) => ({
+            timestamp: item?.timestamp || item?.createdAt || null,
+            itsScoreFinal: Number(item?.itsScoreFinal ?? item?.its_score ?? 0),
+            itsScoreRaw: Number(item?.itsScoreRaw ?? item?.its_score ?? 0),
+            phoneBoost: Number(item?.phoneBoost || 0),
+            headPoseBoost: item?.headPoseBoost || null,
+            zeroDayBoost: Number(item?.zeroDayBoost || 0),
+            dnaBoost: Number(item?.dnaBoost || 0),
+            browserExfilBoost: Number(item?.browserExfilBoost || 0),
+            collusionBoost: Number(item?.collusionBoost || 0),
+          })),
         recentWorkflowEvents: (recentWorkflowEvents || []).map((event) => ({
           id: String(event._id),
           timestamp: event.timestamp || event.createdAt,

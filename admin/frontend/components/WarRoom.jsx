@@ -158,10 +158,14 @@ function Panel({ title, right, children, className = '', panelRef, accent = '' }
     <section
       ref={panelRef}
       tabIndex={-1}
-      className={`panel flex min-h-0 flex-col overflow-y-auto rounded-lg border border-white/10 bg-[#0f0f1a] p-3 outline-none ${accent} ${className}`}
+      className={`panel relative flex min-h-0 flex-col overflow-y-auto rounded-[12px] border border-white/10 bg-[linear-gradient(180deg,rgba(15,15,26,0.98),rgba(11,11,20,0.98))] p-3 outline-none shadow-[0_20px_60px_rgba(0,0,0,0.25)] ${accent} ${className}`}
     >
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-white/[0.03] to-transparent" />
       <div className="mb-2 flex items-center justify-between gap-3 border-b border-white/5 pb-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/40">{title}</h2>
+        <h2 className="relative flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/40">
+          <span className="inline-block h-[6px] w-[6px] rounded-full bg-cyan-400/70 shadow-[0_0_10px_rgba(34,211,238,0.45)]" />
+          {title}
+        </h2>
         {right}
       </div>
       {children}
@@ -487,17 +491,20 @@ export default function WarRoom() {
   }
 
   return (
-    <div ref={rootRef} className={`relative -m-6 h-[calc(100vh-4rem)] overflow-hidden bg-[#0a0a0f] text-white ${rootClass}`}>
+    <div ref={rootRef} className={`relative -m-6 h-[calc(100vh-4rem)] overflow-hidden bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.08),transparent_18%),radial-gradient(circle_at_top_right,rgba(239,68,68,0.08),transparent_18%),#0a0a0f] text-white ${rootClass}`}>
       {!isPresentationMode ? (
-        <div className="flex h-12 items-center justify-between border-b border-white/5 px-4">
-          <div className="text-sm font-bold tracking-[0.25em] text-white">⚔️ ADMIN VIEW</div>
+        <div className="flex h-12 items-center justify-between border-b border-white/5 bg-black/10 px-4 backdrop-blur-sm">
+          <div className="flex items-center gap-3">
+            <span className="text-lg drop-shadow-[0_0_12px_rgba(239,68,68,0.5)]">⚔️</span>
+            <div className="text-sm font-bold tracking-[0.25em] text-white">ADMIN VIEW</div>
+          </div>
           <button
             type="button"
             onClick={() => {
               rootRef.current?.requestFullscreen?.().catch(() => {})
               setIsPresentationMode(true)
             }}
-            className="rounded border border-white/20 px-3 py-1 text-xs text-white/60 transition hover:border-white/35 hover:text-white"
+            className="rounded-md border border-white/15 bg-white/[0.03] px-3 py-1 text-xs text-white/70 transition hover:border-cyan-300/35 hover:bg-cyan-400/10 hover:text-white"
           >
             ⛶ PRESENT
           </button>
@@ -524,7 +531,7 @@ export default function WarRoom() {
         >
           <div className="flex flex-1 flex-col items-center justify-center">
             <div ref={threatRingRef} className="h-[260px] w-[240px]" />
-            <div className="mt-2 text-center text-[11px] text-white/40">
+            <div className="mt-2 rounded-full border border-white/8 bg-white/[0.02] px-4 py-1.5 text-center text-[11px] text-white/40">
               ELEVATED: {Number(orgThreat?.elevatedCount || 0)} &nbsp; NORMAL: {Number(orgThreat?.normalCount || 0)}
             </div>
           </div>
@@ -553,10 +560,10 @@ export default function WarRoom() {
                   key={employee.employeeId}
                   type="button"
                   onClick={() => navigate(`/admin/app/employees/${encodeURIComponent(employee.employeeId)}`)}
-                  className={`group relative flex h-[90px] cursor-pointer flex-col items-center justify-between rounded-md border border-white/10 px-2 py-2 text-center transition-[background-color,box-shadow] duration-500 ${score >= 0.85 ? 'animate-[criticalPulse_1.5s_infinite]' : ''}`}
+                  className={`group relative flex h-[90px] cursor-pointer flex-col items-center justify-between rounded-[10px] border border-white/10 px-2 py-2 text-center transition-[background-color,box-shadow,transform] duration-500 hover:-translate-y-0.5 ${score >= 0.85 ? 'animate-[criticalPulse_1.5s_infinite]' : ''}`}
                   style={{ background: bg }}
                 >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-[13px] font-bold">{getEmployeeInitials(employee.employeeName)}</span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/15 text-[13px] font-bold shadow-[0_4px_14px_rgba(0,0,0,0.2)]">{getEmployeeInitials(employee.employeeName)}</span>
                   <span className="max-w-full truncate text-[10px] text-white/70">{employee.employeeName}</span>
                   <span className="font-mono text-sm font-bold text-white">{score.toFixed(2)}</span>
                   <span className="min-h-[14px] text-[11px] tracking-[0.08em]">{signals.join(' ')}</span>
@@ -614,7 +621,13 @@ export default function WarRoom() {
                 </div>
               )
             })}
-            {!eventItems.length ? <div className="py-10 text-center text-sm text-white/35">No recent events.</div> : null}
+            {!eventItems.length ? (
+              <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 py-10 text-center">
+                <div className="text-3xl opacity-55">📡</div>
+                <div className="text-sm text-white/45">No recent events.</div>
+                <div className="text-[11px] text-white/25">The global stream will populate as new alerts, guard actions, and threat events arrive.</div>
+              </div>
+            ) : null}
           </div>
         </Panel>
 
@@ -634,7 +647,7 @@ export default function WarRoom() {
             ].map((card) => (
               <div
                 key={card.key}
-                className={`flex flex-col items-center justify-center rounded-md border border-white/10 bg-white/[0.03] p-3 ${pulseCards[card.key] ? 'animate-[cardPulse_0.4s_ease]' : ''}`}
+                className={`flex flex-col items-center justify-center rounded-[10px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(255,255,255,0.02))] p-3 ${pulseCards[card.key] ? 'animate-[cardPulse_0.4s_ease]' : ''}`}
               >
                 <div className="text-center text-[11px] text-white/40">{card.icon} {card.label}</div>
                 <div className="mt-2 font-mono text-[28px] font-bold" style={{ color: card.color }}>
@@ -712,7 +725,7 @@ export default function WarRoom() {
             <div className="border-b border-white/5 pb-3">
               <div className="text-[10px] tracking-[0.2em] text-white/30">TRENDING TO BREACH</div>
               {Number(snapshot?.forecast?.employeesBreachingIn24h || 0) === 0 ? (
-                <div className="mt-3 text-sm text-[#22c55e]">✓ No employees forecast to breach</div>
+                <div className="mt-3 rounded-lg border border-emerald-400/15 bg-emerald-500/5 px-3 py-3 text-sm text-[#22c55e]">✓ No employees forecast to breach</div>
               ) : (
                 <div className="mt-3 space-y-3">
                   {forecastItems.filter((item) => item?.willBreachThreshold).slice(0, 4).map((item) => {
@@ -726,7 +739,7 @@ export default function WarRoom() {
                   })}
                 </div>
               )}
-              <div className="mt-4 text-[11px] text-white/50">
+              <div className="mt-4 rounded-lg border border-white/8 bg-white/[0.02] px-3 py-2 text-[11px] text-white/50">
                 Highest risk: {snapshot?.forecast?.highestRiskEmployee?.name || '—'} → {Number(snapshot?.forecast?.highestRiskEmployee?.peakPredictedScore || 0).toFixed(2)}
               </div>
             </div>

@@ -288,7 +288,7 @@ export default function EmployeeDetailPage() {
     setActionFeedback({ kind, message })
     if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current)
     if (kind !== 'loading') {
-      feedbackTimeoutRef.current = window.setTimeout(() => setActionFeedback(null), 4000)
+      feedbackTimeoutRef.current = window.setTimeout(() => setActionFeedback(null), 1000)
     }
   }, [])
 
@@ -495,6 +495,24 @@ export default function EmployeeDetailPage() {
 
     if (points.length > 0) return points
 
+    const historyPoints = (employee?.recentItsHistory || [])
+      .slice()
+      .sort((a: any, b: any) => new Date(a?.timestamp || 0).getTime() - new Date(b?.timestamp || 0).getTime())
+      .map((item: any) => ({
+        timestamp: item?.timestamp ? new Date(item.timestamp).toISOString() : '',
+        itsScore: typeof item?.itsScoreFinal === 'number' ? Number(item.itsScoreFinal.toFixed(3)) : null,
+        phoneBoost: Number(item?.phoneBoost || 0),
+        headPoseBoost: item?.headPoseBoost || null,
+      }))
+      .filter((item: any) => item.timestamp && typeof item.itsScore === 'number') as Array<{
+        timestamp: string
+        itsScore: number
+        phoneBoost?: number
+        headPoseBoost?: any
+      }>
+
+    if (historyPoints.length > 0) return historyPoints
+
     const fallbackScore = typeof employee?.itsScore?.current === 'number' ? Number(employee.itsScore.current.toFixed(3)) : null
     return fallbackScore !== null
       ? [{
@@ -504,7 +522,7 @@ export default function EmployeeDetailPage() {
           headPoseBoost: employee?.latestItsSignal?.headPoseBoost || null,
         }]
       : []
-  }, [employee?.itsScore?.current, trackingData])
+  }, [employee?.itsScore?.current, employee?.recentItsHistory, trackingData])
 
   const latestScore =
     typeof chartData[chartData.length - 1]?.itsScore === 'number'
@@ -545,6 +563,7 @@ export default function EmployeeDetailPage() {
     analysisSessionActive &&
       (employee?.cameraAvailable ||
         employee?.cameraStatus?.isAvailable ||
+        employee?.monitoringScopes?.webcamEnabled ||
         activeSession?.cameraAvailability?.camera_available)
   )
 
@@ -592,6 +611,23 @@ export default function EmployeeDetailPage() {
 
     return combined.slice(0, 6)
   }, [activeSessionId, analysisSessionActive, employee?.recentWorkflowEvents, screenshots])
+
+  const screenShareAvailable = React.useMemo(() => {
+    return Boolean(
+      analysisSessionActive &&
+        (employee?.screenStatus?.isAvailable ||
+          employee?.monitoringScopes?.screenshotsEnabled ||
+          workflowCards.length > 0 ||
+          screenshots.some((shot) => !activeSessionId || shot?.sessionId === activeSessionId))
+    )
+  }, [
+    activeSessionId,
+    analysisSessionActive,
+    employee?.monitoringScopes?.screenshotsEnabled,
+    employee?.screenStatus?.isAvailable,
+    screenshots,
+    workflowCards.length,
+  ])
 
   const latestWorkflowPath = React.useMemo(() => {
     const path = workflowCards.map((card) => card.workflow).filter(Boolean)
@@ -723,10 +759,11 @@ export default function EmployeeDetailPage() {
   const handleGenerateReport = async () => {
     const targetSessionId = activeSessionId || sessions?.[0]?.sessionId
     if (!targetSessionId) {
-      setActionFeedback({ kind: 'warning', message: 'No session available for report generation yet.' })
+      showActionFeedback('warning', 'No session available for report generation yet.')
       return
     }
     setGeneratingReport(true)
+    showActionFeedback('loading', 'Generating forensic report...')
     try {
       const response = await adminApi.generateForensicReport({
         employeeId,
@@ -739,7 +776,12 @@ export default function EmployeeDetailPage() {
         },
       })
       if (!response.ok) {
-        throw new Error(`Report generation failed (${response.status})`)
+        const errorPayload = await response.json().catch(() => null)
+        throw new Error(
+          errorPayload?.message ||
+            errorPayload?.error ||
+            `Report generation failed (${response.status})`
+        )
       }
       const blob = await response.blob()
       const url = window.URL.createObjectURL(blob)
@@ -750,9 +792,9 @@ export default function EmployeeDetailPage() {
       link.click()
       link.remove()
       window.URL.revokeObjectURL(url)
-      setActionFeedback({ kind: 'success', message: 'Forensic report generated and downloaded.' })
+      showActionFeedback('success', 'Forensic report generated and downloaded.')
     } catch (error) {
-      setActionFeedback({ kind: 'error', message: error instanceof Error ? error.message : 'Could not generate report' })
+      showActionFeedback('error', error instanceof Error ? error.message : 'Could not generate report')
     } finally {
       setGeneratingReport(false)
     }
@@ -783,6 +825,22 @@ export default function EmployeeDetailPage() {
         ) : null}
 
         {loading ? <GlassCard className="p-4 text-sm text-muted-foreground">Loading employee data...</GlassCard> : null}
+
+        {actionFeedback ? (
+          <GlassCard
+            className={`p-4 text-sm ${
+              actionFeedback.kind === 'success'
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                : actionFeedback.kind === 'warning'
+                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                  : actionFeedback.kind === 'error'
+                    ? 'border-red-500/30 bg-red-500/10 text-red-300'
+                    : 'border-blue-500/30 bg-blue-500/10 text-blue-200'
+            }`}
+          >
+            {actionFeedback.message}
+          </GlassCard>
+        ) : null}
 
         {!loading && !error && !employee ? (
           <GlassCard className="p-4 text-sm text-muted-foreground">
@@ -978,14 +1036,14 @@ export default function EmployeeDetailPage() {
                       maxWidth: 280,
                     }}
                   >
-                    Mood analysis requires camera access on the employee&apos;s workstation. The employee has not
-                    granted camera permission or no camera is connected.
+                    Mood analysis requires webcam consent and a live workstation camera signal. If the employee just
+                    enabled the camera, the first mood signal may still be arriving.
                   </p>
                 </div>
               ) : !moodSignal ? (
                 <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
                   <p className="text-base font-semibold text-white">Waiting for first mood signal...</p>
-                  <p className="mt-2">Camera is connected. Analysis runs every 30 seconds.</p>
+                  <p className="mt-2">Camera access is enabled. Analysis runs every 30 seconds and appears here after the first processed frame.</p>
                 </div>
               ) : (
                 <div className="rounded-lg border border-white/10 bg-[#1e1e32] p-5">
@@ -1046,9 +1104,13 @@ export default function EmployeeDetailPage() {
                 </div>
               ) : !workflowCards.length ? (
                 <div className="rounded-lg border border-dashed border-white/10 bg-[#1e1e32] p-5 text-sm text-[#9ca3af]">
-                  <p>Employee is active but screen sharing is not enabled, or the first analysis is still processing.</p>
+                  <p>
+                    {screenShareAvailable
+                      ? 'Screen share is enabled. Waiting for the first processed AI screen analysis result.'
+                      : 'Employee is active, but screen sharing consent is not enabled yet.'}
+                  </p>
                   <p className="mt-2 text-xs text-[#6b7280]">
-                    Screen analysis arrives within 30 seconds of the employee enabling screen share.
+                    Screen analysis usually appears within 30 seconds of the employee enabling screen share.
                   </p>
                 </div>
               ) : (
@@ -1600,6 +1662,29 @@ export default function EmployeeDetailPage() {
                       : 'No suspicious cloud traffic'}
                   </p>
                   <p className="mt-1 text-[0.75rem] text-[#666]">Model ready: {zeroDayResult?.modelReady ? 'Yes' : 'No'}</p>
+                </div>
+                <div className={metricCardClass}>
+                  <p className="text-[0.75rem] uppercase tracking-[0.06em] text-[#888]">External Devices</p>
+                  <p
+                    className={`mt-2 text-[1.6rem] font-bold ${
+                      Number(latestTracking?.externalDeviceActivity?.usbConnections || 0) > 0 ||
+                      Number(securitySummary?.usbEvents || 0) > 0
+                        ? 'text-[#f59e0b]'
+                        : 'text-white'
+                    }`}
+                  >
+                    {Number(latestTracking?.externalDeviceActivity?.usbConnections || 0) > 0 ||
+                    Number(securitySummary?.usbEvents || 0) > 0
+                      ? 'INSERTED'
+                      : 'CLEAR'}
+                  </p>
+                  <div className="mt-2 space-y-1 text-[0.75rem] text-[#666]">
+                    <p>USB Connections: {Math.round(Number(latestTracking?.externalDeviceActivity?.usbConnections || 0))}</p>
+                    <p>USB Event Alerts: {Math.round(Number(securitySummary?.usbEvents || 0))}</p>
+                    <p>
+                      Data Volume: {Number(latestTracking?.externalDeviceActivity?.usbDataVolume || 0).toFixed(1)} MB
+                    </p>
+                  </div>
                 </div>
               </div>
 
